@@ -20,6 +20,7 @@
   h1{font-size:1.7rem;margin:.6rem 0 .2rem}
   .muted{color:#a1a1aa;font-size:.9rem;margin:0}
   .retry{margin:1rem 0;display:inline-block;color:#1ed760;background:none;border:1px solid #2c2c31;border-radius:999px;padding:.5rem .9rem;font:inherit;font-weight:600}
+  select{width:100%;margin:.5rem 0 0;padding:.75rem .9rem;border-radius:12px;border:0;background:#222226;color:#f4f4f5;font-size:16px}
   input[type=search]{width:100%;margin:.5rem 0 .75rem;padding:.75rem .9rem;border-radius:12px;border:0;background:#222226;color:#f4f4f5;font-size:16px;outline:none}
   ol{list-style:none;margin:0;padding:0}
   li button{width:100%;display:flex;gap:.7rem;align-items:center;background:none;border:0;color:inherit;text-align:left;padding:.55rem .4rem;border-radius:12px;font:inherit}
@@ -45,6 +46,7 @@
   <h1>Farreo sin conexion</h1>
   <p class="muted" id="count">Cargando musica guardada...</p>
   <button class="retry" id="retry" type="button">Reintentar con conexion</button>
+  <select id="pl" aria-label="Playlist"><option value="">Todas las canciones</option></select>
   <input type="search" id="q" placeholder="Buscar en tu musica guardada...">
   <ol id="list"></ol>
 </main>
@@ -65,7 +67,7 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var audio = $("audio");
-  var songs = [], view = [], current = null, objectUrl = null, nativeActive = false, playing = false;
+  var songs = [], playlists = [], view = [], current = null, objectUrl = null, nativeActive = false, playing = false;
   var prefs = { volume: 0.8, shuffle: true, autoPitch: true };
   try { var saved = JSON.parse(localStorage.getItem("farreo-offline-prefs") || "null"); if (saved) for (var k in saved) prefs[k] = saved[k]; } catch (e) {}
 
@@ -114,9 +116,27 @@
     });
   }
 
+  function loadPlaylists() {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve) {
+        var r = db.transaction("playlists", "readonly").objectStore("playlists").getAll();
+        r.onsuccess = function () { resolve((r.result || []).sort(function (a, b) { return a.nombre.localeCompare(b.nombre, "es"); })); };
+        r.onerror = function () { resolve([]); };
+      });
+    }).catch(function () { return []; });
+  }
+
   function render() {
     var q = $("q").value.trim().toLowerCase();
-    view = songs.filter(function (s) {
+    var plId = $("pl").value;
+    var base = songs;
+    if (plId) {
+      var byId = {};
+      songs.forEach(function (s) { byId[s.id] = s; });
+      var pl = playlists.filter(function (x) { return x.id === plId; })[0];
+      base = pl ? pl.songIds.map(function (id) { return byId[id]; }).filter(Boolean) : [];
+    }
+    view = base.filter(function (s) {
       return !q || s.name.toLowerCase().indexOf(q) >= 0 || s.variantes.some(function (v) { return v.toLowerCase().indexOf(q) >= 0; });
     });
     var list = $("list");
@@ -220,6 +240,7 @@
     if (nativeActive && p) p.seek({ position: v }).catch(function () {}); else audio.currentTime = v;
   };
   $("q").oninput = render;
+  $("pl").onchange = render;
   $("retry").onclick = function () { location.href = "/mobile"; };
 
   audio.onplay = function () { playing = true; render(); };
@@ -233,8 +254,16 @@
   }
   window.addEventListener("online", function () { $("retry").textContent = "Volver a Farreo (hay conexion)"; });
 
-  loadSongs().then(function (list) {
-    songs = list; render();
+  Promise.all([loadSongs(), loadPlaylists()]).then(function (res) {
+    songs = res[0]; playlists = res[1];
+    playlists.forEach(function (pl) {
+      var o = document.createElement("option");
+      o.value = pl.id;
+      o.textContent = (pl.kind === "private" ? "🔒 " : "") + pl.nombre + " (" + pl.songIds.length + ")";
+      $("pl").appendChild(o);
+    });
+    $("pl").style.display = playlists.length ? "" : "none";
+    render();
     var p = native();
     if (p) {
       p.addListener("state", applyNative); p.addListener("trackChanged", applyNative);

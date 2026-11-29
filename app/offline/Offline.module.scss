@@ -7,6 +7,12 @@ $accent: #1ed760;
 $danger: #f87171;
 
 .page {
+  // Ancho definido: con `margin: auto` dentro del body flex, la pagina tomaria
+  // el ancho del texto mas largo (nombres con nowrap) y se saldria de la pantalla.
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
   min-height: 100dvh;
   background: $bg;
   color: $text;

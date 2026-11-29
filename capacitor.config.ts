@@ -14,6 +14,9 @@ const config: CapacitorConfig = {
     cleartext: mobileUrl.startsWith("http://"),
     // Sin red y sin service worker: pagina de musica descargada incluida en la APK.
     errorPath: "offline-app.html",
+    // El respaldo local se sirve en este mismo dominio (no en https://localhost)
+    // para compartir IndexedDB/localStorage con la web y ver las descargas.
+    hostname: new URL(mobileUrl).hostname,
   },
   android: {
     allowMixedContent: true,
