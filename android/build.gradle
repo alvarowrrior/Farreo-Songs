@@ -21,6 +21,8 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // NewPipeExtractor (importar enlaces de YouTube al modo sin conexion).
+        maven { url 'https://jitpack.io' }
     }
 }
 

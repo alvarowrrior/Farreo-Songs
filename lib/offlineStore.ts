@@ -12,9 +12,14 @@ type NativePlugin = NonNullable<ReturnType<typeof getFarreoNativeAudio>>;
 // En la APK el audio se guarda como archivo de la app (lo reproduce Media3,
 // tambien con la pantalla bloqueada). En el navegador se guarda en IndexedDB.
 let nativeBackend: NativePlugin | null = null;
-export function setNativeOfflineBackend(plugin: NativePlugin | null) {
+let nativeYoutube = false;
+export function setNativeOfflineBackend(plugin: NativePlugin | null, youtubeImport = false) {
   nativeBackend = plugin;
+  nativeYoutube = Boolean(plugin && youtubeImport);
 }
+
+/** Lista automatica con lo guardado desde enlaces de YouTube. */
+export const LOCAL_YOUTUBE_PLAYLIST_ID = "local:youtube";
 
 const DB_NAME = "farreo-offline";
 const DB_VERSION = 1;
@@ -30,6 +35,8 @@ export interface OfflineSong {
   icon: Blob | null;
   /** file:// del audio guardado por la APK (si existe, `audio` va vacio). */
   nativeUri?: string | null;
+  /** Canal o artista (canciones guardadas desde YouTube). */
+  artist?: string | null;
   size: number;
   savedAt: number;
 }
@@ -39,8 +46,8 @@ export type OfflineSongMeta = Omit<OfflineSong, "audio" | "icon"> & { hasIcon: b
 export interface OfflinePlaylist {
   id: string;
   nombre: string;
-  /** "private" = playlist privada del usuario (Firestore); por defecto global. */
-  kind?: "global" | "private";
+  /** "private" = playlist privada (Firestore); "local" = solo existe en el movil; por defecto global. */
+  kind?: "global" | "private" | "local";
   songIds: string[];
   savedAt: number;
 }
@@ -148,13 +155,73 @@ export async function hasOfflineSong(id: string) {
 
 /** Las canciones de YouTube se reproducen en streaming y no se pueden guardar. */
 export function canDownloadSong(song: Pick<ApiSong, "id" | "url">) {
-  return Boolean(song.url) && !song.id.startsWith("youtube:");
+  // Las de YouTube solo las puede guardar la APK, directamente desde YouTube.
+  if (song.id.startsWith("youtube:")) return nativeYoutube;
+  return Boolean(song.url);
+}
+
+export function canImportYoutube() {
+  return nativeYoutube;
+}
+
+/**
+ * Guarda en el movil el audio de un enlace de YouTube. Lo baja la propia APK
+ * desde YouTube: el enlace no pasa por el servidor de Farreo.
+ */
+export async function importYoutubeSong(url: string, signal?: AbortSignal): Promise<OfflineSongMeta> {
+  if (!nativeYoutube || !nativeBackend?.importYoutubeOffline) {
+    throw new Error("Guardar enlaces de YouTube solo funciona en la app de Android actualizada.");
+  }
+  const cancel = () => void nativeBackend?.cancelYoutubeImport?.().catch(() => undefined);
+  signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    const file = await nativeBackend.importYoutubeOffline({ url });
+    if (signal?.aborted) throw new DOMException("Cancelada", "AbortError");
+    let icon: Blob | null = null;
+    if (file.thumbnail) {
+      try {
+        icon = await (await fetch(file.thumbnail)).blob();
+      } catch {
+        icon = null;
+      }
+    }
+    const record: OfflineSong = {
+      id: file.id,
+      name: file.name || "Video de YouTube",
+      variantes: [],
+      artist: file.artist || null,
+      duration: file.duration > 0 ? file.duration : null,
+      audio: new Blob([]),
+      icon,
+      nativeUri: file.uri,
+      size: file.size + (icon?.size || 0),
+      savedAt: Date.now(),
+    };
+    await run(SONGS, "readwrite", (s) => s.put(record));
+    const { audio: _audio, icon: _icon, ...meta } = record;
+    void _audio;
+    void _icon;
+    return { ...meta, hasIcon: Boolean(icon) };
+  } finally {
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
+/** Anade una cancion a la lista local de enlaces de YouTube. */
+export async function addToLocalYoutubePlaylist(songId: string) {
+  const existing = (await listOfflinePlaylists()).find((p) => p.id === LOCAL_YOUTUBE_PLAYLIST_ID);
+  const songIds = [songId, ...(existing?.songIds || []).filter((id) => id !== songId)];
+  await saveOfflinePlaylist({ id: LOCAL_YOUTUBE_PLAYLIST_ID, nombre: "Mis enlaces de YouTube", kind: "local", songIds, savedAt: Date.now() });
 }
 
 /** Descarga el MP3 (y la portada si hay) y lo guarda en el dispositivo. */
 export async function downloadSong(song: ApiSong, signal?: AbortSignal): Promise<void> {
   if (!canDownloadSong(song)) throw new Error("Esta cancion no se puede descargar.");
   if (await hasOfflineSong(song.id)) return;
+  if (song.id.startsWith("youtube:")) {
+    await importYoutubeSong(`https://www.youtube.com/watch?v=${song.id.slice("youtube:".length)}`, signal);
+    return;
+  }
 
   let audio: Blob;
   let nativeUri: string | null = null;

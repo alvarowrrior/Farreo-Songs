@@ -4,6 +4,7 @@ import type { MusicPlaylistSource, MusicTrack } from "@/components/MusicPlayerPr
 import type { RadioState } from "@/lib/radioApi";
 
 export type FarreoNativeEvent =
+  | "youtubeImportProgress"
   | "state"
   | "progress"
   | "trackChanged"
@@ -49,6 +50,18 @@ export interface FarreoOfflineFile {
 
 /** Primera version de la APK que guarda canciones como archivos para el modo sin conexion. */
 export const NATIVE_OFFLINE_MIN_BUILD = 23;
+/** Primera version de la APK que guarda enlaces de YouTube directamente en el movil. */
+export const NATIVE_YOUTUBE_IMPORT_MIN_BUILD = 25;
+
+export interface FarreoYoutubeImport extends FarreoOfflineFile {
+  id: string;
+  videoId: string;
+  name: string;
+  artist: string | null;
+  duration: number;
+  /** data: URL de la portada, o null. */
+  thumbnail: string | null;
+}
 
 type ListenerHandle = {
   remove: () => Promise<void> | void;
@@ -77,6 +90,9 @@ type NativePlugin = {
   saveOfflineSong?: (payload: { id: string; url: string }) => Promise<FarreoOfflineFile>;
   getOfflineSong?: (payload: { id: string }) => Promise<FarreoOfflineFile>;
   deleteOfflineSong?: (payload: { id: string }) => Promise<{ deleted: boolean }>;
+  // Enlaces de YouTube guardados en el movil (APK build >= 25)
+  importYoutubeOffline?: (payload: { url: string }) => Promise<FarreoYoutubeImport>;
+  cancelYoutubeImport?: () => Promise<void>;
   addListener: (
     eventName: FarreoNativeEvent,
     listener: (payload: unknown) => void,
@@ -128,5 +144,16 @@ export async function getNativeOfflineAudio(): Promise<NativePlugin | null> {
     return Number(info.build) >= NATIVE_OFFLINE_MIN_BUILD ? plugin : null;
   } catch {
     return null;
+  }
+}
+
+/** True si la APK instalada sabe guardar enlaces de YouTube en el movil. */
+export async function hasNativeYoutubeImport(): Promise<boolean> {
+  const plugin = getFarreoNativeAudio();
+  if (!plugin?.importYoutubeOffline) return false;
+  try {
+    return Number((await plugin.getAppInfo()).build) >= NATIVE_YOUTUBE_IMPORT_MIN_BUILD;
+  } catch {
+    return false;
   }
 }

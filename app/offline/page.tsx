@@ -10,6 +10,7 @@ import {
   DicesIcon,
   DownloadIcon,
   HardDriveIcon,
+  LinkIcon,
   ListMusicIcon,
   LoaderCircleIcon,
   LockIcon,
@@ -32,10 +33,12 @@ import {
   canDownloadSong,
   deleteOfflinePlaylist,
   deleteOfflineSong,
+  addToLocalYoutubePlaylist,
   downloadSong,
   formatBytes,
   getOfflineSong,
   getStorageEstimate,
+  importYoutubeSong,
   listOfflinePlaylists,
   listOfflineSongs,
   requestPersistentStorage,
@@ -45,7 +48,7 @@ import {
   type OfflineSongMeta,
 } from "@/lib/offlineStore";
 import { cacheLoadedResources } from "@/components/OfflineServiceWorker";
-import { getNativeOfflineAudio, type FarreoNativeState } from "@/lib/nativeAudio";
+import { getNativeOfflineAudio, hasNativeYoutubeImport, type FarreoNativeState } from "@/lib/nativeAudio";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { listOwnPrivatePlaylists, type PrivatePlaylist } from "@/lib/privatePlaylists";
@@ -175,6 +178,10 @@ function OfflineContent() {
   const nativeRef = useRef<NativePlugin | null>(null);
   const nativeActiveRef = useRef(false);
   const [hasNative, setHasNative] = useState(false);
+  const [hasYoutubeImport, setHasYoutubeImport] = useState(false);
+  const [ytUrl, setYtUrl] = useState("");
+  const [ytProgress, setYtProgress] = useState<{ received: number; total: number } | null>(null);
+  const ytAbortRef = useRef<AbortController | null>(null);
   const songsRef = useRef<OfflineSongMeta[]>([]);
 
   // ---------- Carga de la biblioteca local ----------
@@ -269,8 +276,17 @@ function OfflineContent() {
       const plugin = await getNativeOfflineAudio();
       if (cancelled || !plugin) return;
       nativeRef.current = plugin;
-      setNativeOfflineBackend(plugin);
+      const youtubeImport = await hasNativeYoutubeImport();
+      if (cancelled) return;
+      setNativeOfflineBackend(plugin, youtubeImport);
       setHasNative(true);
+      setHasYoutubeImport(youtubeImport);
+      if (youtubeImport) {
+        handles.push(await plugin.addListener("youtubeImportProgress", (payload) => {
+          const { received = 0, total = -1 } = payload as { received?: number; total?: number };
+          setYtProgress((prev) => (prev ? { received, total } : prev));
+        }));
+      }
       const onState = (payload: unknown) => applyNativeRef.current(payload as FarreoNativeState);
       handles.push(await plugin.addListener("state", onState));
       handles.push(await plugin.addListener("trackChanged", onState));
@@ -647,6 +663,32 @@ function OfflineContent() {
     }
   };
 
+  /** Guarda un enlace de YouTube en el movil. Lo baja la APK: el enlace no sale del movil hacia Farreo. */
+  const importYoutube = async () => {
+    const url = ytUrl.trim();
+    if (!url || ytProgress || job) return;
+    void requestPersistentStorage();
+    const controller = new AbortController();
+    ytAbortRef.current = controller;
+    setYtProgress({ received: 0, total: -1 });
+    try {
+      const song = await importYoutubeSong(url, controller.signal);
+      await addToLocalYoutubePlaylist(song.id);
+      setYtUrl("");
+      setNotice({ type: "ok", text: `"${song.name}" guardada en el movil.` });
+    } catch (error) {
+      const aborted = controller.signal.aborted;
+      setNotice({
+        type: "error",
+        text: aborted ? "Descarga cancelada." : error instanceof Error && error.message ? error.message : "No se pudo guardar ese video.",
+      });
+    } finally {
+      ytAbortRef.current = null;
+      setYtProgress(null);
+      await refreshLibrary();
+    }
+  };
+
   const filteredRemoteSongs = useMemo(
     () => (remoteSongs || []).filter((s) => matches(s, remoteQuery)).slice(0, 80),
     [remoteSongs, remoteQuery],
@@ -711,7 +753,8 @@ function OfflineContent() {
               {playlists.map((pl) => (
                 <span key={pl.id} className={activePlaylist === pl.id ? styles.chipActive : styles.chip}>
                   <button type="button" onClick={() => setActivePlaylist(pl.id)}>
-                    {pl.kind === "private" ? <LockIcon size={13} /> : <ListMusicIcon size={14} />} {pl.nombre} <small>{pl.songIds.length}</small>
+                    {pl.kind === "private" ? <LockIcon size={13} /> : pl.kind === "local" ? <LinkIcon size={13} /> : <ListMusicIcon size={14} />}{" "}
+                    {pl.nombre} <small>{pl.songIds.length}</small>
                   </button>
                   {activePlaylist === pl.id && (
                     <button type="button" onClick={() => void removePlaylist(pl)} title="Quitar playlist del movil" className={styles.chipRemove}>
@@ -755,7 +798,7 @@ function OfflineContent() {
                     <SongIcon id={song.id} hasIcon={song.hasIcon} />
                     <span className={styles.rowInfo}>
                       <strong>{song.name}</strong>
-                      {song.variantes.length > 0 && <small>{song.variantes.join(", ")}</small>}
+                      {song.variantes.length > 0 ? <small>{song.variantes.join(", ")}</small> : song.artist ? <small>{song.artist}</small> : null}
                     </span>
                   </button>
                   <button type="button" className={styles.iconBtn} onClick={() => void removeSong(song)} title="Quitar del movil">
@@ -784,6 +827,59 @@ function OfflineContent() {
           ) : (
             <>
               <p className={styles.hint}>Consejo: descarga con wifi. Cada cancion ocupa unos 3-8 MB.</p>
+
+              <h2 className={styles.sectionTitle}><LinkIcon size={18} /> Desde un enlace de YouTube</h2>
+              {hasYoutubeImport ? (
+                <div className={styles.ytCard}>
+                  <p className={styles.hint}>
+                    El movil baja el audio directamente de YouTube. El enlace no pasa por Farreo: nadie mas puede ver que lo has guardado.
+                  </p>
+                  <form
+                    className={styles.ytForm}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void importYoutube();
+                    }}
+                  >
+                    <label className={styles.search}>
+                      <LinkIcon size={16} />
+                      <input
+                        value={ytUrl}
+                        onChange={(e) => setYtUrl(e.target.value)}
+                        placeholder="Pega un enlace de YouTube..."
+                        inputMode="url"
+                        autoComplete="off"
+                        disabled={Boolean(ytProgress)}
+                      />
+                    </label>
+                    <button type="submit" className={styles.primary} disabled={!ytUrl.trim() || Boolean(ytProgress) || Boolean(job)}>
+                      <DownloadIcon size={14} /> Guardar
+                    </button>
+                  </form>
+                  {ytProgress && (
+                    <div className={styles.job}>
+                      <div className={styles.jobText}>
+                        <LoaderCircleIcon size={16} className={styles.spin} />
+                        <span>
+                          {ytProgress.received === 0
+                            ? "Buscando el audio en YouTube..."
+                            : `Guardando: ${formatBytes(ytProgress.received)}${ytProgress.total > 0 ? ` de ${formatBytes(ytProgress.total)}` : ""}`}
+                        </span>
+                        <button type="button" onClick={() => ytAbortRef.current?.abort()} className={styles.jobCancel}>Cancelar</button>
+                      </div>
+                      <div className={styles.jobBar}>
+                        <span style={{ width: `${ytProgress.total > 0 ? (ytProgress.received / ytProgress.total) * 100 : 0}%` }} />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className={styles.hint}>
+                  {hasNative
+                    ? "Actualiza la app de Farreo para guardar enlaces de YouTube en el movil."
+                    : "Solo en la app de Android: alli el audio se guarda directamente en el movil."}
+                </p>
+              )}
               {remoteError && (
                 <div className={styles.noticeError}>
                   {remoteError} <button type="button" className={styles.linkBtn} onClick={() => void loadRemote()}>Reintentar</button>

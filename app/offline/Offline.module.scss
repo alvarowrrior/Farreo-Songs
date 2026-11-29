@@ -228,6 +228,31 @@ $danger: #f87171;
   margin: 0;
 }
 
+.ytCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+
+  .job {
+    margin-bottom: 0;
+  }
+}
+
+.ytForm {
+  display: flex;
+  gap: 0.5rem;
+  min-width: 0;
+
+  .search {
+    flex: 1;
+    min-width: 0;
+  }
+
+  button {
+    flex-shrink: 0;
+  }
+}
+
 .chips {
   display: flex;
   gap: 0.45rem;

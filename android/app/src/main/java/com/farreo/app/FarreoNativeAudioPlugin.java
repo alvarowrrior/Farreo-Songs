@@ -179,6 +179,60 @@ public class FarreoNativeAudioPlugin extends Plugin implements FarreoAudioContro
         call.resolve(result);
     }
 
+    private final AtomicBoolean youtubeImportCancelled = new AtomicBoolean(false);
+
+    /**
+     * Guarda en el movil el audio de un enlace de YouTube. Solo habla con YouTube:
+     * el enlace no llega al servidor de Farreo ni queda en ningun registro.
+     */
+    @PluginMethod
+    public void importYoutubeOffline(PluginCall call) {
+        String url = call.getString("url", "").trim();
+        if (FarreoYoutubeLocal.parseVideoId(url) == null) {
+            call.reject("Pega un enlace valido de YouTube.");
+            return;
+        }
+        youtubeImportCancelled.set(false);
+        offlineExecutor.execute(() -> {
+            String videoId = FarreoYoutubeLocal.parseVideoId(url);
+            // Mismo id que usa Farreo para YouTube: asi encaja en las playlists privadas.
+            String id = "youtube:" + videoId;
+            File target = offlineSongFile(id);
+            long[] lastEmit = { 0L };
+            try {
+                FarreoYoutubeLocal.Result info = FarreoYoutubeLocal.download(url, target, youtubeImportCancelled,
+                    (received, total) -> {
+                        long now = SystemClock.elapsedRealtime();
+                        if (now - lastEmit[0] < 250 && (total <= 0 || received < total)) return;
+                        lastEmit[0] = now;
+                        JSObject event = new JSObject();
+                        event.put("received", received);
+                        event.put("total", total);
+                        notifyListeners("youtubeImportProgress", event);
+                    });
+                JSObject result = offlineSongResult(target);
+                result.put("id", id);
+                result.put("videoId", info.videoId);
+                result.put("name", info.title);
+                result.put("artist", info.artist);
+                result.put("duration", info.duration);
+                result.put("thumbnail", info.thumbnailDataUrl);
+                call.resolve(result);
+            } catch (Exception error) {
+                // Sin el enlace ni el titulo en el registro, a proposito.
+                Log.w("FarreoNativeAudio", "Importacion local de YouTube fallida: " + error.getClass().getSimpleName());
+                String message = youtubeImportCancelled.get() ? "Descarga cancelada." : error.getMessage();
+                call.reject(message == null || message.isEmpty() ? "No se pudo guardar el audio de ese video." : message);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cancelYoutubeImport(PluginCall call) {
+        youtubeImportCancelled.set(true);
+        call.resolve();
+    }
+
     @PluginMethod
     public void loadQueue(PluginCall call) {
         JSArray tracks = call.getArray("tracks", new JSArray());
