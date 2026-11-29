@@ -831,9 +831,7 @@ function OfflineContent() {
               <h2 className={styles.sectionTitle}><LinkIcon size={18} /> Desde un enlace de YouTube</h2>
               {hasYoutubeImport ? (
                 <div className={styles.ytCard}>
-                  <p className={styles.hint}>
-                    El movil baja el audio directamente de YouTube. El enlace no pasa por Farreo: nadie mas puede ver que lo has guardado.
-                  </p>
+                  <p className={styles.hint}>Pega el enlace y el audio se guarda en tu movil para escucharlo sin conexion.</p>
                   <form
                     className={styles.ytForm}
                     onSubmit={(e) => {
