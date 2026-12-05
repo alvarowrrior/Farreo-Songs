@@ -1,0 +1,344 @@
+// Ranking global: tarjeta del menu (podio real) y panel con la tabla.
+// El panel va en un portal fuera de .page: colores escritos aqui.
+
+$green: #1ed760;
+$text: #f2f2f2;
+$muted: #b3b3b3;
+$faint: #6b6b6b;
+$line: #282828;
+
+// --- Tarjeta -----------------------------------------------------------------
+
+.card {
+  justify-content: flex-end;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  background:
+    radial-gradient(90% 70% at 50% 100%, rgba(255, 209, 102, 0.1), transparent 70%),
+    linear-gradient(180deg, #151515, #0e0e0e);
+
+  &:hover {
+    border-color: rgba(255, 209, 102, 0.45);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+    transform: translateY(-3px);
+  }
+
+  &:focus-visible {
+    outline: 2px solid $green;
+    outline-offset: 3px;
+  }
+}
+
+.chip {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 209, 102, 0.12);
+  border: 1px solid rgba(255, 209, 102, 0.3);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffd166;
+}
+
+.podium {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.step {
+  flex: 1;
+  min-width: 0;
+  max-width: 76px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.who {
+  max-width: 100%;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: $muted;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.block {
+  position: relative;
+  width: 100%;
+  display: grid;
+  place-items: start center;
+  padding-top: 5px;
+  border-radius: 7px 7px 3px 3px;
+  background: #1e1e1e;
+  border: 1px solid #2c2c2c;
+  font-size: 0.78rem;
+  font-style: italic;
+  font-weight: 900;
+  color: $muted;
+  transition: height 0.3s ease;
+}
+
+.step[data-place="1"] .block {
+  height: 52px;
+  background: linear-gradient(180deg, rgba(255, 209, 102, 0.4), rgba(255, 209, 102, 0.08));
+  border-color: rgba(255, 209, 102, 0.55);
+  color: $text;
+}
+
+.step[data-place="2"] .block {
+  height: 38px;
+  background: linear-gradient(180deg, rgba(200, 200, 210, 0.25), rgba(200, 200, 210, 0.05));
+}
+
+.step[data-place="3"] .block {
+  height: 28px;
+  background: linear-gradient(180deg, rgba(205, 127, 50, 0.3), rgba(205, 127, 50, 0.06));
+}
+
+.card:hover .step[data-place="1"] .block {
+  height: 58px;
+}
+
+.step[data-place="1"] {
+  gap: 21px; // hueco para la corona sobre el bloque
+
+  .who {
+    color: $text;
+  }
+}
+
+.step[data-me] .who {
+  color: $green;
+}
+
+.step[data-empty] {
+  .who {
+    color: #3a3a3a;
+  }
+
+  .block {
+    background: #191919;
+    border-style: dashed;
+  }
+}
+
+.crown {
+  position: absolute;
+  top: -19px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #ffd166;
+}
+
+.mine {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: $muted;
+}
+
+// --- Panel ---------------------------------------------------------------------
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(4px);
+  animation: fade 0.18s ease;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+
+.panel {
+  width: min(680px, 100%);
+  max-height: min(720px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #161616, #0e0e0e);
+  border: 1px solid $line;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7);
+  color: $text;
+  animation: rise 0.22s ease;
+}
+
+.panelHead {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+
+  > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  h2 {
+    margin: 0 0 4px;
+    font-size: 1.5rem;
+    font-style: italic;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+  }
+
+  p {
+    margin: 0;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: $muted;
+  }
+}
+
+.panelIcon {
+  flex: none;
+  margin-top: 6px;
+  color: #ffd166;
+}
+
+.close {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid $line;
+  background: #1a1a1a;
+  color: $muted;
+  cursor: pointer;
+
+  &:hover {
+    color: $text;
+  }
+}
+
+.empty {
+  padding: 28px;
+  border-radius: 12px;
+  border: 1px dashed #2c2c2c;
+  text-align: center;
+  font-size: 0.85rem;
+  color: $faint;
+}
+
+.tableWrap {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 4px;
+  font-size: 0.86rem;
+
+  th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 6px 10px;
+    background: #121212;
+    font-size: 0.6rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    text-align: right;
+    color: $faint;
+
+    &:nth-child(2) {
+      text-align: left;
+    }
+  }
+
+  td {
+    padding: 9px 10px;
+    background: #171717;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: $muted;
+
+    &:first-child {
+      border-radius: 9px 0 0 9px;
+    }
+
+    &:last-child {
+      border-radius: 0 9px 9px 0;
+    }
+  }
+
+  tr[data-place="1"] td {
+    background: rgba(255, 209, 102, 0.1);
+  }
+
+  tr[data-place="2"] td {
+    background: rgba(200, 200, 210, 0.07);
+  }
+
+  tr[data-place="3"] td {
+    background: rgba(205, 127, 50, 0.09);
+  }
+
+  tr[data-me] td {
+    background: rgba(30, 215, 96, 0.12);
+    color: $text;
+  }
+
+  tr[data-gap] td {
+    border-top: 1px dashed #333;
+  }
+}
+
+.rank {
+  width: 44px;
+  text-align: center !important;
+  font-style: italic;
+  font-weight: 900;
+  color: $text !important;
+}
+
+.name {
+  text-align: left !important;
+  font-weight: 700;
+  color: $text !important;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.points {
+  font-weight: 900;
+  color: $text !important;
+}

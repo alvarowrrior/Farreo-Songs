@@ -407,6 +407,52 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             res.json({ chartId: chart.chartId, ...data });
         }));
 
+        // Ranking global: por jugador, suma de su mejor puntuacion en cada
+        // cancion y dificultad. Solo cuentan las clasificaciones del chart
+        // vigente (al regenerarse una cancion, sus puntos dejan de sumar).
+        let globalCache = null;
+        function globalRanking() {
+            if (globalCache && Date.now() - globalCache.at < 20_000) return globalCache.players;
+            const players = new Map();
+            for (const [songId, perDifficulty] of Object.entries(boards)) {
+                const chart = charts.readyChart(songId);
+                if (!chart) continue;
+                for (const board of Object.values(perDifficulty || {})) {
+                    if (!board || board.chartId !== chart.chartId) continue;
+                    for (const [uid, entry] of Object.entries(board.entries || {})) {
+                        const player = players.get(uid) || { uid, name: entry.name, points: 0, plays: 0, top: 0, s: 0, lastAt: 0 };
+                        player.points += entry.score;
+                        player.plays += 1;
+                        if (entry.grade === 'S') player.s += 1;
+                        if (entry.at > player.lastAt) {
+                            player.lastAt = entry.at;
+                            player.name = entry.name;
+                        }
+                        players.set(uid, player);
+                    }
+                    // Primeros puestos de cada tabla.
+                    const best = Object.entries(board.entries || {}).sort((a, b) => b[1].score - a[1].score || a[1].at - b[1].at)[0];
+                    if (best && players.has(best[0])) players.get(best[0]).top += 1;
+                }
+            }
+            const sorted = [...players.values()].sort((a, b) => b.points - a.points || a.lastAt - b.lastAt);
+            globalCache = { at: Date.now(), players: sorted };
+            return sorted;
+        }
+
+        app.get('/ritmo/ranking', wrap(async (req, res) => {
+            const user = await optionalUser(req);
+            const sorted = globalRanking();
+            const row = (p, i) => ({
+                rank: i + 1, name: p.name, points: p.points, plays: p.plays, firsts: p.top, s: p.s,
+                me: Boolean(user && p.uid === user.uid),
+            });
+            const limit = int(req.query.limit, 1, 100) || 50;
+            const mine = user ? sorted.findIndex(p => p.uid === user.uid) : -1;
+            res.set('Cache-Control', 'no-cache');
+            res.json({ top: sorted.slice(0, limit).map(row), me: mine >= 0 ? row(sorted[mine], mine) : null, total: sorted.length });
+        }));
+
         app.post('/ritmo/scores/:songId', wrap(async (req, res) => {
             const song = await charts.songOr404(req, res);
             if (!song) return;
@@ -438,6 +484,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             const improved = !previous || score > previous.score;
             if (improved) {
                 board.entries[user.uid] = { name: userName(user), score, accuracy, maxCombo, grade: gradeOf(accuracy), at: Date.now() };
+                globalCache = null;
                 saveBoards();
             } else if (previous.name !== userName(user)) {
                 previous.name = userName(user);

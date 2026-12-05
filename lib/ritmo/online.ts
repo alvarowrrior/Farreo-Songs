@@ -43,6 +43,32 @@ export async function getRitmoBoard(songId: string, difficulty: RitmoDifficulty,
   return json<RitmoBoard>(await fetch(`${scoresUrl(songId)}?difficulty=${difficulty}`, { signal, cache: "no-store" }));
 }
 
+/** Se lanza al guardar una puntuacion: las clasificaciones abiertas se recargan. */
+export const RITMO_SCORE_EVENT = "farreo-ritmo-score";
+
+export interface RitmoGlobalRow {
+  rank: number;
+  name: string;
+  points: number;
+  plays: number;
+  firsts: number;
+  s: number;
+  me: boolean;
+}
+
+export interface RitmoGlobalRanking {
+  top: RitmoGlobalRow[];
+  me: RitmoGlobalRow | null;
+  total: number;
+}
+
+/** Ranking global. Un servidor sin la ruta responde 404: null. */
+export async function getRitmoRanking(signal?: AbortSignal): Promise<RitmoGlobalRanking | null> {
+  const response = await fetch(`${MUSIC_API_URL}/ritmo/ranking?limit=100`, { cache: "no-store", signal });
+  if (response.status === 404) return null;
+  return json<RitmoGlobalRanking>(response);
+}
+
 /** Solo cuentan partidas completas, con muerte, sin perder vidas y a velocidad 1. */
 export function countsForBoard(result: RitmoResult) {
   return !result.failed && !result.noFail && result.rate === 1 && result.livesLost === 0;
@@ -67,7 +93,9 @@ export async function submitRitmoScore(songId: string, chartId: string, result: 
       livesLost: result.livesLost,
     }),
   });
-  return json<RitmoBoard>(response);
+  const board = await json<RitmoBoard>(response);
+  window.dispatchEvent(new CustomEvent(RITMO_SCORE_EVENT, { detail: { songId } }));
+  return board;
 }
 
 // --- Salas ---------------------------------------------------------------

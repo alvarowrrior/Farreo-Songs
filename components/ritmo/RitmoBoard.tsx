@@ -7,7 +7,13 @@ import { useEffect, useState } from "react";
 import { TrophyIcon } from "lucide-react";
 import type { RitmoDifficulty } from "@/lib/ritmoCharts";
 import type { RitmoResult } from "@/lib/ritmo/engine";
-import { countsForBoard, getRitmoBoard, submitRitmoScore, type RitmoBoard as Board } from "@/lib/ritmo/online";
+import {
+  countsForBoard,
+  getRitmoBoard,
+  RITMO_SCORE_EVENT,
+  submitRitmoScore,
+  type RitmoBoard as Board,
+} from "@/lib/ritmo/online";
 import { useRitmoUser } from "@/lib/ritmo/useRitmoUser";
 import styles from "./RitmoBoard.module.scss";
 
@@ -33,39 +39,63 @@ export default function RitmoBoard({
   const [board, setBoard] = useState<Board | null>(null);
   const [note, setNote] = useState("");
   const [failed, setFailed] = useState(false);
+  // Sube cuando se guarda una puntuacion de esta cancion en otra parte.
+  const [refresh, setRefresh] = useState(0);
+
+  // Solo consulta (menu, lobby): se recarga al guardarse una puntuacion nueva.
+  useEffect(() => {
+    if (result) return;
+    const onScore = (event: Event) => {
+      if ((event as CustomEvent<{ songId?: string }>).detail?.songId === songId) setRefresh((n) => n + 1);
+    };
+    window.addEventListener(RITMO_SCORE_EVENT, onScore);
+    return () => window.removeEventListener(RITMO_SCORE_EVENT, onScore);
+  }, [result, songId]);
 
   useEffect(() => {
     if (user === undefined) return;
     const controller = new AbortController();
     const eligible = Boolean(result && chartId && countsForBoard(result));
     const load = async () => {
-      try {
-        if (eligible && user && result && chartId) {
+      let rejected = "";
+      if (eligible && user && result && chartId) {
+        try {
           const next = await submitRitmoScore(songId, chartId, result);
           if (controller.signal.aborted) return;
           setBoard(next);
           setNote(next.improved ? "¡Nueva mejor marca!" : "No has superado tu mejor marca.");
           return;
+        } catch (reason) {
+          if (controller.signal.aborted) return;
+          // Se ensena por que no ha contado en vez de esconder la tabla.
+          rejected = `No se ha guardado: ${reason instanceof Error ? reason.message : "error del servidor"}`;
         }
+      }
+      try {
         const next = await getRitmoBoard(songId, difficulty, controller.signal);
         if (controller.signal.aborted) return;
         setBoard(next);
-        if (!result) setNote("");
+        if (rejected) setNote(rejected);
+        else if (!result) setNote("");
         else if (!user) setNote("Inicia sesión para entrar en la clasificación.");
         else if (result.noFail) setNote("Las partidas «Sin muerte» no puntúan.");
         else if (result.failed) setNote("Termina la canción para puntuar.");
         else if (result.livesLost > 0) setNote("Solo puntúa si no pierdes ninguna vida.");
+        else if (result.rate !== 1) setNote("Solo puntúa a velocidad original (1×).");
+        else if (!chartId) setNote("No se ha podido identificar el chart de esta partida.");
         else setNote("");
       } catch {
-        if (!controller.signal.aborted) setFailed(true);
+        if (controller.signal.aborted) return;
+        if (rejected) setNote(rejected);
+        else setFailed(true);
       }
     };
     void load();
     return () => controller.abort();
-  }, [chartId, difficulty, result, songId, user]);
+  }, [chartId, difficulty, result, songId, user, refresh]);
 
   // Servidor sin clasificaciones todavia (backend sin actualizar): no se muestra.
-  if (failed) return null;
+  if (failed && !note) return null;
 
   const rows = board?.top.slice(0, VISIBLE) ?? [];
   const meOutside = board?.me && board.me.rank > VISIBLE ? board.me : null;

@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRightIcon,
-  CrownIcon,
   DicesIcon,
   ListMusicIcon,
   LogInIcon,
@@ -20,6 +19,7 @@ import { createRitmoOnlineRoom, listRitmoRooms, ritmoRoomHref, type RitmoOpenRoo
 import { useFitHeight } from "@/lib/ritmo/useFitHeight";
 import { useRitmoLibrary } from "@/lib/ritmo/useRitmoLibrary";
 import { useRitmoUser } from "@/lib/ritmo/useRitmoUser";
+import GlobalRankingCard from "./RitmoGlobalRanking";
 import PixelHeart from "./PixelHeart";
 import { difficultyLabel, prefsSummary, RitmoRules } from "./RitmoRules";
 import { readQueue, RitmoCalibration, SyncButton, useRitmoPrefs } from "./RitmoShared";
@@ -369,18 +369,7 @@ export default function RitmoHub() {
           <p className={hub.desc}>Una tanda nueva cada semana. Vuelve, mejora y sube puestos.</p>
         </article>
 
-        <article className={`${hub.card} ${hub.soon} ${hub.global}`}>
-          <span className={hub.soonChip}>Próximamente</span>
-          <div className={`${hub.visual} ${hub.podium}`} aria-hidden="true">
-            <span data-place="2">2</span>
-            <span data-place="1">
-              <CrownIcon size={16} className={hub.crown} />1
-            </span>
-            <span data-place="3">3</span>
-          </div>
-          <h2 className={hub.cardTitle}>Ranking global</h2>
-          <p className={hub.desc}>Los mejores de Farreo, con los puntos de todas sus partidas.</p>
-        </article>
+        <GlobalRankingCard />
       </div>
 
       {calibrating ? (
