@@ -13,7 +13,7 @@ const { spawn } = require('child_process');
 
 // Debe coincidir con CHART_FORMAT de ritmo/generate_chart.py. Subirlo hace que
 // readChart descarte los charts guardados y se regeneren al jugarlos.
-const CHART_FORMAT = 2;
+const CHART_FORMAT = 3;
 const DIFFICULTIES = ['easy', 'normal', 'hard'];
 const AUDIO_FILE = /\.(mp3|mpeg|wav)$/i;
 const MAX_QUEUE = 25;
