@@ -11,7 +11,9 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 
-const CHART_FORMAT = 1;
+// Debe coincidir con CHART_FORMAT de ritmo/generate_chart.py. Subirlo hace que
+// readChart descarte los charts guardados y se regeneren al jugarlos.
+const CHART_FORMAT = 2;
 const DIFFICULTIES = ['easy', 'normal', 'hard'];
 const AUDIO_FILE = /\.(mp3|mpeg|wav)$/i;
 const MAX_QUEUE = 25;
@@ -24,7 +26,7 @@ function numberFromEnv(name, fallback, min, max) {
     return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
 
-function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudioFormat, optionalUser }) {
+function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudioFormat, optionalUser, isAdminRequest, hiddenSongIds }) {
     const chartsDir = path.join(storageDir, 'ritmo-charts');
     const workRoot = path.join(storageDir, 'ritmo-work');
     const scriptPath = path.join(__dirname, 'ritmo', 'generate_chart.py');
@@ -260,17 +262,20 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
 
     // --- Rutas -------------------------------------------------------
 
-    function songOr404(req, res) {
-        const song = resolveSong(req.params.songId);
+    // Una cancion oculta solo existe para los admins: a los demas se les
+    // responde igual que si no existiera, sin chart ni generacion.
+    async function songOr404(req, res) {
+        let song = resolveSong(req.params.songId);
+        if (song && (await hiddenSongIds()).has(song.id) && !(await isAdminRequest(req))) song = null;
         if (!song) res.status(404).json({ status: 'unknown', error: 'Cancion no encontrada.' });
         return song;
     }
 
     function registerRoutes(app) {
         // Lectura publica: chart listo, o en que punto esta.
-        app.get('/ritmo/charts/:songId', (req, res, next) => {
+        app.get('/ritmo/charts/:songId', async (req, res, next) => {
             try {
-                const song = songOr404(req, res);
+                const song = await songOr404(req, res);
                 if (!song) return;
                 res.set('Cache-Control', 'no-cache');
                 res.json(statusFor(song));
@@ -282,7 +287,7 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
         // Pedir la generacion exige cuenta: cuesta minutos de CPU del servidor.
         app.post('/ritmo/charts/:songId', async (req, res, next) => {
             try {
-                const song = songOr404(req, res);
+                const song = await songOr404(req, res);
                 if (!song) return;
                 const user = await optionalUser(req);
                 if (!user) return res.status(401).json({ error: 'Inicia sesion para preparar canciones nuevas.' });
@@ -295,7 +300,27 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
         });
     }
 
-    return { registerRoutes };
+    // --- Para salas y puntuaciones (backend/ritmoPlay.js) -------------
+
+    /** Chart listo de una cancion, o null. */
+    function readyChart(songId) {
+        const song = resolveSong(songId);
+        return song ? readChart(song) : null;
+    }
+
+    /** Estado del chart; si falta, lo pone a preparar en nombre de uid. */
+    function ensureChart(songId, uid) {
+        const song = resolveSong(songId);
+        if (!song) return { status: 'unknown', error: 'Cancion no encontrada.' };
+        try {
+            return uid ? enqueue(song, uid) : statusFor(song);
+        } catch {
+            // Cola llena o demasiadas del mismo usuario: se reintenta luego.
+            return statusFor(song);
+        }
+    }
+
+    return { registerRoutes, readyChart, ensureChart, songOr404 };
 }
 
 module.exports = { createRitmoCharts, CHART_FORMAT };

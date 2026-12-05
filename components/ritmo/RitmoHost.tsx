@@ -8,9 +8,11 @@ import FarreoContextMenu from "@/components/FarreoContextMenu";
 import {
   RITMO_CHOOSER_EVENT,
   RITMO_PLAY_EVENT,
+  RITMO_ROOM_EVENT,
   playRitmoSong,
   ritmoAdvancedHref,
   type RitmoChooserDetail,
+  type RitmoRoom,
   type RitmoSong,
 } from "@/lib/ritmo/launch";
 
@@ -22,24 +24,33 @@ const RitmoGame = dynamic(() => import("./RitmoGame"), { ssr: false });
 export default function RitmoHost() {
   const router = useRouter();
   const [chooser, setChooser] = useState<RitmoChooserDetail | null>(null);
-  const [song, setSong] = useState<RitmoSong | null>(null);
+  // Partida abierta: una cancion suelta (sin sala) o una sala.
+  const [session, setSession] = useState<{ key: number; songs: RitmoSong[]; room: RitmoRoom | null } | null>(null);
 
   useEffect(() => {
     const onChooser = (event: Event) => setChooser((event as CustomEvent<RitmoChooserDetail>).detail);
     const onPlay = (event: Event) => {
       setChooser(null);
-      setSong((event as CustomEvent<RitmoSong>).detail);
+      setSession({ key: Date.now(), songs: [(event as CustomEvent<RitmoSong>).detail], room: null });
+    };
+    const onRoom = (event: Event) => {
+      const room = (event as CustomEvent<RitmoRoom>).detail;
+      if (!room?.songs.length) return;
+      setChooser(null);
+      setSession({ key: Date.now(), songs: room.songs, room });
     };
     window.addEventListener(RITMO_CHOOSER_EVENT, onChooser);
     window.addEventListener(RITMO_PLAY_EVENT, onPlay);
+    window.addEventListener(RITMO_ROOM_EVENT, onRoom);
     return () => {
       window.removeEventListener(RITMO_CHOOSER_EVENT, onChooser);
       window.removeEventListener(RITMO_PLAY_EVENT, onPlay);
+      window.removeEventListener(RITMO_ROOM_EVENT, onRoom);
     };
   }, []);
 
   const closeChooser = useCallback(() => setChooser(null), []);
-  const closeGame = useCallback(() => setSong(null), []);
+  const closeGame = useCallback(() => setSession(null), []);
 
   return (
     <>
@@ -62,7 +73,7 @@ export default function RitmoHost() {
           ]}
         />
       ) : null}
-      {song ? <RitmoGame key={song.id} song={song} onClose={closeGame} /> : null}
+      {session ? <RitmoGame key={session.key} songs={session.songs} room={session.room} onClose={closeGame} /> : null}
     </>
   );
 }

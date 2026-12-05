@@ -13,6 +13,7 @@ import { recordSongListened } from "@/lib/listeningHistory";
 import { notifyYoutubeVideoSeek, prepareYoutubeVideoStart } from "@/lib/youtubeVideoStartCoordinator";
 import { prepareAdvancedCoverBeforeAudio, shouldPrepareAdvancedCover } from "@/lib/advancedCoverStartPreparation";
 import { getYoutubeVideoWaitForReady } from "@/lib/youtubeVideoBackgroundPreference";
+import { ritmoOwnsKeyboard } from "@/lib/ritmo/launch";
 import { markActiveAudioPlaying, markAudioFirstTransition, markQueuedAudioPrepared, resetActiveAudioPlaying, resetQueuedAudioPrepared } from "@/lib/queueMediaPreload";
 
 export interface MusicTrack {
@@ -2680,13 +2681,13 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     const isSpace = (event: KeyboardEvent) => event.code === "Space" || event.key === " ";
 
     const handleSpaceDown = (event: KeyboardEvent) => {
-      if (!isSpace(event) || event.repeat || isEditableTarget(event.target)) return;
+      if (!isSpace(event) || event.repeat || isEditableTarget(event.target) || ritmoOwnsKeyboard()) return;
       event.preventDefault();
       event.stopPropagation();
       if (currentTrack) togglePlayPauseRef.current();
     };
     const handleSpaceUp = (event: KeyboardEvent) => {
-      if (!isSpace(event) || isEditableTarget(event.target)) return;
+      if (!isSpace(event) || isEditableTarget(event.target) || ritmoOwnsKeyboard()) return;
       event.preventDefault();
       event.stopPropagation();
     };
@@ -2704,16 +2705,16 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
 
     try {
       navigator.mediaSession.setActionHandler("play", () => {
-        togglePlayPauseRef.current();
+        if (!ritmoOwnsKeyboard()) togglePlayPauseRef.current();
       });
       navigator.mediaSession.setActionHandler("pause", () => {
-        togglePlayPauseRef.current();
+        if (!ritmoOwnsKeyboard()) togglePlayPauseRef.current();
       });
       navigator.mediaSession.setActionHandler("previoustrack", () => {
-        playPrevRef.current();
+        if (!ritmoOwnsKeyboard()) playPrevRef.current();
       });
       navigator.mediaSession.setActionHandler("nexttrack", () => {
-        playNextRef.current();
+        if (!ritmoOwnsKeyboard()) playNextRef.current();
       });
       navigator.mediaSession.setActionHandler("seekto", (details) => {
         if (details.seekTime !== undefined) {

@@ -20,7 +20,7 @@ export const LANE_COLORS = ["#1ed760", "#f2f2f2", "#ffb020", "#7aa7ff"];
 
 type JudgementKey = "perfect" | "good" | "ok" | "miss";
 
-const JUDGEMENTS: Record<JudgementKey, { label: string; color: string; pts: number; health: number }> = {
+export const JUDGEMENTS: Record<JudgementKey, { label: string; color: string; pts: number; health: number }> = {
   perfect: { label: "PERFECTO", color: "#1ed760", pts: 300, health: 3.5 },
   good: { label: "BIEN", color: "#f2f2f2", pts: 200, health: 2.2 },
   ok: { label: "OK", color: "#ffb020", pts: 100, health: 1.5 },
@@ -28,6 +28,10 @@ const JUDGEMENTS: Record<JudgementKey, { label: string; color: string; pts: numb
 };
 
 const START_HEALTH = 50;
+/** Puntos por milisegundo de nota larga mantenida (por tiempo, no por fotograma). */
+export const HOLD_POINTS_PER_MS = 0.18;
+/** Bonus al terminar una nota larga entera. */
+export const HOLD_END_POINTS = 120;
 const LANE_ANGLES = [Math.PI, Math.PI / 2, -Math.PI / 2, 0];
 const SLANT = -0.2; // inclinacion del logo, solo para los rotulos
 const BG = "#050505";
@@ -47,6 +51,10 @@ export interface RitmoStats {
   ok: number;
   miss: number;
   health: number;
+  /** Vidas que quedan en una sala con vidas (0 si no hay vidas). */
+  lives: number;
+  /** Vidas perdidas en esta cancion. */
+  livesLost: number;
 }
 
 export interface RitmoHud extends RitmoStats {
@@ -59,6 +67,8 @@ export interface RitmoResult extends RitmoHud {
   difficulty: RitmoDifficulty;
   /** Parte de la cancion jugada, de 0 a 1. */
   progress: number;
+  /** Velocidad de reproduccion (solo cuenta para el scoreboard a 1). */
+  rate: number;
   grade: "S" | "A" | "B" | "C" | "D" | "F";
 }
 
@@ -68,6 +78,8 @@ export interface RitmoOptions {
   rate: number;
   speed: number;
   offset: number;
+  /** Vidas al empezar la cancion (salas online). 0 = sin vidas. */
+  lives: number;
 }
 
 export interface RitmoCallbacks {
@@ -75,15 +87,23 @@ export interface RitmoCallbacks {
   onFrame?: (ms: number, totalMs: number) => void;
   onState?: (state: RitmoState) => void;
   onEnd?: (result: RitmoResult) => void;
+  /** Se ha perdido una vida y la barra se ha rellenado. */
+  onLifeLost?: (livesLeft: number) => void;
+  /** Juicio de una nota (indice en el chart): 0 perfecto, 1 bien, 2 ok, 3 fallo. */
+  onJudge?: (note: number, kind: 0 | 1 | 2 | 3) => void;
 }
 
 interface PlayNote extends RitmoNote {
   hit: boolean;
   missed: boolean;
   holding: boolean;
+  /** Milisegundos de la nota larga ya puntuados. */
+  credited: number;
+  /** Posicion de la nota en el chart. */
+  index: number;
 }
 
-interface Sprite {
+export interface Sprite {
   canvas: HTMLCanvasElement;
   dim: number;
 }
@@ -119,7 +139,7 @@ export function gradeFor(stats: RitmoStats): RitmoResult["grade"] {
   return "D";
 }
 
-function shade(hex: string, amount: number) {
+export function shade(hex: string, amount: number) {
   const n = parseInt(hex.slice(1), 16);
   const f = (c: number) => Math.max(0, Math.min(255, Math.round(c * amount)));
   return `rgb(${f((n >> 16) & 255)}, ${f((n >> 8) & 255)}, ${f(n & 255)})`;
@@ -147,7 +167,7 @@ function makeCanvas(size: number, dpr: number) {
 }
 
 // Flecha recta con sombra dura desplazada, como las letras del logo.
-function makeArrowSprite(
+export function makeArrowSprite(
   size: number,
   lane: number,
   dpr: number,
@@ -185,6 +205,20 @@ function makeArrowSprite(
     g.stroke();
   }
   return { canvas: c, dim };
+}
+
+/** Flechas de un carril pequeno (mini-carriles de los rivales): mismas que el juego. */
+export function makeLaneSprites(size: number, dpr: number) {
+  const note: Sprite[] = [];
+  const receptor: Sprite[] = [];
+  const receptorOn: Sprite[] = [];
+  for (let lane = 0; lane < 4; lane++) {
+    const c = LANE_COLORS[lane];
+    note.push(makeArrowSprite(size, lane, dpr, { fill: c, shadow: shade(c, 0.38), stroke: "rgba(0,0,0,0.25)" }));
+    receptor.push(makeArrowSprite(size, lane, dpr, { fill: "rgba(255,255,255,0.035)", stroke: "#3a3a3a", strokeWidth: size * 0.07 }));
+    receptorOn.push(makeArrowSprite(size, lane, dpr, { fill: c, shadow: "#ffffff", stroke: "#ffffff" }));
+  }
+  return { note, receptor, receptorOn };
 }
 
 function makeGlowSprite(size: number, color: string, dpr: number): Sprite {
@@ -247,7 +281,7 @@ function makeDiscSprite(radius: number, dpr: number, font: string): Sprite {
   return { canvas: c, dim };
 }
 
-const freshStats = (): RitmoStats => ({
+const freshStats = (lives = 0): RitmoStats => ({
   score: 0,
   combo: 0,
   maxCombo: 0,
@@ -256,13 +290,69 @@ const freshStats = (): RitmoStats => ({
   ok: 0,
   miss: 0,
   health: START_HEALTH,
+  lives,
+  livesLost: 0,
 });
+
+/**
+ * Maxima puntuacion posible de una dificultad: todo perfecto con el combo al
+ * maximo y todas las notas largas mantenidas. El servidor aplica la misma
+ * formula (backend/ritmoPlay.js) para rechazar puntuaciones imposibles.
+ */
+export function maxScoreFor(notes: RitmoNote[]) {
+  let total = 0;
+  notes.forEach((note, i) => {
+    total += JUDGEMENTS.perfect.pts + Math.min(i + 1, 50) * 5;
+    if (note.sustain > 0) total += Math.floor(note.sustain * HOLD_POINTS_PER_MS) + HOLD_END_POINTS;
+  });
+  return total;
+}
+
+export interface RitmoDiscMotion {
+  /** Velocidad de giro relativa: 1 = la de la cancion, 0 = parado. */
+  speed: number;
+  /** 1 justo en un beat, cae a 0 enseguida. */
+  pulse: number;
+  low: boolean;
+}
+
+// El detector de beats del servidor tiembla: en una cancion a ~123 BPM da
+// saltos de 418 a 558 ms en vez de un pulso regular, y el fondo parpadeaba a
+// destiempo. Cada beat se recoloca con un ajuste lineal de sus vecinos
+// (+-SMOOTH beats): desaparece el temblor y se siguen los cambios de tempo
+// reales de la cancion.
+const SMOOTH = 6;
+function steadyBeats(raw: number[]): number[] {
+  if (raw.length < SMOOTH * 2) return raw;
+  return raw.map((_, i) => {
+    const from = Math.max(0, i - SMOOTH);
+    const to = Math.min(raw.length - 1, i + SMOOTH);
+    const n = to - from + 1;
+    let mk = 0;
+    let mt = 0;
+    for (let k = from; k <= to; k++) {
+      mk += k;
+      mt += raw[k];
+    }
+    mk /= n;
+    mt /= n;
+    let num = 0;
+    let den = 0;
+    for (let k = from; k <= to; k++) {
+      num += (k - mk) * (raw[k] - mt);
+      den += (k - mk) ** 2;
+    }
+    return Math.round(mt + (num / den) * (i - mk));
+  });
+}
 
 export class RhythmEngine {
   state: RitmoState = "loading";
+  /** El disco lo pinta otra capa (el disco 3D): fondo transparente y sin disco 2D. */
+  externalDisc = false;
   chart: RitmoChart | null = null;
   stats: RitmoStats = freshStats();
-  options: RitmoOptions = { difficulty: "hard", noFail: false, rate: 1, speed: 1, offset: 0 };
+  options: RitmoOptions = { difficulty: "hard", noFail: false, rate: 1, speed: 1, offset: 0, lives: 0 };
 
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
@@ -288,6 +378,7 @@ export class RhythmEngine {
   private particles: { x: number; y: number; vx: number; vy: number; life: number; color: string }[] = [];
   private judgement: { key: JudgementKey | ""; timer: number; scale: number } = { key: "", timer: 0, scale: 1 };
   private beatIndex = 0;
+  private pulseBeats: number[] = [];
   private beatPulse = 0;
   private discAngle = 0;
   private discSpeed = 0;
@@ -323,6 +414,7 @@ export class RhythmEngine {
 
   setChart(chart: RitmoChart) {
     this.chart = chart;
+    this.pulseBeats = steadyBeats(chart.beatsMs || []);
     this.becomeReady();
   }
 
@@ -351,8 +443,8 @@ export class RhythmEngine {
 
   private prepare() {
     const data = this.chart!.difficulties[this.options.difficulty];
-    this.notes = data.player.map((n) => ({ ...n, hit: false, missed: false, holding: false }));
-    this.stats = freshStats();
+    this.notes = data.player.map((n, index) => ({ ...n, hit: false, missed: false, holding: false, credited: 0, index }));
+    this.stats = freshStats(this.options.lives);
     this.judgement = { key: "", timer: 0, scale: 1 };
     this.beatIndex = 0;
     this.beatPulse = 0;
@@ -394,6 +486,14 @@ export class RhythmEngine {
     return this.chart ? this.chart.durationMs : 0;
   }
 
+  discMotion(): RitmoDiscMotion {
+    return {
+      speed: this.discSpeed,
+      pulse: this.beatPulse,
+      low: (this.stats.health < 25 && this.state === "playing") || this.state === "failing",
+    };
+  }
+
   private stopSource() {
     if (!this.source) return;
     this.source.onended = null;
@@ -425,15 +525,20 @@ export class RhythmEngine {
 
   // --- Flujo de partida ---------------------------------------------------
 
-  async start() {
+  /**
+   * Empieza la cancion tras la cuenta atras. En salas online se pasa el tiempo
+   * que falta hasta el arranque comun, para que todos empiecen a la vez.
+   */
+  async start(countdownMs = COUNTDOWN_MS) {
     if (!this.audioBuffer || !this.audioCtx || !this.chart) return;
+    const requestedAt = performance.now();
     if (this.audioCtx.state === "suspended") await this.audioCtx.resume();
     this.stopSource();
     this.prepare();
     this.currentRate = this.options.rate;
     this.songOffsetSec = 0;
     this.state = "countdown";
-    this.countdownEnd = performance.now() + COUNTDOWN_MS;
+    this.countdownEnd = requestedAt + Math.max(0, countdownMs);
     this.cb.onState?.(this.state);
     this.startLoop();
   }
@@ -493,6 +598,7 @@ export class RhythmEngine {
       noFail: this.options.noFail,
       difficulty: this.options.difficulty,
       progress: Math.min(1, (this.songOffsetSec * 1000) / Math.max(1, this.durationMs())),
+      rate: this.currentRate,
       accuracy: computeAccuracy(this.stats),
       grade: failed ? "F" : gradeFor(this.stats),
     });
@@ -538,6 +644,7 @@ export class RhythmEngine {
     if (absDiff <= HIT_WINDOWS.perfect) key = "perfect";
     else if (absDiff <= HIT_WINDOWS.good) key = "good";
     const j = JUDGEMENTS[key];
+    this.cb.onJudge?.(note.index, key === "perfect" ? 0 : key === "good" ? 1 : 2);
     this.stats[key as "perfect" | "good" | "ok"]++;
     this.stats.combo++;
     this.stats.maxCombo = Math.max(this.stats.maxCombo, this.stats.combo);
@@ -555,13 +662,30 @@ export class RhythmEngine {
     this.emitHud();
   }
 
-  private registerMiss() {
+  private registerMiss(note: PlayNote) {
+    this.cb.onJudge?.(note.index, 3);
     this.stats.miss++;
     this.stats.combo = 0;
     this.changeHealth(JUDGEMENTS.miss.health);
     this.judgement = { key: "miss", timer: 1, scale: 1.15 };
+    if (this.stats.health <= 0 && !this.options.noFail) {
+      // Con vidas: se pierde una, la barra se rellena y se sigue jugando.
+      if (this.stats.lives > 1) {
+        this.stats.lives--;
+        this.stats.livesLost++;
+        this.stats.health = START_HEALTH;
+        this.cb.onLifeLost?.(this.stats.lives);
+      } else {
+        if (this.stats.lives === 1) {
+          this.stats.lives = 0;
+          this.stats.livesLost++;
+        }
+        this.emitHud();
+        this.fail();
+        return;
+      }
+    }
     this.emitHud();
-    if (this.stats.health <= 0 && !this.options.noFail) this.fail();
   }
 
   private emitHud() {
@@ -610,9 +734,12 @@ export class RhythmEngine {
 
   private update() {
     const songMs = this.songMs();
-    const rawMs = this.songSec() * 1000;
-    const beats = this.chart?.beatsMs || [];
-    while (this.beatIndex < beats.length && beats[this.beatIndex] <= rawMs) {
+    // currentTime va por delante de lo que suena por los altavoces: el pulso
+    // se retrasa la latencia de salida para coincidir con lo que se oye.
+    const latencyMs = ((this.audioCtx?.outputLatency || 0) + (this.audioCtx?.baseLatency || 0)) * 1000;
+    const heardMs = this.songSec() * 1000 - latencyMs;
+    const beats = this.pulseBeats;
+    while (this.beatIndex < beats.length && beats[this.beatIndex] <= heardMs) {
       this.beatPulse = 1;
       this.beatIndex++;
     }
@@ -621,18 +748,26 @@ export class RhythmEngine {
     for (const n of this.notes) {
       if (!n.hit && !n.missed && songMs - n.t > HIT_WINDOWS.miss) {
         n.missed = true;
-        this.registerMiss();
+        this.registerMiss(n);
         if (this.state !== "playing") return;
       }
       if (n.holding) {
-        if (songMs >= n.t + n.sustain) {
+        // Por tiempo de cancion: igual a 60 que a 144 fotogramas por segundo.
+        const end = n.t + n.sustain;
+        const heldMs = Math.max(0, Math.min(songMs, end) - n.t);
+        const gained = Math.floor(heldMs * HOLD_POINTS_PER_MS) - Math.floor(n.credited * HOLD_POINTS_PER_MS);
+        if (gained > 0) {
+          this.stats.score += gained;
+          hudDirty = true;
+        }
+        n.credited = Math.max(n.credited, heldMs);
+        if (songMs >= end) {
           n.holding = false;
-          this.stats.score += 120;
+          this.stats.score += HOLD_END_POINTS;
+          hudDirty = true;
         } else {
-          this.stats.score += 3;
           this.laneFlash[n.lane] = Math.max(this.laneFlash[n.lane], 0.7);
         }
-        hudDirty = true;
       }
       if (n.t - songMs > HIT_WINDOWS.miss) break;
     }
@@ -776,20 +911,23 @@ export class RhythmEngine {
 
   private drawBackground(L: Layout) {
     const ctx = this.ctx;
-    ctx.fillStyle = BG;
-    ctx.fillRect(0, 0, L.W, L.H);
+    if (this.externalDisc) ctx.clearRect(0, 0, L.W, L.H);
+    else {
+      ctx.fillStyle = BG;
+      ctx.fillRect(0, 0, L.W, L.H);
+    }
 
     const pulse = this.beatPulse;
     const low = this.stats.health < 25 && this.state === "playing";
     const tint = low ? "255, 75, 75" : "30, 215, 96";
     const glow = ctx.createRadialGradient(L.discX, L.discY, 0, L.discX, L.discY, Math.max(L.W, L.H) * 0.7);
-    glow.addColorStop(0, `rgba(${tint}, ${0.07 + pulse * 0.08})`);
+    glow.addColorStop(0, `rgba(${tint}, ${0.07 + pulse * 0.045})`);
     glow.addColorStop(1, `rgba(${tint}, 0)`);
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, L.W, L.H);
 
     // Franjas diagonales que avanzan con el disco.
-    ctx.strokeStyle = `rgba(255,255,255,${0.018 + pulse * 0.02})`;
+    ctx.strokeStyle = `rgba(255,255,255,${0.018 + pulse * 0.01})`;
     ctx.lineWidth = 1;
     const step = 46;
     const shift = (this.discAngle * 18) % step;
@@ -803,7 +941,7 @@ export class RhythmEngine {
 
   private drawDisc(L: Layout) {
     const sp = this.sprites?.disc;
-    if (!sp) return;
+    if (!sp || this.externalDisc) return;
     const ctx = this.ctx;
     const s = sp.dim * (1 + this.beatPulse * 0.025);
     ctx.save();

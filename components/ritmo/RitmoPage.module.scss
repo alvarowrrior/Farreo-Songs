@@ -1,4 +1,4 @@
-// Pagina /ritmo: misma identidad que el juego (negro + verde Farreo).
+// Pagina /ritmo: creador de sala. Misma identidad que el juego (negro + verde).
 
 .page {
   --rr-surface: #101010;
@@ -12,7 +12,7 @@
   --rr-danger: #ff4b4b;
   --rr-slant: -10deg;
 
-  max-width: 880px;
+  max-width: 1080px;
   margin: 0 auto;
   padding: 36px 28px 80px;
   display: flex;
@@ -58,7 +58,7 @@
 }
 
 .lead {
-  max-width: 60ch;
+  max-width: 62ch;
   font-size: 0.92rem;
   line-height: 1.55;
   color: var(--rr-muted);
@@ -74,69 +74,41 @@
   color: var(--rr-danger);
 }
 
-// --- Cancion elegida --------------------------------------------------------
+.layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 380px) 1fr;
+  gap: 24px;
+  align-items: start;
+}
 
-.selected {
+// --- Parametros de la sala -------------------------------------------------
+
+.room {
+  position: sticky;
+  top: 20px;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 20px;
-  padding: 18px 22px;
-  border-radius: 10px;
+  padding: 24px;
+  border-radius: 12px;
   background: var(--rr-surface);
   border: 1px solid var(--rr-line);
 }
 
-.disc {
-  flex: none;
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-  background:
-    radial-gradient(circle, var(--rr-green) 0 30%, transparent 31%),
-    repeating-radial-gradient(circle, #0b0b0b 0 2px, #141414 2px 4px);
-  animation: rr-spin 6s linear infinite;
-
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    mask: radial-gradient(circle, transparent 0 10%, #000 11%);
-  }
-
-  span {
-    font-style: italic;
-    font-weight: 900;
-    color: #04130a;
-  }
+.roomTitle {
+  font-size: 1.5rem;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.02em;
 }
 
-@keyframes rr-spin {
-  to {
-    rotate: 360deg;
-  }
-}
-
-.selectedText {
-  flex: 1;
-  min-width: 0;
+.param {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-
-  h2 {
-    font-size: 1.35rem;
-    font-weight: 800;
-    line-height: 1.2;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+  gap: 8px;
 }
 
-.kicker {
+.paramLabel {
   font-size: 0.68rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -144,35 +116,196 @@
   color: var(--rr-faint);
 }
 
-.play {
+.picked {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--rr-surface-2);
+  border: 1px solid var(--rr-line);
+}
+
+.pickedCover {
   flex: none;
-  padding: 12px 38px;
+  width: 52px;
+  height: 52px;
+  border-radius: 6px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #0b0b0b;
+  color: var(--rr-faint);
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.pickedText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+
+  strong {
+    font-size: 0.98rem;
+    font-weight: 800;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  small {
+    font-size: 0.76rem;
+    color: var(--rr-muted);
+  }
+}
+
+.pickedEmpty {
+  color: var(--rr-faint);
+}
+
+.seg {
+  display: flex;
+  gap: 6px;
+
+  button {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 10px;
+    border-radius: 6px;
+    background: var(--rr-surface-2);
+    border: 1px solid var(--rr-line);
+    color: inherit;
+    font: inherit;
+    font-weight: 800;
+    font-size: 0.86rem;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+
+    &:hover {
+      border-color: #3a3a3a;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--rr-green);
+      outline-offset: 2px;
+    }
+  }
+
+  .segActive,
+  .segActive:hover {
+    border-color: var(--rr-green);
+    background: rgba(30, 215, 96, 0.1);
+  }
+}
+
+.toggle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: var(--rr-surface-2);
+  border: 1px solid var(--rr-line);
+  cursor: pointer;
+
+  input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  input:checked + .toggleSwitch {
+    background: var(--rr-green);
+
+    &::after {
+      transform: translateX(16px);
+    }
+  }
+
+  input:focus-visible + .toggleSwitch {
+    outline: 2px solid var(--rr-green);
+    outline-offset: 2px;
+  }
+}
+
+.toggleSwitch {
+  flex: none;
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--rr-line);
+  transition: background 0.15s ease;
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--rr-text);
+    transition: transform 0.15s ease;
+  }
+}
+
+.toggleText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.9rem;
+
+  small {
+    font-size: 0.74rem;
+    color: var(--rr-faint);
+  }
+}
+
+.play {
+  align-self: flex-start;
+  margin: 4px 0 6px;
+  padding: 13px 40px;
   border: 0;
   cursor: pointer;
   background: var(--rr-green);
   color: #04130a;
   transform: skewX(var(--rr-slant));
-  box-shadow: 5px 5px 0 var(--rr-text);
-  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.15s ease;
+  box-shadow: 6px 6px 0 var(--rr-text);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.15s ease, opacity 0.15s ease;
 
   span {
     display: inline-block;
     transform: skewX(10deg);
-    font-size: 1.2rem;
+    font-size: 1.25rem;
     font-style: italic;
     font-weight: 900;
     letter-spacing: -0.02em;
   }
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: var(--rr-green-hover);
     transform: skewX(var(--rr-slant)) translate(-2px, -2px);
-    box-shadow: 7px 7px 0 var(--rr-text);
+    box-shadow: 8px 8px 0 var(--rr-text);
   }
 
-  &:active {
+  &:active:not(:disabled) {
     transform: skewX(var(--rr-slant)) translate(3px, 3px);
     box-shadow: 2px 2px 0 var(--rr-text);
+  }
+
+  &:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
   }
 
   &:focus-visible {
@@ -181,12 +314,68 @@
   }
 }
 
-// --- Catalogo ------------------------------------------------------------
+.hint {
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--rr-faint);
+}
 
-.catalog {
+// Clasificacion de la cancion elegida, dentro de la tarjeta de la sala.
+.roomBoard {
+  width: 100%;
+  padding: 16px 0 0;
+  border: 0;
+  border-top: 1px solid var(--rr-line);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+// --- Selector de musica ----------------------------------------------------
+
+.picker {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.tabs {
+  display: flex;
+  gap: 6px;
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 16px;
+    border-radius: 999px;
+    border: 1px solid var(--rr-line);
+    background: transparent;
+    color: var(--rr-muted);
+    font: inherit;
+    font-size: 0.88rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+
+    &:hover {
+      color: var(--rr-text);
+      border-color: #3a3a3a;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--rr-green);
+      outline-offset: 2px;
+    }
+  }
+
+  .tabActive,
+  .tabActive:hover {
+    background: var(--rr-text);
+    border-color: var(--rr-text);
+    color: #050505;
+  }
 }
 
 .search {
@@ -225,48 +414,36 @@
 }
 
 .row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-right: 8px;
-  border-radius: 6px;
-  transition: background 0.12s ease;
-
-  &:hover {
-    background: rgba(255, 255, 255, 0.06);
-  }
-}
-
-.rowActive {
-  background: rgba(30, 215, 96, 0.1);
-
-  &:hover {
-    background: rgba(30, 215, 96, 0.14);
-  }
-
-  .rowName {
-    color: var(--rr-green);
-  }
-}
-
-.rowSelect {
-  flex: 1;
-  min-width: 0;
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 7px 10px;
+  padding: 7px 12px 7px 8px;
   border: 0;
+  border-radius: 6px;
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background 0.12s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
 
   &:focus-visible {
     outline: 2px solid var(--rr-green);
     outline-offset: -2px;
-    border-radius: 6px;
+  }
+}
+
+.rowActive,
+.rowActive:hover {
+  background: rgba(30, 215, 96, 0.1);
+
+  .rowName {
+    color: var(--rr-green);
   }
 }
 
@@ -285,7 +462,21 @@
   }
 }
 
+.rowText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  small {
+    font-size: 0.75rem;
+    color: var(--rr-faint);
+  }
+}
+
 .rowName {
+  flex: 1;
   min-width: 0;
   font-size: 0.92rem;
   font-weight: 600;
@@ -294,52 +485,220 @@
   white-space: nowrap;
 }
 
-.rowPlay {
+.rowCheck {
   flex: none;
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--rr-muted);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+  color: var(--rr-green);
+}
 
-  &:hover {
-    background: var(--rr-green);
-    color: #04130a;
-  }
+// --- Lobby de sala online ---------------------------------------------------
 
-  &:focus-visible {
-    opacity: 1;
-    outline: 2px solid var(--rr-green);
+.lobbyNarrow {
+  max-width: 420px;
+}
+
+.lobbyHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lobbyCode {
+  font-size: 1.9rem;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: var(--rr-green);
+}
+
+.lobbyChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: var(--rr-surface-2);
+    border: 1px solid var(--rr-line);
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--rr-muted);
   }
 }
 
-.row:hover .rowPlay,
-.rowActive .rowPlay {
-  opacity: 1;
+.input {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--rr-line);
+  background: var(--rr-surface-2);
+  color: var(--rr-text);
+  font: inherit;
+  font-size: 0.95rem;
+  outline: 0;
+
+  &:focus {
+    border-color: var(--rr-green);
+  }
+}
+
+.shareBtn,
+.leaveBtn,
+.linkBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 800;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.shareBtn,
+.linkBtn {
+  background: var(--rr-surface-2);
+  border: 1px solid var(--rr-line);
+  color: var(--rr-text);
+
+  &:hover {
+    border-color: var(--rr-green);
+  }
+}
+
+.linkBtn {
+  align-self: flex-start;
+}
+
+.leaveBtn {
+  align-self: flex-start;
+  padding: 8px 0;
+  background: none;
+  border: 0;
+  color: var(--rr-faint);
+
+  &:hover {
+    color: var(--rr-danger);
+  }
+}
+
+.sectionTitle {
+  margin: 6px 0 0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--rr-faint);
+}
+
+.playerRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 12px 7px 8px;
+  border-radius: 6px;
+
+  .cover {
+    display: grid;
+    place-items: center;
+    color: var(--rr-faint);
+  }
+
+  &[data-off] {
+    opacity: 0.45;
+  }
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--rr-line);
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--rr-muted);
+}
+
+.standings {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  li {
+    display: grid;
+    grid-template-columns: 28px 1fr auto 90px;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 14px;
+    border-radius: 8px;
+    background: var(--rr-surface);
+    border: 1px solid var(--rr-line);
+  }
+
+  li:first-child {
+    border-color: var(--rr-green);
+  }
+
+  li[data-me] {
+    background: rgba(30, 215, 96, 0.08);
+  }
+
+  strong {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.standingPos {
+  font-size: 1.2rem;
+  font-style: italic;
+  font-weight: 900;
+  color: var(--rr-green);
+}
+
+.standingGrades {
+  display: flex;
+  gap: 4px;
+
+  b {
+    min-width: 16px;
+    font-style: italic;
+    font-weight: 900;
+    font-size: 0.8rem;
+    text-align: center;
+    color: var(--rr-green);
+
+    &[data-grade="F"],
+    &[data-grade="D"],
+    &[data-grade="—"] {
+      color: var(--rr-faint);
+    }
+  }
+}
+
+@media (max-width: 860px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  .room {
+    position: static;
+  }
 }
 
 @media (max-width: 640px) {
   .page {
     padding: 24px 16px 60px;
-  }
-
-  .selected {
-    flex-wrap: wrap;
-  }
-
-  .rowPlay {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .disc {
-    animation: none;
   }
 }

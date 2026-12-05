@@ -387,7 +387,7 @@ export default function PlaybackQueueIsland() {
   const draggedEntry = drag?.active ? playbackUpcoming.find((item) => item.key === drag.key) : null;
 
   return (
-    <aside className={`${styles.island} ${expanded ? styles.open : ""}`} aria-label="Cola de reproducción">
+    <aside className={`playback-queue-island ${styles.island} ${expanded ? styles.open : ""}`} aria-label="Cola de reproducción">
       <button type="button" className={styles.toggle}
         onClick={() => { setExpanded((value) => !value); setMenu(null); cancelDrag(); }}
         aria-expanded={expanded} title={expanded ? "Plegar cola" : "Abrir cola"}>

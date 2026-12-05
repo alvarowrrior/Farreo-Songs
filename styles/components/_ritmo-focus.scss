@@ -1,0 +1,18 @@
+// Ritmo: con una partida abierta se quitan el reproductor principal, la onda
+// de cabecera y las barras de la derecha; en el lobby de una sala solo las
+// barras de la derecha (info de la cancion y cola). Ver holdRitmoFocus().
+html[data-ritmo-focus],
+html[data-ritmo-room] {
+  .song-info-sidebar,
+  .playback-queue-island {
+    display: none !important;
+  }
+}
+
+html[data-ritmo-focus] {
+  .playlist-admin__player,
+  .playlist-admin__lyrics-bar,
+  .music-wave-header {
+    display: none !important;
+  }
+}

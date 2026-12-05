@@ -67,12 +67,23 @@ export async function requestRitmoChart(songId: string, signal?: AbortSignal): P
  */
 export async function loadRitmoChart(
   songId: string,
-  { signal, onState, pollMs = 3000 }: { signal?: AbortSignal; onState?: (state: RitmoChartState) => void; pollMs?: number } = {}
+  {
+    signal,
+    onState,
+    pollMs = 3000,
+    request = true,
+  }: {
+    signal?: AbortSignal;
+    onState?: (state: RitmoChartState) => void;
+    pollMs?: number;
+    /** false: no pedir la generacion, solo esperar (salas online: la pide el servidor). */
+    request?: boolean;
+  } = {}
 ): Promise<RitmoChart> {
   let state = await getRitmoChart(songId, signal);
-  if (state.status === "missing") state = await requestRitmoChart(songId, signal);
+  if (state.status === "missing" && request) state = await requestRitmoChart(songId, signal);
 
-  while (state.status === "queued" || state.status === "processing") {
+  while (state.status === "queued" || state.status === "processing" || (state.status === "missing" && !request)) {
     onState?.(state);
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(resolve, pollMs);
@@ -83,7 +94,7 @@ export async function loadRitmoChart(
     });
     state = await getRitmoChart(songId, signal);
     // Si el servidor se reinicio a mitad, el trabajo se perdio: se vuelve a pedir.
-    if (state.status === "missing") state = await requestRitmoChart(songId, signal);
+    if (state.status === "missing" && request) state = await requestRitmoChart(songId, signal);
   }
 
   onState?.(state);

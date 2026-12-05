@@ -66,6 +66,18 @@
   }
 }
 
+.disc {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+}
+
 .stage {
   position: absolute;
   inset: 0;
@@ -79,6 +91,7 @@
 .menu,
 .pause,
 .results,
+.summary,
 .hud,
 .health,
 .progress,
@@ -92,8 +105,9 @@
 .root:is([data-screen="menu"], [data-screen="loading"], [data-screen="error"]) .menu,
 .root[data-screen="paused"] .pause,
 .root[data-screen="results"] .results,
+.root[data-screen="summary"] .summary,
 .root:is([data-screen="playing"], [data-screen="paused"]) :is(.hud, .health, .progress),
-.root:is([data-screen="menu"], [data-screen="loading"], [data-screen="error"]) .close {
+.root:is([data-screen="menu"], [data-screen="loading"], [data-screen="error"], [data-screen="summary"]) .close {
   opacity: 1;
   visibility: visible;
 }
@@ -156,6 +170,14 @@
   color: var(--rr-faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.hudPos {
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--rr-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .chip {
@@ -614,7 +636,8 @@
 // --- Tarjetas (pausa y resultados) ----------------------------------------
 
 .pause,
-.results {
+.results,
+.summary {
   inset: 0;
   display: grid;
   place-items: center;
@@ -685,6 +708,16 @@
     background: var(--rr-surface-2) !important;
     color: var(--rr-text) !important;
   }
+}
+
+.resultsWrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: center;
+  gap: 16px;
+  max-height: 100%;
+  overflow-y: auto;
 }
 
 .cardResults {
@@ -817,6 +850,140 @@
     transform-origin: left;
     transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
+}
+
+// --- Sala ------------------------------------------------------------------
+
+.roomBar {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 12px;
+  border-left: 3px solid var(--rr-green);
+
+  strong {
+    font-size: 1rem;
+    font-weight: 800;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.roomPos {
+  font-size: 0.78rem;
+  color: var(--rr-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.roomChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  span {
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--rr-line);
+    background: var(--rr-surface);
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--rr-muted);
+  }
+}
+
+.cardSummary {
+  width: min(560px, 100%);
+  max-height: calc(100% - 40px);
+  overflow-y: auto;
+}
+
+.summaryHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+
+  > div {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .heading {
+    font-size: 1.8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .gradeLetter {
+    font-size: 5.5rem;
+  }
+}
+
+.summaryList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+
+  li {
+    display: grid;
+    grid-template-columns: 26px 1fr 26px 80px;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 8px;
+    border-radius: 6px;
+    font-size: 0.85rem;
+
+    &:nth-child(odd) {
+      background: var(--rr-surface-2);
+    }
+  }
+
+  b {
+    font-style: italic;
+    font-weight: 900;
+    text-align: center;
+    color: var(--rr-green);
+
+    &[data-grade="F"],
+    &[data-grade="D"] {
+      color: var(--rr-danger);
+    }
+  }
+}
+
+.summaryIndex {
+  color: var(--rr-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.summaryName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.summaryScore {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--rr-muted);
+}
+
+.summarySkipped {
+  grid-column: 3 / 5;
+  text-align: right;
+  font-size: 0.78rem;
+  color: var(--rr-faint);
 }
 
 // --- Pantallas estrechas --------------------------------------------------

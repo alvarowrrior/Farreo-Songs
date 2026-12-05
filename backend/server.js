@@ -2032,12 +2032,55 @@ songThemeStore.registerRoutes({
 // MODO RITMO: CHARTS GENERADOS POR CANCION
 // ==========================================
 const { createRitmoCharts } = require('./ritmoCharts');
-createRitmoCharts({
+
+// Canciones ocultas (coleccion hiddenSongs). Cache corta: ocultar una cancion
+// se nota en segundos. Si Firestore falla se propaga el error y la ruta
+// responde 500: nunca se trata una cancion como visible por defecto.
+const ritmoHiddenCache = { ids: null, expiresAt: 0, pending: null };
+function ritmoHiddenSongIds() {
+    if (ritmoHiddenCache.ids && ritmoHiddenCache.expiresAt > Date.now()) return Promise.resolve(ritmoHiddenCache.ids);
+    if (ritmoHiddenCache.pending) return ritmoHiddenCache.pending;
+    ritmoHiddenCache.pending = (async () => {
+        const db = await getFirebaseAdminDb();
+        const snap = await db.collection('hiddenSongs').get();
+        const ids = new Set();
+        snap.docs.forEach(doc => {
+            ids.add(doc.id);
+            const songId = doc.data()?.songId;
+            if (songId) ids.add(String(songId));
+        });
+        ritmoHiddenCache.ids = ids;
+        ritmoHiddenCache.expiresAt = Date.now() + 15_000;
+        return ids;
+    })().finally(() => { ritmoHiddenCache.pending = null; });
+    return ritmoHiddenCache.pending;
+}
+const ritmoCharts = createRitmoCharts({
     storageDir: BASE_DIR,
     audiosDir: AUDIOS_DIR,
     youtubeCatalog: youtubeSongCatalog,
     youtubeAudioFormat: require('./youtubeTracks').AUDIO_FORMAT,
     optionalUser: albumApi.optionalUser,
+    isAdminRequest: albumApi.isAdminRequest,
+    hiddenSongIds: ritmoHiddenSongIds,
+});
+ritmoCharts.registerRoutes(app);
+
+// Clasificaciones y salas multijugador (backend/ritmoPlay.js).
+const { createRitmoPlay } = require('./ritmoPlay');
+createRitmoPlay({
+    storageDir: BASE_DIR,
+    charts: ritmoCharts,
+    optionalUser: albumApi.optionalUser,
+    hiddenSongIds: ritmoHiddenSongIds,
+    // Solo por id exacto (nada de buscar por nombre), en el orden pedido.
+    async songsByIds(ids) {
+        const needsLocal = ids.some(id => !String(id).startsWith('youtube:'));
+        const local = needsLocal ? await listAllSongs(false) : [];
+        return ids
+            .map(id => youtubeSongCatalog.getSongById(id) || local.find(song => song.id === id))
+            .filter(Boolean);
+    },
 }).registerRoutes(app);
 
 // ==========================================
