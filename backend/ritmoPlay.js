@@ -29,6 +29,11 @@ const LOAD_TIMEOUT_MS = 60_000;
 const START_LEAD_MS = 4_000;
 const SONG_GRACE_MS = 20_000;
 const MAX_EVENTS_PER_POST = 400;
+// Velocidad (pitch) por cancion, como en la radio. Fuera de 1 no puntua en la clasificacion.
+const MIN_RATE = 0.5;
+const MAX_RATE = 1.5;
+// Puntos acumulados en cada tramo de la cancion: el marcador final los recorre.
+const TIMELINE_BUCKETS = 20;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 // Mismo calculo que maxScoreFor() en lib/ritmo/engine.ts.
@@ -58,6 +63,12 @@ const int = (value, min, max) => {
     const n = Math.floor(Number(value));
     return Number.isFinite(n) && n >= min && n <= max ? n : null;
 };
+
+function rateOf(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) return 1;
+    return Math.round(Math.max(MIN_RATE, Math.min(MAX_RATE, n)) * 100) / 100;
+}
 
 function httpError(status, message) {
     const error = new Error(message);
@@ -157,7 +168,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
         return player.results[index] || (player.results[index] = {
             score: 0, accuracy: 0, combo: 0, maxCombo: 0, health: 50, progress: 0,
             perfect: 0, good: 0, ok: 0, miss: 0, livesLost: 0, finished: false, failed: false, grade: null,
-            events: [],
+            events: [], timeline: [],
         });
     }
 
@@ -185,7 +196,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
                 song: r ? {
                     score: r.score, accuracy: r.accuracy, combo: r.combo, maxCombo: r.maxCombo,
                     health: r.health, progress: r.progress, finished: r.finished, failed: r.failed,
-                    grade: r.grade, livesLost: r.livesLost,
+                    grade: r.grade, livesLost: r.livesLost, timeline: r.timeline,
                     // Solo los eventos nuevos para quien pregunta (mini-carriles).
                     events: p.id === me?.id ? [] : r.events.slice(from),
                     eventCount: r.events.length,
@@ -202,6 +213,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             title: room.title,
             phase: room.phase,
             index,
+            rev: room.rev,
             settings: room.settings,
             songs: room.songs,
             startAt: room.startAt,
@@ -294,7 +306,8 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
                 for (const p of players) if (p.readyIndex !== room.index) p.spectating = true;
                 room.phase = 'playing';
                 room.startAt = now + START_LEAD_MS;
-                room.endsBy = room.startAt + chart.durationMs + SONG_GRACE_MS;
+                // A otra velocidad la cancion dura mas (o menos).
+                room.endsBy = room.startAt + chart.durationMs / (room.songs[room.index].rate || 1) + SONG_GRACE_MS;
                 room.loadDeadline = null;
                 touch(room);
             } else if (!chart) {
@@ -343,8 +356,15 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
         }
     }, 60_000).unref();
 
-    async function visibleSongs(ids) {
-        const unique = [...new Set(ids.map(id => String(id || '')).filter(Boolean))].slice(0, MAX_SONGS);
+    /** Entradas {id, rate} (o ids sueltos) a canciones jugables, sin repetir y en orden. */
+    async function visibleSongs(entries) {
+        const rates = new Map();
+        for (const entry of entries) {
+            const isObject = entry && typeof entry === 'object';
+            const id = String((isObject ? entry.id : entry) || '');
+            if (id && !rates.has(id)) rates.set(id, rateOf(isObject ? entry.rate : 1));
+        }
+        const unique = [...rates.keys()].slice(0, MAX_SONGS);
         const hidden = await hiddenSongIds();
         // Las ocultas nunca entran en una sala: los invitados no deben verlas
         // aunque el anfitrion sea admin.
@@ -354,6 +374,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             name: song.name,
             iconUrl: song.iconUrl || null,
             url: song.url,
+            rate: rates.get(song.id) || 1,
         })).filter(song => song.url);
     }
 
@@ -427,6 +448,34 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
 
         // --- Salas ------------------------------------------------------
 
+        // Salas abiertas esperando jugadores (comunidad cerrada: sin filtros).
+        // Solo las del lobby con alguien conectado, las mas nuevas primero.
+        app.get('/ritmo/rooms', wrap(async (req, res) => {
+            const open = [...rooms.values()]
+                .filter(room => room.phase === 'lobby')
+                .map(room => {
+                    const players = [...room.players.values()];
+                    const online = players.filter(p => connected(p));
+                    const host = room.players.get(room.hostId);
+                    return {
+                        code: room.code,
+                        title: room.title,
+                        host: host ? host.name : null,
+                        players: online.length,
+                        maxPlayers: MAX_PLAYERS,
+                        songs: room.songs.length,
+                        cover: (room.songs[0] && room.songs[0].iconUrl) || null,
+                        settings: room.settings,
+                        createdAt: room.createdAt,
+                    };
+                })
+                .filter(room => room.players > 0)
+                .sort((a, b) => b.createdAt - a.createdAt)
+                .slice(0, 30);
+            res.set('Cache-Control', 'no-store');
+            res.json({ rooms: open });
+        }));
+
         // Crear exige cuenta: la sala prepara charts en nombre del anfitrion.
         app.post('/ritmo/rooms', wrap(async (req, res) => {
             const user = await optionalUser(req);
@@ -434,13 +483,15 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             if (rooms.size >= MAX_ROOMS) throw httpError(503, 'Hay demasiadas salas abiertas. Prueba dentro de un rato.');
             const body = req.body || {};
             const difficulty = difficultyOr400(body.difficulty);
-            const lives = int(body.lives, 1, MAX_LIVES);
+            // 0 = «Sin muerte»: nadie cae (las vidas nunca bajan de 0).
+            const lives = int(body.lives, 0, MAX_LIVES);
             if (lives === null) throw httpError(400, 'Numero de vidas no valido.');
-            const songs = await visibleSongs(Array.isArray(body.songIds) ? body.songIds : []);
-            if (songs.length === 0) throw httpError(400, 'La sala necesita al menos una cancion.');
+            // La sala puede nacer vacia: las canciones se anaden desde el lobby.
+            const songs = await visibleSongs(Array.isArray(body.songs) ? body.songs : Array.isArray(body.songIds) ? body.songIds : []);
             const room = {
                 code: newCode(),
-                title: cleanName(body.title) || songs[0].name,
+                title: cleanName(body.title) || cleanName('Sala de ' + userName(user)),
+                rev: 0,
                 hostUid: user.uid,
                 hostId: null,
                 createdAt: Date.now(),
@@ -457,7 +508,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             const host = addPlayer(room, { uid: user.uid, name: userName(user) });
             room.hostId = host.id;
             rooms.set(room.code, room);
-            charts.ensureChart(songs[0].id, user.uid);
+            if (songs[0]) charts.ensureChart(songs[0].id, user.uid);
             res.status(201).json({ token: host.token, room: snapshot(room, host) });
         }));
 
@@ -492,8 +543,8 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             // Sin plaza: solo lo necesario para mostrar la invitacion.
             if (!me) {
                 return res.json({
-                    code: room.code, title: room.title, phase: room.phase, settings: room.settings, me: null,
-                    songs: room.songs.map(s => ({ id: s.id, name: s.name, iconUrl: s.iconUrl })),
+                    code: room.code, title: room.title, phase: room.phase, settings: room.settings, me: null, rev: room.rev,
+                    songs: room.songs.map(s => ({ id: s.id, name: s.name, iconUrl: s.iconUrl, rate: s.rate || 1 })),
                     players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, host: p.id === room.hostId })),
                     serverNow: Date.now(),
                 });
@@ -506,7 +557,10 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             const room = roomOr404(req.params.code);
             const me = playerFrom(req, room);
             if (me.id !== room.hostId) throw httpError(403, 'Solo el anfitrion puede avanzar la sala.');
-            if (room.phase === 'lobby') startSong(room, 0);
+            if (room.phase === 'lobby') {
+                if (room.songs.length === 0) throw httpError(409, 'Anade al menos una cancion.');
+                startSong(room, 0);
+            }
             else if (room.phase === 'loading' || room.phase === 'results') {
                 // En carga: saltar la cancion (chart que no se puede preparar...).
                 const alive = [...room.players.values()].some(p => connected(p) && !p.eliminated);
@@ -515,6 +569,46 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
                     touch(room);
                 } else startSong(room, room.index + 1);
             } else throw httpError(409, 'Ahora no se puede avanzar.');
+            res.json(snapshot(room, me));
+        }));
+
+        // Lista de canciones compartida: cualquiera de la sala anade, quita,
+        // reordena o cambia la velocidad. Las ya jugadas y la actual no se tocan
+        // (los resultados van por posicion). rev evita pisar cambios de otro.
+        app.post('/ritmo/rooms/:code/songs', wrap(async (req, res) => {
+            const room = roomOr404(req.params.code);
+            const me = playerFrom(req, room);
+            if (room.phase === 'ended') throw httpError(410, 'La sala ya ha terminado.');
+            const body = req.body || {};
+            if (int(body.rev, 0, 1e9) !== room.rev) throw httpError(409, 'Otra persona ha cambiado la lista a la vez. Vuelve a intentarlo.');
+            const wanted = Array.isArray(body.songs) ? body.songs : [];
+            const idOf = entry => String((entry && entry.id) || '');
+            const locked = room.phase === 'lobby' ? 0 : room.index + 1;
+            for (let i = 0; i < locked; i++) {
+                if (idOf(wanted[i]) !== room.songs[i].id) throw httpError(409, 'Las canciones ya jugadas no se pueden cambiar.');
+            }
+            const known = new Map(room.songs.map(song => [song.id, song]));
+            const lockedIds = new Set(room.songs.slice(0, locked).map(song => song.id));
+            const rest = wanted.slice(locked).filter(entry => idOf(entry) && !lockedIds.has(idOf(entry)));
+            const fresh = await visibleSongs(rest.filter(entry => !known.has(idOf(entry))));
+            const freshById = new Map(fresh.map(song => [song.id, song]));
+            const seen = new Set(lockedIds);
+            const next = room.songs.slice(0, locked);
+            for (const entry of rest) {
+                const id = idOf(entry);
+                const base = known.get(id) || freshById.get(id);
+                if (seen.has(id) || !base) continue;
+                seen.add(id);
+                next.push({ ...base, rate: rateOf(entry.rate) });
+            }
+            if (next.length > MAX_SONGS) throw httpError(400, 'Como mucho ' + MAX_SONGS + ' canciones por sala.');
+            const firstChanged = (room.songs[0] && room.songs[0].id) !== (next[0] && next[0].id);
+            room.songs = next;
+            room.rev += 1;
+            if (room.phase === 'lobby' && firstChanged && next[0]) charts.ensureChart(next[0].id, room.hostUid);
+            if (room.phase !== 'lobby' && next[room.index + 1]) charts.ensureChart(next[room.index + 1].id, room.hostUid);
+            touch(room);
+            advance(room);
             res.json(snapshot(room, me));
         }));
 
@@ -558,7 +652,13 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
                         me.lives = lives;
                         if (lives === 0) me.eliminated = true;
                     }
+                    // Mejor marca alcanzada en cada tramo de la cancion.
+                    const bucket = Math.min(TIMELINE_BUCKETS - 1, Math.floor(r.progress * TIMELINE_BUCKETS));
+                    for (let b = r.timeline.length; b < bucket; b++) r.timeline[b] = b > 0 ? r.timeline[b - 1] : 0;
+                    r.timeline[bucket] = Math.max(r.timeline[bucket] || 0, r.score);
                     if (body.finished) {
+                        for (let b = r.timeline.length; b < TIMELINE_BUCKETS; b++) r.timeline[b] = r.score;
+                        r.timeline[TIMELINE_BUCKETS - 1] = r.score;
                         r.finished = true;
                         r.failed = Boolean(body.failed);
                         r.grade = r.failed ? 'F' : gradeOf(r.accuracy);

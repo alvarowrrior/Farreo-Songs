@@ -8,6 +8,7 @@
 // sigue de largo y se ilumina en cuanto llega.
 
 import { useEffect, useRef } from "react";
+import PixelHeart from "./PixelHeart";
 import { JUDGEMENTS, LANE_COLORS, makeLaneSprites, type Sprite } from "@/lib/ritmo/engine";
 import type { RitmoNote } from "@/lib/ritmoCharts";
 import { serverTime, type RitmoOnlinePlayer } from "@/lib/ritmo/online";
@@ -98,6 +99,7 @@ export default function RitmoMiniLane({
   marks,
   lives,
   bpm,
+  rate = 1,
 }: {
   player: RitmoOnlinePlayer;
   rank: number;
@@ -108,11 +110,13 @@ export default function RitmoMiniLane({
   /** Vidas por jugador al empezar la sala (para pintar los corazones). */
   lives: number;
   bpm: number;
+  /** Velocidad de la cancion: a 1,2x el chart avanza 1,2 ms por ms real. */
+  rate?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ notes, startAt, bpm, player });
+  const live = useRef({ notes, startAt, bpm, player, rate });
   useEffect(() => {
-    live.current = { notes, startAt, bpm, player };
+    live.current = { notes, startAt, bpm, player, rate };
   });
 
   useEffect(() => {
@@ -145,7 +149,7 @@ export default function RitmoMiniLane({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
 
-      const { notes: list, startAt: start, bpm: tempo, player: p } = live.current;
+      const { notes: list, startAt: start, bpm: tempo, player: p, rate: speed } = live.current;
       const lane = W / 4;
       const size = Math.min(lane * 0.84, 30);
       const key = `${Math.round(size)}:${dpr}`;
@@ -156,11 +160,11 @@ export default function RitmoMiniLane({
       const sp = sprites!;
       const receptorY = size * 0.75;
       const pxPerMs = (H - receptorY) / LOOK_AHEAD_MS;
-      const t = start ? serverTime() - start - MINI_DELAY_MS : -Infinity;
+      const t = start ? (serverTime() - start - MINI_DELAY_MS) * speed : -Infinity;
       const playing = Number.isFinite(t) && t > -3000 && !p.song?.finished && !p.eliminated;
 
       // Vinilo: gira una vuelta cada 4 tiempos mientras juega.
-      if (playing) angle += dt * ((Math.PI * 2 * ((tempo || 100) / 60)) / 4);
+      if (playing) angle += dt * ((Math.PI * 2 * (((tempo || 100) * speed) / 60)) / 4);
       const health = p.song ? p.song.health : 50;
       drawDisc(ctx, W / 2, H * 0.6, W * 0.47, angle, health < 25 && playing);
 
@@ -275,10 +279,13 @@ export default function RitmoMiniLane({
       <figcaption className={styles.miniHead}>
         <span className={styles.miniRank}>#{rank}</span>
         <span className={styles.miniName}>{player.name}</span>
-        <span className={styles.miniLives} aria-label={`${player.lives} vidas`}>
-          {"♥".repeat(Math.max(0, player.lives))}
-          <i>{"♥".repeat(Math.max(0, lives - player.lives))}</i>
-        </span>
+        {lives > 0 ? (
+          <span className={styles.miniLives} aria-label={`${player.lives} vidas`}>
+            {Array.from({ length: lives }, (_, i) => (
+              <PixelHeart key={i} size={10} on={i < player.lives} />
+            ))}
+          </span>
+        ) : null}
       </figcaption>
       <canvas ref={canvasRef} className={styles.miniCanvas} aria-hidden="true" />
       <div className={styles.miniFoot}>

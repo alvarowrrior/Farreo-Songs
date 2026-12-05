@@ -35,7 +35,10 @@ export type RitmoChartState =
   | { status: "missing" }
   | { status: "unknown"; error: string };
 
-const chartUrl = (songId: string) => `${MUSIC_API_URL}/ritmo/charts/${encodeURIComponent(songId)}`;
+// Solo para pruebas en local: NEXT_PUBLIC_RITMO_CHARTS_URL apunta al laboratorio
+// del generador (E:\Farreo-RitmoLab\labserver.js). En produccion no se define.
+const CHARTS_API_URL = process.env.NEXT_PUBLIC_RITMO_CHARTS_URL || MUSIC_API_URL;
+const chartUrl = (songId: string) => `${CHARTS_API_URL}/ritmo/charts/${encodeURIComponent(songId)}`;
 const readyCharts = new Map<string, RitmoChart>();
 
 async function readJson<T>(response: Response): Promise<T> {

@@ -1,0 +1,214 @@
+// Cancion rapida: panel de partida a la izquierda y lista a la derecha.
+// Cada columna tiene su propio scroll; la pagina nunca se desplaza entera.
+
+.layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(320px, 400px) 1fr;
+  gap: 14px;
+}
+
+.panel,
+.picker {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--rr-surface);
+  border: 1px solid var(--rr-line);
+}
+
+.panel {
+  gap: 18px;
+  padding: 16px 18px 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: linear-gradient(180deg, #151515, #0f0f0f 220px);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.35rem;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.picked {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(30, 215, 96, 0.07);
+  border: 1px solid rgba(30, 215, 96, 0.25);
+
+  &[data-empty] {
+    background: var(--rr-surface-2);
+    border-color: var(--rr-line);
+    border-style: dashed;
+  }
+}
+
+.pickedCover {
+  flex: none;
+  width: 68px;
+  height: 68px;
+  border-radius: 8px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #0b0b0b;
+  color: var(--rr-faint);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.pickedText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  small {
+    font-size: 0.64rem;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--rr-green);
+  }
+
+  strong {
+    font-size: 1.05rem;
+    font-weight: 800;
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
+.picked[data-empty] .pickedText {
+  small {
+    color: var(--rr-faint);
+  }
+
+  strong {
+    color: var(--rr-muted);
+    font-weight: 600;
+  }
+}
+
+.play {
+  flex: none;
+  align-self: stretch;
+  margin: 2px 8px 6px 0;
+}
+
+.board {
+  padding-top: 14px;
+  border-top: 1px solid var(--rr-line);
+}
+
+.picker {
+  gap: 12px;
+  padding: 14px;
+}
+
+.pickerHead {
+  flex: none;
+  display: flex;
+  gap: 10px;
+
+  > label {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.random {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid var(--rr-line);
+  background: var(--rr-surface-2);
+  color: var(--rr-text);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+
+  &:hover:not(:disabled) {
+    border-color: var(--rr-green);
+    color: var(--rr-green);
+
+    svg {
+      transform: rotate(-20deg);
+    }
+  }
+
+  svg {
+    transition: transform 0.2s ease;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 -6px;
+  padding: 0 6px;
+
+  > li:not(:has(button)) {
+    padding: 10px 12px;
+  }
+}
+
+.hint {
+  flex: none;
+  font-size: 0.74rem;
+  color: var(--rr-faint);
+}
+
+@media (max-width: 860px) {
+  .layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+    overflow-y: auto;
+  }
+
+  .panel {
+    overflow: visible;
+  }
+
+  .picker {
+    min-height: 420px;
+  }
+}

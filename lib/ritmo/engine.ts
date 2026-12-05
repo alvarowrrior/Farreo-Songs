@@ -1,6 +1,7 @@
 // Motor y render del modo Ritmo. No toca el DOM salvo el canvas que recibe:
 // la interfaz (menus, HUD, resultados) vive en components/ritmo/RitmoGame.tsx.
 
+import { readRitmoSync } from "@/lib/ritmo/sync";
 import type { RitmoChart, RitmoDifficulty, RitmoNote } from "@/lib/ritmoCharts";
 
 export const HIT_WINDOWS = { perfect: 55, good: 105, ok: 155, miss: 195 };
@@ -32,6 +33,10 @@ const START_HEALTH = 50;
 export const HOLD_POINTS_PER_MS = 0.18;
 /** Bonus al terminar una nota larga entera. */
 export const HOLD_END_POINTS = 120;
+/** Soltar una nota larga en sus ultimos ms aun cuenta como entera. */
+const HOLD_RELEASE_GRACE_MS = 130;
+/** Lo que tarda la cabeza de una nota acertada en deslizarse al receptor. */
+const HEAD_SLIDE_MS = 110;
 const LANE_ANGLES = [Math.PI, Math.PI / 2, -Math.PI / 2, 0];
 const SLANT = -0.2; // inclinacion del logo, solo para los rotulos
 const BG = "#050505";
@@ -70,14 +75,22 @@ export interface RitmoResult extends RitmoHud {
   /** Velocidad de reproduccion (solo cuenta para el scoreboard a 1). */
   rate: number;
   grade: "S" | "A" | "B" | "C" | "D" | "F";
+  /** Puntos alcanzados al final de cada tramo de la cancion (RITMO_TIMELINE_BUCKETS). */
+  timeline: number[];
 }
+
+/** Tramos en los que se guarda la evolucion de los puntos (igual que backend/ritmoPlay.js). */
+export const RITMO_TIMELINE_BUCKETS = 20;
 
 export interface RitmoOptions {
   difficulty: RitmoDifficulty;
   noFail: boolean;
   rate: number;
   speed: number;
+  /** Ajuste de pulsacion (ms): se suma al tiempo con el que se juzga. */
   offset: number;
+  /** Ajuste de imagen (ms): se suma al tiempo con el que se dibuja. */
+  visualOffset: number;
   /** Vidas al empezar la cancion (salas online). 0 = sin vidas. */
   lives: number;
 }
@@ -99,6 +112,11 @@ interface PlayNote extends RitmoNote {
   holding: boolean;
   /** Milisegundos de la nota larga ya puntuados. */
   credited: number;
+  /** Nota larga soltada antes de tiempo (rompe el combo). */
+  dropped: boolean;
+  /** Momento del acierto y distancia (ms) a la que estaba: la cabeza se desliza hasta el receptor. */
+  hitAt: number;
+  hitOffsetMs: number;
   /** Posicion de la nota en el chart. */
   index: number;
 }
@@ -166,37 +184,36 @@ function makeCanvas(size: number, dpr: number) {
   return { c, g };
 }
 
-// Flecha recta con sombra dura desplazada, como las letras del logo.
+// Flecha recta y plana; `lit` le da un degradado suave de luz desde arriba
+// (antes llevaba una sombra dura desplazada que parecia un 3D raro).
 export function makeArrowSprite(
   size: number,
   lane: number,
   dpr: number,
-  style: { fill?: string; shadow?: string; stroke?: string; strokeWidth?: number }
+  style: { fill?: string; lit?: boolean; stroke?: string; strokeWidth?: number }
 ): Sprite {
   const dim = size * 1.5;
   const { c, g } = makeCanvas(dim, dpr);
   const r = size * 0.46;
-  const depth = Math.max(2, size * 0.07);
   g.translate(dim / 2, dim / 2);
   g.lineJoin = "round";
 
-  if (style.shadow) {
-    g.save();
-    g.translate(depth, depth);
-    g.rotate(LANE_ANGLES[lane]);
-    arrowPath(g, r);
-    g.fillStyle = style.shadow;
-    g.fill();
-    g.lineWidth = size * 0.08;
-    g.strokeStyle = style.shadow;
-    g.stroke();
-    g.restore();
+  let fill: string | CanvasGradient | undefined = style.fill;
+  if (style.fill && style.lit && style.fill.startsWith("#")) {
+    const grad = g.createLinearGradient(0, -r, 0, r);
+    grad.addColorStop(0, shade(style.fill, 1.22));
+    grad.addColorStop(1, shade(style.fill, 0.8));
+    fill = grad;
   }
 
+  // El trazado se construye girado, pero se rellena sin giro: asi la luz del
+  // degradado viene de arriba en los cuatro carriles.
+  g.save();
   g.rotate(LANE_ANGLES[lane]);
   arrowPath(g, r);
-  if (style.fill) {
-    g.fillStyle = style.fill;
+  g.restore();
+  if (fill) {
+    g.fillStyle = fill;
     g.fill();
   }
   if (style.stroke) {
@@ -207,6 +224,9 @@ export function makeArrowSprite(
   return { canvas: c, dim };
 }
 
+const NOTE_STYLE = (c: string) => ({ fill: c, lit: true, stroke: "rgba(0,0,0,0.5)" });
+const RECEPTOR_ON_STYLE = (c: string) => ({ fill: c, lit: true, stroke: "#ffffff" });
+
 /** Flechas de un carril pequeno (mini-carriles de los rivales): mismas que el juego. */
 export function makeLaneSprites(size: number, dpr: number) {
   const note: Sprite[] = [];
@@ -214,9 +234,9 @@ export function makeLaneSprites(size: number, dpr: number) {
   const receptorOn: Sprite[] = [];
   for (let lane = 0; lane < 4; lane++) {
     const c = LANE_COLORS[lane];
-    note.push(makeArrowSprite(size, lane, dpr, { fill: c, shadow: shade(c, 0.38), stroke: "rgba(0,0,0,0.25)" }));
+    note.push(makeArrowSprite(size, lane, dpr, NOTE_STYLE(c)));
     receptor.push(makeArrowSprite(size, lane, dpr, { fill: "rgba(255,255,255,0.035)", stroke: "#3a3a3a", strokeWidth: size * 0.07 }));
-    receptorOn.push(makeArrowSprite(size, lane, dpr, { fill: c, shadow: "#ffffff", stroke: "#ffffff" }));
+    receptorOn.push(makeArrowSprite(size, lane, dpr, RECEPTOR_ON_STYLE(c)));
   }
   return { note, receptor, receptorOn };
 }
@@ -352,7 +372,7 @@ export class RhythmEngine {
   externalDisc = false;
   chart: RitmoChart | null = null;
   stats: RitmoStats = freshStats();
-  options: RitmoOptions = { difficulty: "hard", noFail: false, rate: 1, speed: 1, offset: 0, lives: 0 };
+  options: RitmoOptions = { difficulty: "hard", noFail: false, rate: 1, speed: 1, offset: readRitmoSync().input, visualOffset: readRitmoSync().visual, lives: 0 };
 
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
@@ -375,7 +395,9 @@ export class RhythmEngine {
   private pressed = [false, false, false, false];
   private laneFlash = [0, 0, 0, 0];
   private rings: { x: number; y: number; life: number; color: string; size: number }[] = [];
-  private particles: { x: number; y: number; vx: number; vy: number; life: number; color: string }[] = [];
+  private particles: { x: number; y: number; vx: number; vy: number; life: number; color: string; size?: number; decay?: number }[] = [];
+  private frameDt = 0;
+  private timeline: number[] = [];
   private judgement: { key: JudgementKey | ""; timer: number; scale: number } = { key: "", timer: 0, scale: 1 };
   private beatIndex = 0;
   private pulseBeats: number[] = [];
@@ -443,8 +465,19 @@ export class RhythmEngine {
 
   private prepare() {
     const data = this.chart!.difficulties[this.options.difficulty];
-    this.notes = data.player.map((n, index) => ({ ...n, hit: false, missed: false, holding: false, credited: 0, index }));
+    this.notes = data.player.map((n, index) => ({
+      ...n,
+      hit: false,
+      missed: false,
+      holding: false,
+      credited: 0,
+      dropped: false,
+      hitAt: 0,
+      hitOffsetMs: 0,
+      index,
+    }));
     this.stats = freshStats(this.options.lives);
+    this.timeline = [];
     this.judgement = { key: "", timer: 0, scale: 1 };
     this.beatIndex = 0;
     this.beatPulse = 0;
@@ -467,19 +500,35 @@ export class RhythmEngine {
   // --- Tiempo de la cancion ---------------------------------------------
 
   private songSec() {
-    if (this.state === "playing" && this.audioCtx) {
+    // En la cuenta atras el audio ya esta programado: el tiempo sale negativo
+    // y con el mismo reloj que despues, sin salto al empezar.
+    if ((this.state === "playing" || this.state === "countdown") && this.audioCtx) {
       return this.songOffsetSec + (this.audioCtx.currentTime - this.ctxStartTime) * this.currentRate;
     }
     if (this.state === "paused" || this.state === "failing" || this.state === "ended") return this.songOffsetSec;
     return 0;
   }
 
-  // Tiempo en el que se juzgan las notas (incluye el offset).
+  // currentTime va por delante de lo que suena por los altavoces (40-60 ms en
+  // Windows, mucho mas con Bluetooth).
+  private outputLatencyMs() {
+    return ((this.audioCtx?.outputLatency || 0) + (this.audioCtx?.baseLatency || 0)) * 1000;
+  }
+
+  // Momento de la cancion que se esta OYENDO (no el del reloj del audio, que va
+  // por delante); si no, las flechas llegan antes que el sonido.
+  private heardMs() {
+    return this.songSec() * 1000 - this.outputLatencyMs();
+  }
+
+  // Tiempo con el que se juzgan las pulsaciones (ajuste de pulsacion).
   private songMs() {
-    if (this.state === "countdown") {
-      return -Math.max(0, this.countdownEnd - performance.now()) + this.options.offset;
-    }
-    return this.songSec() * 1000 + this.options.offset;
+    return this.heardMs() + this.options.offset;
+  }
+
+  // Tiempo con el que se dibujan flechas y pulso (ajuste de imagen).
+  private renderMs() {
+    return this.heardMs() + this.options.visualOffset;
   }
 
   durationMs() {
@@ -490,7 +539,8 @@ export class RhythmEngine {
     return {
       speed: this.discSpeed,
       pulse: this.beatPulse,
-      low: (this.stats.health < 25 && this.state === "playing") || this.state === "failing",
+      // Sin muerte no hay peligro: nada de tono rojo.
+      low: (!this.options.noFail && this.stats.health < 25 && this.state === "playing") || this.state === "failing",
     };
   }
 
@@ -506,7 +556,7 @@ export class RhythmEngine {
     this.source = null;
   }
 
-  private playFrom(offsetSec: number) {
+  private playFrom(offsetSec: number, delaySec = 0) {
     const ctx = this.audioCtx!;
     const buffer = this.audioBuffer!;
     this.stopSource();
@@ -515,11 +565,11 @@ export class RhythmEngine {
     src.playbackRate.value = this.currentRate;
     src.connect(ctx.destination);
     this.songOffsetSec = Math.max(0, Math.min(offsetSec, buffer.duration));
-    this.ctxStartTime = ctx.currentTime;
+    this.ctxStartTime = ctx.currentTime + delaySec;
     src.onended = () => {
       if (this.state === "playing" && this.songSec() >= buffer.duration - 0.15) this.finish(false);
     };
-    src.start(0, this.songOffsetSec);
+    src.start(this.ctxStartTime, this.songOffsetSec);
     this.source = src;
   }
 
@@ -536,9 +586,12 @@ export class RhythmEngine {
     this.stopSource();
     this.prepare();
     this.currentRate = this.options.rate;
-    this.songOffsetSec = 0;
     this.state = "countdown";
-    this.countdownEnd = requestedAt + Math.max(0, countdownMs);
+    // El audio se programa ya para el final de la cuenta atras: antes se
+    // lanzaba al acabarla y las flechas daban un salto al cambiar de reloj.
+    const delayMs = Math.max(0, requestedAt + Math.max(0, countdownMs) - performance.now());
+    this.playFrom(0, delayMs / 1000);
+    this.countdownEnd = performance.now() + delayMs;
     this.cb.onState?.(this.state);
     this.startLoop();
   }
@@ -601,7 +654,24 @@ export class RhythmEngine {
       rate: this.currentRate,
       accuracy: computeAccuracy(this.stats),
       grade: failed ? "F" : gradeFor(this.stats),
+      timeline: this.closedTimeline(),
     });
+  }
+
+  private recordTimeline(songMs: number) {
+    const total = this.durationMs();
+    if (!total) return;
+    const bucket = Math.max(0, Math.min(RITMO_TIMELINE_BUCKETS - 1, Math.floor((songMs / total) * RITMO_TIMELINE_BUCKETS)));
+    const tl = this.timeline;
+    for (let b = tl.length; b < bucket; b++) tl[b] = b > 0 ? tl[b - 1] : 0;
+    tl[bucket] = Math.max(tl[bucket] ?? 0, this.stats.score);
+  }
+
+  private closedTimeline() {
+    const tl = [...this.timeline];
+    for (let b = tl.length; b < RITMO_TIMELINE_BUCKETS; b++) tl[b] = this.stats.score;
+    tl[RITMO_TIMELINE_BUCKETS - 1] = this.stats.score;
+    return tl;
   }
 
   // --- Entrada ---------------------------------------------------------
@@ -624,14 +694,65 @@ export class RhythmEngine {
       }
       if (n.t - now > HIT_WINDOWS.ok) break;
     }
-    if (best) this.registerHit(best, bestDiff);
+    if (best) {
+      best.hitAt = performance.now();
+      // Distancia en tiempo de imagen: es la que se ve en pantalla.
+      best.hitOffsetMs = best.t - this.renderMs();
+      this.registerHit(best, bestDiff);
+    }
   }
 
   release(lane: number) {
     this.pressed[lane] = false;
-    for (const n of this.notes) {
-      if (n.holding && n.lane === lane) n.holding = false;
+    if (this.state !== "playing") {
+      // En pausa o al terminar no se castiga: solo se deja de mantener.
+      for (const n of this.notes) if (n.holding && n.lane === lane) n.holding = false;
+      return;
     }
+    const songMs = this.songMs();
+    for (const n of this.notes) {
+      if (!n.holding || n.lane !== lane) continue;
+      n.holding = false;
+      if (n.t + n.sustain - songMs <= HOLD_RELEASE_GRACE_MS) {
+        // Soltada en el ultimo momento: cuenta como entera.
+        this.completeHold(n);
+      } else {
+        // Soltada antes de tiempo: el resto de la estela se apaga y se pierde el combo.
+        n.dropped = true;
+        n.credited = Math.max(n.credited, songMs - n.t);
+        if (this.stats.combo > 0) {
+          this.stats.combo = 0;
+          this.judgement = { key: "miss", timer: 0.7, scale: 1.05 };
+        }
+      }
+      this.emitHud();
+    }
+  }
+
+  private completeHold(n: PlayNote) {
+    const gained = Math.floor(n.sustain * HOLD_POINTS_PER_MS) - Math.floor(n.credited * HOLD_POINTS_PER_MS);
+    if (gained > 0) this.stats.score += gained;
+    n.credited = n.sustain;
+    n.holding = false;
+    this.stats.score += HOLD_END_POINTS;
+  }
+
+  // Chispas pequenas que suben desde el receptor mientras se mantiene una nota.
+  private spawnHoldSpark(lane: number) {
+    const L = this.layout();
+    const x = this.laneX(L, lane) + (Math.random() - 0.5) * L.lane * 0.3;
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.1;
+    const v = 60 + Math.random() * 110;
+    this.particles.push({
+      x,
+      y: L.receptorY + L.arrow * 0.15,
+      vx: Math.cos(a) * v,
+      vy: -Math.abs(Math.sin(a) * v),
+      life: 1,
+      color: Math.random() < 0.35 ? "#ffffff" : LANE_COLORS[lane],
+      size: 2 + Math.random() * 1.6,
+      decay: 2.6 + Math.random(),
+    });
   }
 
   private changeHealth(delta: number) {
@@ -713,19 +834,18 @@ export class RhythmEngine {
     if (this.destroyed) return;
     const dt = Math.min(0.05, Math.max(0, (now - this.lastFrame) / 1000));
     this.lastFrame = now;
+    this.frameDt = dt;
 
-    if (this.state === "countdown" && now >= this.countdownEnd) {
+    if (this.state === "countdown" && this.audioCtx && this.audioCtx.currentTime >= this.ctxStartTime) {
       this.state = "playing";
-      this.playFrom(0);
       this.cb.onState?.(this.state);
     }
     if (this.state === "failing" && now - this.failStart >= FAIL_MS) this.finish(true);
 
     if (this.state === "playing") this.update();
     this.tick(dt);
-    const ms = this.songMs();
-    this.render(ms);
-    this.cb.onFrame?.(Math.max(0, ms - this.options.offset), this.durationMs());
+    this.render(this.renderMs());
+    this.cb.onFrame?.(Math.max(0, this.heardMs()), this.durationMs());
 
     if (this.state !== "paused" && this.state !== "ended") {
       this.rafId = requestAnimationFrame(this.loop);
@@ -734,10 +854,8 @@ export class RhythmEngine {
 
   private update() {
     const songMs = this.songMs();
-    // currentTime va por delante de lo que suena por los altavoces: el pulso
-    // se retrasa la latencia de salida para coincidir con lo que se oye.
-    const latencyMs = ((this.audioCtx?.outputLatency || 0) + (this.audioCtx?.baseLatency || 0)) * 1000;
-    const heardMs = this.songSec() * 1000 - latencyMs;
+    // El pulso es imagen: va con el ajuste de imagen.
+    const heardMs = this.renderMs();
     const beats = this.pulseBeats;
     while (this.beatIndex < beats.length && beats[this.beatIndex] <= heardMs) {
       this.beatPulse = 1;
@@ -762,16 +880,18 @@ export class RhythmEngine {
         }
         n.credited = Math.max(n.credited, heldMs);
         if (songMs >= end) {
-          n.holding = false;
-          this.stats.score += HOLD_END_POINTS;
+          this.completeHold(n);
           hudDirty = true;
         } else {
           this.laneFlash[n.lane] = Math.max(this.laneFlash[n.lane], 0.7);
+          // Unas 18 chispas por segundo, independiente de los fps.
+          if (songMs >= n.t && Math.random() < this.frameDt * 18) this.spawnHoldSpark(n.lane);
         }
       }
       if (n.t - songMs > HIT_WINDOWS.miss) break;
     }
     if (hudDirty) this.emitHud();
+    this.recordTimeline(songMs);
   }
 
   // Las animaciones dependen del tiempo real, no de los fotogramas por segundo.
@@ -793,7 +913,7 @@ export class RhythmEngine {
       p.y += p.vy * dt;
       p.vx *= Math.pow(0.02, dt);
       p.vy *= Math.pow(0.02, dt);
-      p.life -= dt * 2.4;
+      p.life -= dt * (p.decay ?? 2.4);
       if (p.life <= 0) this.particles.splice(i, 1);
     }
     let target = 0;
@@ -815,7 +935,7 @@ export class RhythmEngine {
     this.canvas.height = Math.round(this.height * this.dpr);
     this.sprites = null;
     this.layoutCache = null;
-    this.render(this.songMs());
+    this.render(this.renderMs());
   }
 
   private layout(): Layout {
@@ -857,9 +977,9 @@ export class RhythmEngine {
     const sp = { note: [] as Sprite[], receptor: [] as Sprite[], receptorOn: [] as Sprite[], glow: [] as Sprite[], disc: null as Sprite | null };
     for (let lane = 0; lane < 4; lane++) {
       const c = LANE_COLORS[lane];
-      sp.note.push(makeArrowSprite(size, lane, dpr, { fill: c, shadow: shade(c, 0.38), stroke: "rgba(0,0,0,0.25)" }));
+      sp.note.push(makeArrowSprite(size, lane, dpr, NOTE_STYLE(c)));
       sp.receptor.push(makeArrowSprite(size, lane, dpr, { fill: "rgba(255,255,255,0.035)", stroke: "#3a3a3a", strokeWidth: size * 0.06 }));
-      sp.receptorOn.push(makeArrowSprite(size, lane, dpr, { fill: c, shadow: "#ffffff", stroke: "#ffffff" }));
+      sp.receptorOn.push(makeArrowSprite(size, lane, dpr, RECEPTOR_ON_STYLE(c)));
       sp.glow.push(makeGlowSprite(size * 2.2, c, dpr));
     }
     if (L.discRadius > 40) sp.disc = makeDiscSprite(L.discRadius, dpr, this.font);
@@ -899,7 +1019,7 @@ export class RhythmEngine {
     for (const p of this.particles) {
       ctx.globalAlpha = Math.max(0, p.life);
       ctx.fillStyle = p.color;
-      const s = 5 * p.life + 1;
+      const s = p.size ? p.size * (0.4 + p.life * 0.6) : 5 * p.life + 1;
       ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
     }
     ctx.globalAlpha = 1;
@@ -918,7 +1038,7 @@ export class RhythmEngine {
     }
 
     const pulse = this.beatPulse;
-    const low = this.stats.health < 25 && this.state === "playing";
+    const low = !this.options.noFail && this.stats.health < 25 && this.state === "playing";
     const tint = low ? "255, 75, 75" : "30, 215, 96";
     const glow = ctx.createRadialGradient(L.discX, L.discY, 0, L.discX, L.discY, Math.max(L.W, L.H) * 0.7);
     glow.addColorStop(0, `rgba(${tint}, ${0.07 + pulse * 0.045})`);
@@ -968,6 +1088,55 @@ export class RhythmEngine {
       ctx.fillRect(cx - L.lane / 2, top, L.lane, L.H - top);
     }
 
+    const span = (L.H + L.lane * 2) / L.pxPerMs;
+    const visible: { n: PlayNote; cx: number; y: number; head: number; alpha: number }[] = [];
+    const nowPerf = performance.now();
+    for (const n of this.notes) {
+      const dt = n.t - songMs;
+      if (dt > span) break;
+      if (n.t + n.sustain - songMs < -400) continue;
+      if (n.hit && !n.holding && !n.dropped) continue;
+      // Las falladas se desvanecen al pasar, para no ensuciar el HUD.
+      if (n.missed && songMs - n.t > 320) continue;
+
+      const cx = this.laneX(L, n.lane);
+      const y = L.receptorY + dt * L.pxPerMs;
+      let head = y;
+      if (n.holding) {
+        // Acertada antes (o despues) de tiempo: la cabeza se desliza hasta el
+        // receptor en vez de saltar; si su propio recorrido llega antes, lo sigue.
+        const p = Math.min(1, (nowPerf - n.hitAt) / HEAD_SLIDE_MS);
+        const slide = n.hitOffsetMs * L.pxPerMs * Math.pow(1 - p, 3);
+        const natural = y - L.receptorY;
+        const off = slide > 0 ? Math.min(Math.max(0, natural), slide) : slide;
+        head = L.receptorY + off;
+      } else if (n.dropped) {
+        head = L.receptorY + (n.t + n.credited - songMs) * L.pxPerMs;
+      }
+      visible.push({ n, cx, y, head, alpha: n.missed ? 0.22 : 1 });
+    }
+
+    // Estelas debajo de los receptores: la luz del receptor queda encima.
+    for (const v of visible) {
+      const n = v.n;
+      if (n.sustain <= 0) continue;
+      const tailEnd = v.y + n.sustain * L.pxPerMs;
+      const h = tailEnd - v.head;
+      if (h <= 1) continue;
+      const w = L.lane * 0.26;
+      const color = n.dropped ? "#6b6b6b" : LANE_COLORS[n.lane];
+      const a = n.dropped ? 0.3 : v.alpha;
+      ctx.globalAlpha = a * (n.holding ? 0.85 : 0.5);
+      ctx.fillStyle = color;
+      ctx.fillRect(v.cx - w / 2, v.head, w, h);
+      if (!n.dropped) {
+        ctx.globalAlpha = a * 0.9;
+        ctx.fillStyle = "rgba(255,255,255,0.55)";
+        ctx.fillRect(v.cx - w * 0.12, v.head, w * 0.24, h);
+      }
+      ctx.globalAlpha = 1;
+    }
+
     for (let lane = 0; lane < 4; lane++) {
       const cx = this.laneX(L, lane);
       const f = flash[lane];
@@ -977,37 +1146,16 @@ export class RhythmEngine {
       else this.blit(sp.receptor[lane], cx, L.receptorY);
     }
 
-    const span = (L.H + L.lane * 2) / L.pxPerMs;
-    for (const n of this.notes) {
-      const dt = n.t - songMs;
-      if (dt > span) break;
-      if (n.t + n.sustain - songMs < -400) continue;
-      if (n.hit && !n.holding) continue;
-      // Las falladas se desvanecen al pasar, para no ensuciar el HUD.
-      if (n.missed && songMs - n.t > 320) continue;
-
-      const cx = this.laneX(L, n.lane);
-      const y = L.receptorY + dt * L.pxPerMs;
-      const color = LANE_COLORS[n.lane];
-      const alpha = n.missed ? 0.22 : 1;
-
-      if (n.sustain > 0) {
-        const tailEnd = y + n.sustain * L.pxPerMs;
-        const head = n.holding ? L.receptorY : y;
-        const h = tailEnd - head;
-        if (h > 1) {
-          const w = L.lane * 0.26;
-          ctx.globalAlpha = alpha * (n.holding ? 0.85 : 0.5);
-          ctx.fillStyle = color;
-          ctx.fillRect(cx - w / 2, head, w, h);
-          ctx.globalAlpha = alpha * 0.9;
-          ctx.fillStyle = "rgba(255,255,255,0.55)";
-          ctx.fillRect(cx - w * 0.12, head, w * 0.24, h);
-          ctx.globalAlpha = 1;
-        }
+    for (const v of visible) {
+      const n = v.n;
+      if (n.dropped) continue;
+      if (n.holding) {
+        // Mientras se desliza se ve la cabeza; al llegar la sustituye el receptor encendido.
+        const p = Math.min(1, (nowPerf - n.hitAt) / HEAD_SLIDE_MS);
+        if (p < 1 && Math.abs(v.head - L.receptorY) > 1) this.blit(sp.note[n.lane], v.cx, v.head, 1 - p * 0.6);
+        continue;
       }
-
-      if (!n.holding) this.blit(sp.note[n.lane], cx, y, alpha);
+      this.blit(sp.note[n.lane], v.cx, v.y, v.alpha);
     }
   }
 

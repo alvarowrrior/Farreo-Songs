@@ -82,6 +82,8 @@ export interface RitmoOnlineSong {
   name: string;
   iconUrl: string | null;
   url: string;
+  /** Velocidad (pitch) de la cancion para toda la sala. Ausente en servidores antiguos. */
+  rate?: number;
 }
 
 export interface RitmoOnlinePlayer {
@@ -108,6 +110,8 @@ export interface RitmoOnlinePlayer {
     livesLost: number;
     events: RitmoMark[];
     eventCount: number;
+    /** Puntos alcanzados en cada tramo (20) de la cancion. Ausente en servidores antiguos. */
+    timeline?: (number | null)[];
   } | null;
   history: ({ score: number; grade: string | null; failed: boolean } | null)[];
 }
@@ -117,6 +121,8 @@ export interface RitmoOnlineRoom {
   title: string;
   phase: RitmoRoomPhase;
   index: number;
+  /** Version de la lista de canciones (para no pisar cambios de otro). */
+  rev?: number;
   settings: { difficulty: RitmoDifficulty; lives: number };
   songs: RitmoOnlineSong[];
   startAt: number | null;
@@ -185,15 +191,40 @@ async function roomRequest(code: string, path: string, init: RequestInit = {}) {
   return room;
 }
 
+/** Sala abierta en el lobby, para la lista del menu. */
+export interface RitmoOpenRoom {
+  code: string;
+  title: string;
+  host: string | null;
+  players: number;
+  maxPlayers: number;
+  songs: number;
+  cover: string | null;
+  settings: { difficulty: RitmoDifficulty; lives: number };
+  createdAt: number;
+}
+
+/** Salas esperando jugadores. Un servidor sin esta ruta responde 404: null. */
+export async function listRitmoRooms(signal?: AbortSignal): Promise<RitmoOpenRoom[] | null> {
+  const response = await fetch(roomsUrl, { cache: "no-store", signal });
+  if (response.status === 404) return null;
+  const data = await json<{ rooms: RitmoOpenRoom[] }>(response);
+  return Array.isArray(data.rooms) ? data.rooms : [];
+}
+
 export async function createRitmoOnlineRoom(input: {
-  songIds: string[];
+  songs: { id: string; rate?: number }[];
   difficulty: RitmoDifficulty;
   lives: number;
   title?: string;
 }) {
   const sentAt = Date.now();
   const data = await json<{ token: string; room: RitmoOnlineRoom }>(
-    await fetch(roomsUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }),
+    await fetch(roomsUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      ...input,
+      // Servidores sin actualizar solo entienden songIds.
+      songIds: input.songs.map((song) => song.id),
+    }) }),
   );
   saveRoomToken(data.room.code, data.token);
   measureClock(data.room.serverNow, sentAt);
@@ -220,6 +251,10 @@ export function getRitmoRoom(code: string, cursors?: Record<string, number>) {
 }
 
 export const advanceRitmoRoom = (code: string) => roomRequest(code, "/next", { method: "POST" });
+
+/** Sustituye la lista de canciones (las ya jugadas y la actual deben ir igual delante). */
+export const updateRitmoRoomSongs = (code: string, rev: number, songs: { id: string; rate?: number }[]) =>
+  roomRequest(code, "/songs", { method: "POST", body: JSON.stringify({ rev, songs }) });
 
 export const readyRitmoRoom = (code: string, index: number) =>
   roomRequest(code, "/ready", { method: "POST", body: JSON.stringify({ index }) });

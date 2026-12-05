@@ -7,7 +7,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { HeartIcon, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
+import PixelHeart from "./PixelHeart";
 import { useMusicPlayer } from "@/components/MusicPlayerProvider";
 import { getMediaUrl } from "@/lib/radioApi";
 import { loadRitmoChart, type RitmoChart, type RitmoChartState, type RitmoDifficulty } from "@/lib/ritmoCharts";
@@ -24,6 +25,7 @@ import {
   type RitmoOnlineRoom,
 } from "@/lib/ritmo/online";
 import RitmoBoard from "./RitmoBoard";
+import RitmoScoreReveal, { completeSteps, type RevealEntry } from "./RitmoScoreReveal";
 import RitmoDisc from "./RitmoDisc";
 import RitmoMiniLane, { type RitmoMarks } from "./RitmoMiniLane";
 import game from "./RitmoGame.module.scss";
@@ -52,6 +54,22 @@ function songRanking(players: RitmoOnlinePlayer[]) {
     const sa = a.song ? a.song.score : -1;
     const sb = b.song ? b.song.score : -1;
     return sb - sa || a.name.localeCompare(b.name);
+  });
+}
+
+/** Filas del recuento: puntos por tramo de esta cancion y total previo de la sala. */
+function revealEntries(players: RitmoOnlinePlayer[], me: string | null): RevealEntry[] {
+  return players.map((p) => {
+    const score = p.song?.score ?? 0;
+    return {
+      id: p.id,
+      name: p.name,
+      me: p.id === me,
+      badge: p.song?.finished ? p.song.grade : null,
+      steps: completeSteps(p.song?.timeline, score),
+      base: Math.max(0, p.total - score),
+      out: p.eliminated && !p.song,
+    };
   });
 }
 
@@ -181,7 +199,7 @@ export default function RitmoOnlineGame({
         }
         if (accRef.current) accRef.current.textContent = `${hud.accuracy.toFixed(1)}%`;
         if (healthRef.current) healthRef.current.style.transform = `scaleX(${hud.health / 100})`;
-        rootRef.current?.classList.toggle(game.isLow, hud.health < 25);
+        rootRef.current?.classList.toggle(game.isLow, roomRef.current.settings.lives > 0 && hud.health < 25);
       },
       onFrame(ms, total) {
         frameMsRef.current = ms;
@@ -201,7 +219,8 @@ export default function RitmoOnlineGame({
         setLifeFlash(Date.now());
       },
     });
-    engine.setOptions({ difficulty, noFail: false, lives: startLives, rate: 1 });
+    // Vidas 0 en la sala = «Sin muerte»: nadie cae y la partida no puntua.
+    engine.setOptions({ difficulty, noFail: roomRef.current.settings.lives === 0, lives: startLives, rate: song.rate ?? 1 });
     engine.externalDisc = true;
     engineRef.current = engine;
     const observer = new ResizeObserver(([entry]) => engine.resize(entry.contentRect.width, entry.contentRect.height));
@@ -408,6 +427,7 @@ export default function RitmoOnlineGame({
         marks={marks}
         lives={room.settings.lives}
         bpm={chart ? chart.bpm : 0}
+        rate={song?.rate ?? 1}
       />
     );
   };
@@ -454,15 +474,21 @@ export default function RitmoOnlineGame({
       </header>
 
       <div className={game.health} aria-label="Vida">
-        <span className={game.healthLabel}>VIDA</span>
-        <div className={game.healthBar}>
-          <div ref={healthRef} className={game.healthFill} />
-        </div>
-        <span className={styles.hearts} aria-label={`${lives} vidas`}>
-          {Array.from({ length: room.settings.lives }, (_, i) => (
-            <HeartIcon key={i} size={14} data-on={i < lives || undefined} />
-          ))}
-        </span>
+        {room.settings.lives > 0 ? (
+          <>
+            <span className={game.healthLabel}>VIDA</span>
+            <div className={game.healthBar}>
+              <div ref={healthRef} className={game.healthFill} />
+            </div>
+          </>
+        ) : null}
+        {room.settings.lives > 0 ? (
+          <span className={styles.hearts} aria-label={`${lives} vidas`}>
+            {Array.from({ length: room.settings.lives }, (_, i) => (
+              <PixelHeart key={i} size={16} on={i < lives} />
+            ))}
+          </span>
+        ) : null}
       </div>
       {lifeFlash ? <div key={lifeFlash} className={styles.lifeLost}>−1 VIDA</div> : null}
 
@@ -504,7 +530,7 @@ export default function RitmoOnlineGame({
             </div>
             <div>
               <h2 className={game.songTitle}>{song?.name}</h2>
-              <p className={game.songMeta}>{DIFF_LABEL[difficulty]} · {room.settings.lives} {room.settings.lives === 1 ? "vida" : "vidas"}</p>
+              <p className={game.songMeta}>{DIFF_LABEL[difficulty]} · {room.settings.lives === 0 ? "Sin muerte" : `${room.settings.lives} ${room.settings.lives === 1 ? "vida" : "vidas"}`}</p>
             </div>
           </article>
           {isHost && room.phase === "loading" && (loadError || chartState?.status === "failed" || room.chart?.status === "failed" || room.chart?.status === "unknown") ? (
@@ -561,6 +587,14 @@ export default function RitmoOnlineGame({
               </span>
               <h2 className={game.heading}>{song?.name}</h2>
             </div>
+            {room.phase === "results" ? (
+              // Cancion cerrada: recuento animado por tramos y suma al total.
+              <RitmoScoreReveal
+                key={`reveal-${room.index}`}
+                title="Recuento"
+                entries={revealEntries(room.players, room.me)}
+              />
+            ) : (
             <ol className={styles.ranking}>
               {ranking.map((p, i) => (
                 <li key={p.id} data-me={p.id === room.me || undefined} data-out={p.eliminated || undefined}>
@@ -581,7 +615,10 @@ export default function RitmoOnlineGame({
                 </li>
               ))}
             </ol>
-            <p className={styles.small}>Puntos de esta canción · total de la sala a la derecha.</p>
+            )}
+            {room.phase !== "results" ? (
+              <p className={styles.small}>Puntos de esta canción · total de la sala a la derecha.</p>
+            ) : null}
             <div className={`${game.actions} ${game.actionsRow}`}>
               {isHost ? (
                 <button

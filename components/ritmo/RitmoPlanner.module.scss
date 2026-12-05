@@ -1,0 +1,733 @@
+// Biblioteca + lista + panel lateral. Cada columna se desplaza por dentro:
+// el contenedor padre fija la altura (ver .body en RitmoPage.module.scss).
+
+.planner {
+  position: relative;
+  min-height: 0;
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 14px;
+
+  &[data-has-aside] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(250px, 0.85fr);
+  }
+
+  // Sin biblioteca (solo lectura): lista y panel lateral.
+  &:not(:has([data-panel="library"])) {
+    grid-template-columns: minmax(0, 1.2fr) minmax(250px, 1fr);
+  }
+}
+
+.panelTabs {
+  display: none;
+}
+
+.library,
+.queue,
+.aside {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--rr-surface);
+  border: 1px solid var(--rr-line);
+}
+
+.aside {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 -6px;
+  padding: 0 6px 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #333 transparent;
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.muted {
+  padding: 8px 4px;
+  font-size: 0.82rem;
+  color: var(--rr-faint);
+}
+
+.error {
+  padding: 8px 4px;
+  font-size: 0.82rem;
+  color: var(--rr-danger);
+}
+
+// --- Biblioteca ---------------------------------------------------------------
+
+.tabs {
+  display: flex;
+  gap: 4px;
+
+  button {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 6px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--rr-surface-2);
+    color: var(--rr-muted);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+
+    &:hover {
+      color: var(--rr-text);
+    }
+  }
+
+  .tabActive,
+  .tabActive:hover {
+    background: var(--rr-text);
+    color: #000;
+  }
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  height: 38px;
+  border-radius: 8px;
+  background: var(--rr-surface-2);
+  border: 1px solid var(--rr-line);
+  color: var(--rr-faint);
+
+  &:focus-within {
+    border-color: #4a4a4a;
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--rr-text);
+    font: inherit;
+    font-size: 0.88rem;
+  }
+}
+
+.row,
+.qrow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 8px;
+  transition: background 0.15s ease, opacity 0.15s ease;
+
+  &:hover {
+    background: var(--rr-surface-2);
+  }
+
+  &[data-focus] {
+    background: rgba(255, 255, 255, 0.05);
+  }
+}
+
+.row {
+  cursor: grab;
+
+  &[data-added] .rowName {
+    color: var(--rr-muted);
+  }
+}
+
+.rowMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: inherit;
+}
+
+button.rowMain {
+  cursor: pointer;
+}
+
+.cover {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 5px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #0b0b0b;
+  color: var(--rr-faint);
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+  }
+}
+
+.rowText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+
+  small {
+    font-size: 0.72rem;
+    color: var(--rr-faint);
+  }
+}
+
+.rowName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.addBtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--rr-line);
+  border-radius: 999px;
+  background: var(--rr-surface-2);
+  color: var(--rr-text);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+
+  &:hover:not(:disabled) {
+    border-color: var(--rr-green);
+    background: rgba(30, 215, 96, 0.12);
+    color: var(--rr-green);
+  }
+
+  &:disabled {
+    cursor: default;
+    border-color: transparent;
+    background: none;
+    color: var(--rr-green);
+  }
+}
+
+// --- Lista de la sala -----------------------------------------------------
+
+// Cabeceras de panel: numero en verde + titulo, misma altura en las tres
+// columnas para que se lean como pasos 1 -> 2 -> 3.
+.panelHead,
+.queueHead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rr-line);
+
+  h3 {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0;
+    font-size: 1.05rem;
+    font-style: italic;
+    font-weight: 900;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+
+  small {
+    flex: none;
+    font-size: 0.72rem;
+    color: var(--rr-faint);
+  }
+}
+
+.step {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: rgba(30, 215, 96, 0.14);
+  border: 1px solid rgba(30, 215, 96, 0.35);
+  color: var(--rr-green);
+  font-size: 0.72rem;
+  font-style: normal;
+  font-weight: 900;
+}
+
+.queueHead {
+  h3 {
+    .count {
+      margin-left: 4px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--rr-surface-2);
+      font-size: 0.72rem;
+      font-style: normal;
+      color: var(--rr-muted);
+      vertical-align: middle;
+    }
+  }
+}
+
+.saving {
+  font-size: 0.72rem;
+  color: var(--rr-faint);
+}
+
+.iconBtn {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--rr-muted);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--rr-surface-2);
+    color: var(--rr-text);
+  }
+}
+
+.queue[data-dragging] .scroll {
+  outline: 1px dashed rgba(30, 215, 96, 0.35);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+.qrow {
+  &[data-fixed] {
+    opacity: 0.55;
+  }
+
+  &[data-current] {
+    opacity: 1;
+    background: rgba(30, 215, 96, 0.08);
+  }
+
+  &[data-dragging] {
+    opacity: 0.3;
+  }
+
+  // Linea donde caeria lo que se arrastra.
+  &[data-drop-before]::before {
+    content: "";
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    top: -2px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--rr-green);
+    box-shadow: 0 0 10px rgba(30, 215, 96, 0.7);
+  }
+
+  &[data-flash] {
+    animation: row-flash 0.9s ease;
+  }
+
+  &:hover .rowTools,
+  &:focus-within .rowTools {
+    opacity: 1;
+  }
+}
+
+.scroll[data-drop-end] .rows > li:last-child .qrow::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: -2px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--rr-green);
+  box-shadow: 0 0 10px rgba(30, 215, 96, 0.7);
+}
+
+@keyframes row-flash {
+  0%,
+  40% {
+    background: rgba(30, 215, 96, 0.22);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+.grip {
+  flex: none;
+  width: 20px;
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  color: var(--rr-faint);
+  cursor: grab;
+  touch-action: none;
+
+  &:hover {
+    color: var(--rr-text);
+  }
+}
+
+.qrow {
+  cursor: grab;
+
+  &[data-fixed] {
+    cursor: default;
+  }
+}
+
+.pos {
+  flex: none;
+  width: 20px;
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--rr-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.nowTag {
+  color: var(--rr-green) !important;
+  font-weight: 800;
+}
+
+.rateChip {
+  flex: none;
+  min-width: 42px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--rr-line);
+  border-radius: 999px;
+  background: none;
+  color: var(--rr-faint);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+
+  &[data-custom] {
+    border-color: rgba(255, 176, 32, 0.55);
+    color: #ffb020;
+  }
+
+  &:hover:not(:disabled) {
+    color: var(--rr-text);
+    border-color: #4a4a4a;
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.rowTools {
+  flex: none;
+  display: flex;
+  opacity: 0.35;
+  transition: opacity 0.15s ease;
+}
+
+.miniBtn {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--rr-muted);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: #262626;
+    color: var(--rr-text);
+  }
+
+  &:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+}
+
+.empty {
+  height: 100%;
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 20px;
+  border: 2px dashed #2c2c2c;
+  border-radius: 10px;
+  text-align: center;
+  color: var(--rr-faint);
+  transition: border-color 0.15s ease, background 0.15s ease;
+
+  strong {
+    color: var(--rr-muted);
+    font-size: 0.95rem;
+  }
+
+  small {
+    font-size: 0.78rem;
+  }
+
+  &[data-over] {
+    border-color: var(--rr-green);
+    background: rgba(30, 215, 96, 0.06);
+    color: var(--rr-green);
+  }
+}
+
+.notice {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #2a2112;
+  color: #ffcf7a;
+  font-size: 0.8rem;
+}
+
+// --- Velocidad -------------------------------------------------------------
+
+.pitch {
+  margin: 2px 4px 8px 30px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: 8px;
+  background: var(--rr-surface-2);
+  border: 1px solid var(--rr-line);
+
+  small {
+    font-size: 0.72rem;
+    line-height: 1.35;
+    color: var(--rr-faint);
+  }
+}
+
+.pitchChoices {
+  display: flex;
+  gap: 6px;
+
+  button {
+    flex: 1;
+    padding: 6px 8px;
+    border: 1px solid var(--rr-line);
+    border-radius: 999px;
+    background: none;
+    color: var(--rr-muted);
+    font: inherit;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--rr-text);
+    }
+
+    &[data-on] {
+      border-color: var(--rr-green);
+      color: var(--rr-green);
+    }
+  }
+
+  .pitchClose {
+    flex: none;
+    width: 30px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+  }
+}
+
+.pitchCustom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--rr-muted);
+
+  input[type="range"] {
+    flex: 1;
+    accent-color: #ffb020;
+  }
+
+  input[type="number"] {
+    width: 64px;
+    padding: 4px 6px;
+    border: 1px solid var(--rr-line);
+    border-radius: 6px;
+    background: #0e0e0e;
+    color: var(--rr-text);
+    font: inherit;
+  }
+}
+
+// --- Arrastre -------------------------------------------------------------
+
+.ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  padding: 5px 12px 5px 5px;
+  border-radius: 999px;
+  background: #1c1c1c;
+  border: 1px solid var(--rr-green);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+  color: var(--rr-text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  pointer-events: none;
+
+  .cover {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+  }
+
+  span:not(.cover) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.ghostPlus {
+  flex: none;
+  color: var(--rr-green);
+}
+
+// --- Pantallas estrechas: un panel cada vez ----------------------------------
+
+@media (max-width: 960px) {
+  .planner,
+  .planner[data-has-aside],
+  .planner:not(:has([data-panel="library"])) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .panelTabs {
+    display: flex;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--rr-surface);
+    border: 1px solid var(--rr-line);
+
+    button {
+      flex: 1;
+      padding: 7px 8px;
+      border: 0;
+      border-radius: 999px;
+      background: none;
+      color: var(--rr-muted);
+      font: inherit;
+      font-size: 0.8rem;
+      font-weight: 800;
+      white-space: nowrap;
+      cursor: pointer;
+
+      &[aria-selected="true"] {
+        background: var(--rr-text);
+        color: #000;
+      }
+    }
+  }
+
+  .library,
+  .queue,
+  .aside {
+    display: none;
+  }
+
+  .planner[data-active="library"] .library,
+  .planner[data-active="queue"] .queue,
+  .planner[data-active="aside"] .aside {
+    display: flex;
+  }
+
+  // Sin biblioteca (solo lectura) se empieza por la lista.
+  .planner:not(:has([data-panel="library"]))[data-active="library"] .queue {
+    display: flex;
+  }
+
+  .rowTools {
+    opacity: 1;
+  }
+}
+
+// Arrastrar con el raton no debe seleccionar texto.
+.row,
+.qrow,
+.grip {
+  user-select: none;
+  -webkit-user-select: none;
+}

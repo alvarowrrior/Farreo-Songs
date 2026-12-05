@@ -1,0 +1,799 @@
+// Menu principal de Ritmo: rejilla de tarjetas a la altura de la pantalla.
+//   [ Cancion rapida (mosaico) ] [ Maraton ] [ Sala  ]
+//   [ Diario ] [ Semanal ] [ Global ]         [ amigos ]
+
+.hub {
+  gap: 14px;
+}
+
+.head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.ask {
+  flex: 1;
+  margin: 0;
+  padding-left: 18px;
+  border-left: 1px solid var(--rr-line);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--rr-muted);
+}
+
+.grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr 1.1fr;
+  grid-template-rows: minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-areas:
+    "hero hero marathon party"
+    "daily weekly global party";
+  gap: 14px;
+}
+
+// --- Tarjeta base ------------------------------------------------------------
+
+.card {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #151515, #0e0e0e);
+  border: 1px solid var(--rr-line);
+  color: inherit;
+  text-decoration: none;
+  overflow: hidden;
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+a.card:hover,
+.hero:hover {
+  border-color: rgba(30, 215, 96, 0.45);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+a.card:hover {
+  transform: translateY(-3px);
+}
+
+a.card:focus-visible {
+  outline: 2px solid var(--rr-green);
+  outline-offset: 3px;
+}
+
+.kicker {
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--rr-green);
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 1.45rem;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.desc {
+  max-width: 40ch;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--rr-muted);
+}
+
+.cta {
+  display: inline-block;
+  text-decoration: none;
+  margin: 0;
+  padding: 12px 28px;
+
+  span {
+    font-size: 1.1rem;
+  }
+}
+
+// --- Cancion rapida: mosaico de portadas que se desliza ------------------
+
+.hero {
+  grid-area: hero;
+  justify-content: flex-end;
+  padding: 26px 28px;
+  isolation: isolate;
+}
+
+.mosaic {
+  position: absolute;
+  inset: -40px -60px;
+  z-index: -2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  transform: rotate(-9deg);
+  opacity: 0.55;
+
+  // Velo: deja ver las portadas a la derecha y el texto limpio a la izquierda.
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(100deg, #0e0e0e 18%, rgba(14, 14, 14, 0.82) 45%, rgba(14, 14, 14, 0.15) 100%),
+      linear-gradient(0deg, #0e0e0e 0%, transparent 40%);
+    transform: rotate(9deg) scale(1.3);
+  }
+}
+
+.mosaicRow {
+  display: flex;
+  gap: 12px;
+  width: max-content;
+  animation: slideLeft 60s linear infinite;
+
+  &[data-dir="right"] {
+    animation-name: slideRight;
+    animation-duration: 75s;
+  }
+}
+
+.tile {
+  flex: none;
+  width: 96px;
+  height: 96px;
+  border-radius: 12px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #1b1b1b;
+  color: #333;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+@keyframes slideLeft {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes slideRight {
+  from {
+    transform: translateX(-50%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mosaicRow {
+    animation: none;
+  }
+}
+
+.heroBody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.heroTitle {
+  margin: 0;
+  font-size: clamp(2rem, 3.6vw, 3.2rem);
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  line-height: 0.95;
+  text-shadow: 0.05em 0.05em 0 rgba(30, 215, 96, 0.9);
+}
+
+.heroActions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 8px;
+}
+
+.ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid #3a3a3a;
+  background: rgba(10, 10, 10, 0.7);
+  backdrop-filter: blur(6px);
+  color: var(--rr-text);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+
+  svg {
+    transition: transform 0.25s ease;
+  }
+
+  &:hover:not(:disabled) {
+    border-color: var(--rr-green);
+    color: var(--rr-green);
+
+    svg {
+      transform: rotate(-25deg) scale(1.1);
+    }
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+.prefsLine {
+  font-size: 0.72rem;
+  color: var(--rr-faint);
+}
+
+// --- Maraton: mini lista apilada ----------------------------------------
+
+.marathon {
+  grid-area: marathon;
+}
+
+.stack {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.stackRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 9px;
+  background: #1a1a1a;
+  border: 1px solid #242424;
+  // Cada fila un poco mas atras: sensacion de cola.
+  margin-left: calc(var(--i) * 10px);
+  opacity: calc(1 - var(--i) * 0.25);
+  transition: transform 0.25s ease;
+}
+
+.marathon:hover .stackRow {
+  transform: translateX(calc(var(--i) * 4px + 4px));
+}
+
+.stackCover {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #262626;
+  color: var(--rr-faint);
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.stackName {
+  flex: 1;
+  min-width: 0;
+  height: 8px;
+  border-radius: 4px;
+  background: #2a2a2a;
+  font-size: 0;
+
+  &:not(:empty) {
+    height: auto;
+    background: none;
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--rr-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.foot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--rr-text);
+
+  svg {
+    color: var(--rr-green);
+    transition: transform 0.2s ease;
+  }
+}
+
+a.card:hover .foot svg {
+  transform: translateX(4px);
+}
+
+// --- Sala con amigos ------------------------------------------------------
+
+.party {
+  grid-area: party;
+  gap: 8px;
+  background:
+    radial-gradient(120% 60% at 100% 0%, rgba(30, 215, 96, 0.14), transparent 60%),
+    linear-gradient(180deg, #151515, #0e0e0e);
+}
+
+.partyIcon {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: rgba(30, 215, 96, 0.14);
+  color: var(--rr-green);
+  transform: rotate(-6deg);
+}
+
+.partyRules {
+  margin: 6px 0 4px;
+  padding: 12px 0;
+  border-top: 1px solid var(--rr-line);
+  border-bottom: 1px solid var(--rr-line);
+}
+
+.partyCta {
+  align-self: stretch;
+  margin-right: 8px;
+  text-align: center;
+}
+
+// Salas abiertas: ocupan el hueco libre de la tarjeta con su propio scroll.
+.rooms {
+  flex: 1;
+  min-height: 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.roomsEmpty {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px dashed #2c2c2c;
+  font-size: 0.78rem;
+  color: var(--rr-faint);
+  text-align: center;
+}
+
+.roomList {
+  flex: 1;
+  min-height: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+
+.roomRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px 7px 7px;
+  border-radius: 10px;
+  background: #161616;
+  border: 1px solid #262626;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+
+  &:hover {
+    border-color: rgba(30, 215, 96, 0.5);
+    background: #181d19;
+    transform: translateX(2px);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--rr-green);
+    outline-offset: 1px;
+  }
+
+  &[aria-disabled] {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+  }
+}
+
+.roomCover {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 7px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: rgba(30, 215, 96, 0.12);
+  color: var(--rr-green);
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.roomText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  strong,
+  small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  strong {
+    font-size: 0.84rem;
+    font-weight: 800;
+  }
+
+  small {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.7rem;
+    color: var(--rr-faint);
+  }
+}
+
+.roomPlayers {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(30, 215, 96, 0.12);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--rr-green);
+
+  &[data-full] {
+    background: #222;
+    color: var(--rr-faint);
+  }
+}
+
+.join {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+// Pantallas bajas: la descripcion cede su sitio a la lista de salas.
+@media (max-height: 820px) and (min-width: 1181px) {
+  .partyDesc {
+    display: none;
+  }
+}
+
+.joinLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--rr-faint);
+
+  b {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--rr-green);
+    color: #04130a;
+    letter-spacing: 0;
+  }
+}
+
+.joinRow {
+  display: flex;
+  gap: 8px;
+
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    padding: 0 14px;
+    border-radius: 10px;
+    border: 1px solid var(--rr-line);
+    background: #0b0b0b;
+    color: var(--rr-text);
+    font: inherit;
+    font-size: 0.95rem;
+    font-weight: 800;
+    letter-spacing: 0.24em;
+    outline: 0;
+
+    &::placeholder {
+      color: #4a4a4a;
+      font-size: 0.72rem;
+      letter-spacing: 0.14em;
+    }
+
+    &:focus {
+      border-color: var(--rr-green);
+    }
+  }
+
+  button {
+    flex: none;
+    height: 40px;
+    padding: 0 18px;
+    border-radius: 10px;
+    border: 0;
+    background: var(--rr-text);
+    color: #050505;
+    font: inherit;
+    font-size: 0.86rem;
+    font-weight: 800;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.3;
+      cursor: not-allowed;
+    }
+  }
+}
+
+// --- Proximamente ---------------------------------------------------------
+
+.soon {
+  justify-content: flex-end;
+  background: repeating-linear-gradient(-45deg, #101010 0 10px, #0d0d0d 10px 20px);
+  border-style: dashed;
+  border-color: #2c2c2c;
+
+  .cardTitle {
+    font-size: 1.2rem;
+    color: #d6d6d6;
+  }
+
+  .desc {
+    font-size: 0.78rem;
+    color: var(--rr-faint);
+  }
+}
+
+.daily {
+  grid-area: daily;
+}
+
+.weekly {
+  grid-area: weekly;
+}
+
+.global {
+  grid-area: global;
+}
+
+.soonChip {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #1d1d1d;
+  border: 1px solid #333;
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--rr-muted);
+}
+
+.visual {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.clock {
+  height: min(70px, 100%);
+  width: auto;
+
+  text {
+    fill: var(--rr-text);
+    font-size: 14px;
+    font-style: italic;
+    font-weight: 900;
+  }
+}
+
+.clockTrack,
+.clockArc {
+  fill: none;
+  stroke-width: 5;
+}
+
+.clockTrack {
+  stroke: #232323;
+}
+
+.clockArc {
+  stroke: var(--rr-green);
+  stroke-linecap: round;
+  stroke-dasharray: 170;
+  stroke-dashoffset: 60;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  transition: stroke-dashoffset 0.6s ease;
+}
+
+.daily:hover .clockArc {
+  stroke-dashoffset: 10;
+}
+
+.week {
+  gap: 5px;
+
+  span {
+    width: 26px;
+    height: 34px;
+    display: grid;
+    place-items: end center;
+    padding-bottom: 4px;
+    border-radius: 7px;
+    background: #1c1c1c;
+    border: 1px solid #2a2a2a;
+    font-size: 0.62rem;
+    font-weight: 800;
+    color: var(--rr-faint);
+    // Los dias se van «llenando» como una racha.
+    box-shadow: inset 0 calc(var(--d) * -3px - 4px) 0 rgba(30, 215, 96, calc(0.12 + var(--d) * 0.06));
+    transition: transform 0.2s ease;
+    transition-delay: calc(var(--d) * 30ms);
+  }
+}
+
+.weekly:hover .week span {
+  transform: translateY(-4px);
+}
+
+.podium {
+  align-items: flex-end;
+  gap: 6px;
+
+  span {
+    position: relative;
+    width: 34px;
+    display: grid;
+    place-items: start center;
+    padding-top: 5px;
+    border-radius: 7px 7px 3px 3px;
+    background: #1e1e1e;
+    border: 1px solid #2c2c2c;
+    font-size: 0.75rem;
+    font-style: italic;
+    font-weight: 900;
+    color: var(--rr-muted);
+    transition: height 0.3s ease;
+  }
+
+  [data-place="1"] {
+    height: 58px;
+    background: linear-gradient(180deg, rgba(30, 215, 96, 0.35), rgba(30, 215, 96, 0.08));
+    border-color: rgba(30, 215, 96, 0.45);
+    color: var(--rr-text);
+  }
+
+  [data-place="2"] {
+    height: 42px;
+  }
+
+  [data-place="3"] {
+    height: 30px;
+  }
+}
+
+.global:hover .podium [data-place="1"] {
+  height: 64px;
+}
+
+.crown {
+  position: absolute;
+  top: -20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #ffd166;
+}
+
+// --- Pantallas mas estrechas: la rejilla tiene su propio scroll ----------
+
+@media (max-width: 1180px) {
+  .grid {
+    grid-template-columns: 1fr 1fr;
+    // Altos fijos: con tarjetas recortadas (overflow) las filas automaticas no
+    // crecen con su contenido y se solapaban.
+    grid-template-rows: 270px 260px 260px 210px;
+    grid-template-areas:
+      "hero hero"
+      "marathon party"
+      "daily party"
+      "weekly global";
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .party {
+    overflow: visible;
+  }
+
+  // Filas de alto automatico: la mini lista no se encoge sobre el titulo.
+  .stack {
+    flex: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .ask {
+    display: none;
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: 270px 230px 560px 210px 210px 210px;
+    grid-template-areas: "hero" "marathon" "party" "daily" "weekly" "global";
+  }
+}

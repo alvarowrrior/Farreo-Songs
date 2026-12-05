@@ -122,13 +122,8 @@
 
 .miniLives {
   margin-left: auto;
-  color: var(--rr-danger) !important;
-  letter-spacing: -1px;
-
-  i {
-    font-style: normal;
-    opacity: 0.25;
-  }
+  display: inline-flex;
+  gap: 1px;
 }
 
 .miniHealth {
@@ -184,14 +179,7 @@
   margin-left: 10px;
 
   svg {
-    color: var(--rr-faint);
-    opacity: 0.4;
-  }
-
-  svg[data-on] {
-    color: var(--rr-danger);
-    fill: var(--rr-danger);
-    opacity: 1;
+    display: block;
   }
 }
 

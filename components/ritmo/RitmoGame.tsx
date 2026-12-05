@@ -9,7 +9,10 @@ import { loadRitmoChart, type RitmoChartState, type RitmoDifficulty } from "@/li
 import { KEY_TO_LANE, RhythmEngine, gradeFor, type RitmoResult, type RitmoState } from "@/lib/ritmo/engine";
 import { holdRitmoFocus, setRitmoKeyboardOwner, type RitmoRoom, type RitmoSong } from "@/lib/ritmo/launch";
 import RitmoBoard from "./RitmoBoard";
+import RitmoScoreReveal, { completeSteps } from "./RitmoScoreReveal";
 import RitmoDisc from "./RitmoDisc";
+import PixelHeart from "./PixelHeart";
+import online from "./RitmoOnline.module.scss";
 import styles from "./RitmoGame.module.scss";
 
 const SETTINGS_KEY = "farreo-ritmo-settings-v1";
@@ -103,6 +106,7 @@ export default function RitmoGame({
   const scoreRef = useRef<HTMLSpanElement>(null);
   const accRef = useRef<HTMLSpanElement>(null);
   const healthRef = useRef<HTMLDivElement>(null);
+  const noFailRef = useRef(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   const [index, setIndex] = useState(0);
@@ -129,12 +133,23 @@ export default function RitmoGame({
     disc3dRef.current = false;
     if (engineRef.current) engineRef.current.externalDisc = false;
   }, []);
+  // Vidas de la sala: se conservan de una cancion a la siguiente.
+  const roomLives = room && !room.noFail ? Math.max(0, room.lives ?? 0) : 0;
+  const livesRef = useRef(roomLives);
+  const [livesLeft, setLivesLeft] = useState(roomLives);
+  const [lifeFlash, setLifeFlash] = useState(0);
   // Momento en que se pidio la cancion actual (para el arranque automatico).
   const requestedAtRef = useRef(0);
 
   const song = songs[index];
   const isRoom = room !== null;
   const hasNext = index < songs.length - 1;
+
+  // Sin muerte no hay barra de vida ni aviso rojo de peligro.
+  useEffect(() => {
+    noFailRef.current = settings.noFail;
+    if (settings.noFail) rootRef.current?.classList.remove(styles.isLow);
+  }, [settings.noFail]);
 
   // El reproductor de Farreo se calla y suelta el teclado mientras se juega.
   const pausedPlayerRef = useRef(false);
@@ -179,7 +194,7 @@ export default function RitmoGame({
         }
         if (accRef.current) accRef.current.textContent = `${hud.accuracy.toFixed(1)}%`;
         if (healthRef.current) healthRef.current.style.transform = `scaleX(${hud.health / 100})`;
-        rootRef.current?.classList.toggle(styles.isLow, hud.health < 25);
+        rootRef.current?.classList.toggle(styles.isLow, !noFailRef.current && hud.health < 25);
       },
       onFrame(ms, total) {
         if (progressRef.current) progressRef.current.style.transform = `scaleX(${total ? Math.min(1, ms / total) : 0})`;
@@ -200,8 +215,13 @@ export default function RitmoGame({
         setResult(final);
         setScreen("results");
       },
+      onLifeLost(left) {
+        livesRef.current = left;
+        setLivesLeft(left);
+        setLifeFlash(Date.now());
+      },
     });
-    engine.setOptions(settings);
+    engine.setOptions({ ...settings, lives: settings.noFail ? 0 : livesRef.current, rate: song.rate ?? 1 });
     engine.externalDisc = disc3dRef.current;
     engineRef.current = engine;
 
@@ -307,8 +327,10 @@ export default function RitmoGame({
 
   const restartRoom = useCallback(() => {
     setOutcomes([]);
+    livesRef.current = roomLives;
+    setLivesLeft(roomLives);
     goTo(0);
-  }, [goTo]);
+  }, [goTo, roomLives]);
 
   // Teclado: el juego lo tiene en exclusiva (ver setRitmoKeyboardOwner).
   useEffect(() => {
@@ -368,6 +390,7 @@ export default function RitmoGame({
   const total = result ? Math.max(1, result.perfect + result.good + result.ok + result.miss) : 1;
   const runOver = Boolean(result?.failed && !settings.noFail);
   const summary = screen === "summary" ? summarize(outcomes) : null;
+  const roomScoreBefore = outcomes.reduce((sum, o) => sum + (o.result?.score ?? 0), 0);
   const position = songs.length > 1 ? `${index + 1}/${songs.length}` : null;
 
   const view = (
@@ -410,12 +433,23 @@ export default function RitmoGame({
       </header>
 
       <div className={styles.health} aria-label="Vida">
-        <span className={styles.healthLabel}>VIDA</span>
-        <div className={styles.healthBar}>
-          <div ref={healthRef} className={styles.healthFill} />
-        </div>
-        {settings.noFail ? <span className={styles.healthNoFail}>SIN MUERTE</span> : null}
+        {settings.noFail ? null : (
+          <>
+            <span className={styles.healthLabel}>VIDA</span>
+            <div className={styles.healthBar}>
+              <div ref={healthRef} className={styles.healthFill} />
+            </div>
+          </>
+        )}
+        {roomLives > 0 ? (
+          <span className={online.hearts} aria-label={`${livesLeft} vidas`}>
+            {Array.from({ length: roomLives }, (_, i) => (
+              <PixelHeart key={i} size={16} on={i < livesLeft} />
+            ))}
+          </span>
+        ) : null}
       </div>
+      {lifeFlash ? <div key={lifeFlash} className={online.lifeLost}>−1 VIDA</div> : null}
 
       <button type="button" className={styles.close} onClick={onClose} aria-label="Salir de Ritmo">
         <XIcon size={18} />
@@ -476,7 +510,7 @@ export default function RitmoGame({
               {room ? (
                 <div className={styles.roomChips}>
                   <span>{DIFF_LABEL[settings.difficulty]} · {counts[settings.difficulty] ?? "—"} notas</span>
-                  {settings.noFail ? <span>Sin muerte</span> : null}
+                  {settings.noFail ? <span>Sin muerte</span> : roomLives > 0 ? <span>{livesLeft} {livesLeft === 1 ? "vida" : "vidas"}</span> : null}
                 </div>
               ) : (
                 <>
@@ -554,8 +588,25 @@ export default function RitmoGame({
               <p className={styles.resultsSong}>
                 {position ? `${position} · ` : ""}{song.name} · {DIFF_LABEL[result.difficulty]}
               </p>
+              {/* Los puntos suben por tramos de la cancion y, en sala, se suman al total. */}
+              <RitmoScoreReveal
+                key={`solo-${index}-${attempt}`}
+                title="Puntos"
+                totalLabel="Total sala"
+                countMs={2600}
+                className={styles.soloReveal}
+                entries={[
+                  {
+                    id: "me",
+                    name: song.name,
+                    me: true,
+                    badge: result.grade,
+                    steps: completeSteps(result.timeline, result.score),
+                    base: isRoom && songs.length > 1 ? roomScoreBefore : undefined,
+                  },
+                ]}
+              />
               <div className={styles.resultsMain}>
-                <div><span className={styles.statLabel}>Puntos</span><strong>{result.score.toLocaleString("es-ES")}</strong></div>
                 <div><span className={styles.statLabel}>Precisión</span><strong>{result.accuracy.toFixed(1)}%</strong></div>
                 <div><span className={styles.statLabel}>Combo máx.</span><strong>{result.maxCombo}x</strong></div>
                 {result.failed ? <div><span className={styles.statLabel}>Aguantaste</span><strong>{Math.round(result.progress * 100)}%</strong></div> : null}
@@ -609,9 +660,23 @@ export default function RitmoGame({
               </div>
               <span className={styles.gradeLetter} data-grade={summary.grade}>{summary.grade}</span>
             </div>
+            <RitmoScoreReveal
+              title="Total de la sala"
+              className={styles.soloReveal}
+              countMs={Math.max(2400, Math.min(7000, outcomes.length * 900))}
+              stepLabels={outcomes.map((o, i) => `${i + 1}. ${o.song.name}`)}
+              entries={[
+                {
+                  id: "me",
+                  name: room.title,
+                  me: true,
+                  badge: summary.grade,
+                  steps: outcomes.reduce<number[]>((acc, o) => [...acc, (acc[acc.length - 1] ?? 0) + (o.result?.score ?? 0)], []),
+                },
+              ]}
+            />
             <div className={styles.resultsMain}>
               <div><span className={styles.statLabel}>Superadas</span><strong>{summary.cleared}/{songs.length}</strong></div>
-              <div><span className={styles.statLabel}>Puntos</span><strong>{summary.stats.score.toLocaleString("es-ES")}</strong></div>
               <div><span className={styles.statLabel}>Precisión</span><strong>{summary.accuracy.toFixed(1)}%</strong></div>
               <div><span className={styles.statLabel}>Combo máx.</span><strong>{summary.stats.maxCombo}x</strong></div>
             </div>

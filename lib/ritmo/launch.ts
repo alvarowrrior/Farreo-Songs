@@ -9,6 +9,8 @@ export interface RitmoSong {
   name: string;
   url?: string | null;
   iconUrl?: string | null;
+  /** Velocidad (pitch) con la que se juega; 1 = original. */
+  rate?: number;
 }
 
 export const RITMO_CHOOSER_EVENT = "farreo:ritmo-chooser";
@@ -22,6 +24,8 @@ export interface RitmoRoom {
   songs: RitmoSong[];
   difficulty: RitmoDifficulty;
   noFail: boolean;
+  /** Vidas para toda la sala (con muerte). 0 o ausente: cae al vaciarse la barra. */
+  lives?: number;
 }
 
 /** Empieza una sala (de momento, individual). */
