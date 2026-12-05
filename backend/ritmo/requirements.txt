@@ -1,0 +1,19 @@
+# Dependencias del generador de charts del modo Ritmo (generate_chart.py).
+#
+# En el servidor (la carpeta del backend es /home/wachi/server_musica):
+#   cd /home/wachi/server_musica
+#   python3 -m venv ritmo/.venv
+#   ritmo/.venv/bin/pip install --upgrade pip
+#   ritmo/.venv/bin/pip install torch==2.4.1 torchaudio==2.4.1 --index-url https://download.pytorch.org/whl/cpu
+#   ritmo/.venv/bin/pip install -r ritmo/requirements.txt
+# Y en .env: RITMO_PYTHON=/home/wachi/server_musica/ritmo/.venv/bin/python
+#
+# PyTorch se instala aparte y en version solo CPU: la normal trae CUDA (varios GB
+# mas) y las versiones nuevas de torchaudio ya no guardan WAV sin torchcodec,
+# que Demucs 4.0.1 necesita. El modelo htdemucs (~80 MB) se descarga la primera
+# vez. Tambien hace falta ffmpeg en el sistema para leer mp3/m4a.
+demucs==4.0.1
+librosa>=0.9.2,<0.11
+numpy<2
+scipy>=1.8
+soundfile>=0.12

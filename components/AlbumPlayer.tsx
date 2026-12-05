@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
-import { CalendarClockIcon, CopyIcon, Disc3Icon, HeartIcon, LibraryIcon, LockKeyholeIcon, MoreHorizontalIcon, PauseIcon, PlayIcon, Share2Icon, ShareIcon, SparklesIcon } from "lucide-react";
+import { CalendarClockIcon, CopyIcon, Disc3Icon, Gamepad2Icon, ListMusicIcon, RadioIcon, HeartIcon, LibraryIcon, LockKeyholeIcon, MoreHorizontalIcon, PauseIcon, PlayIcon, Share2Icon, ShareIcon, SparklesIcon } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import {
   followAlbum,
@@ -20,6 +20,7 @@ import SongArtwork from "@/components/SongArtwork";
 import AlbumDiscBackdrop from "@/components/AlbumDiscBackdrop";
 import { addSongToPrivatePlaylist, listOwnPrivatePlaylists, type PrivatePlaylist } from "@/lib/privatePlaylists";
 import { createPortal } from "react-dom";
+import { openRitmoChooser, ritmoChooserPoint } from "@/lib/ritmo/launch";
 
 const mapSong = (song: ApiSong): MusicTrack => ({
   ...song,
@@ -72,7 +73,7 @@ function playRevealSound(volume: number) {
 }
 
 export default function AlbumPlayer({ albumId }: { albumId: string }) {
-  const { currentSource, currentTrack, isPlaying, isShuffle, playQueue, togglePlayPause, toggleTrack, volume } = useMusicPlayer();
+  const { currentSource, currentTrack, isPlaying, isShuffle, playQueue, playerMode, togglePlayPause, toggleTrack, volume } = useMusicPlayer();
   const [album, setAlbum] = useState<AlbumDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -218,7 +219,7 @@ export default function AlbumPlayer({ albumId }: { albumId: string }) {
   const openSongMenu = (entryId: string, x: number, y: number) => setOpenMenu({
     entryId,
     x: Math.max(8, Math.min(x, window.innerWidth - 202)),
-    y: Math.max(8, Math.min(y, window.innerHeight - 88)),
+    y: Math.max(8, Math.min(y, window.innerHeight - 166)),
   });
 
   const renderSongMenu = (track: MusicTrack) => (
@@ -254,6 +255,40 @@ export default function AlbumPlayer({ albumId }: { albumId: string }) {
       <button type="button" className="playlist-song-table__menu-item" onClick={() => { setOpenMenu(null); setShareSongTarget(track); }} role="menuitem">
         <ShareIcon size={14} /> Compartir
       </button>
+      {track.url ? (
+        <button
+          type="button"
+          className="playlist-song-table__menu-item"
+          role="menuitem"
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            setOpenMenu(null);
+            window.dispatchEvent(new CustomEvent("farreo:open-song-queue-composer", {
+              detail: { song: track, source, x: rect.left, y: rect.top },
+            }));
+          }}
+        >
+          {playerMode === "radio" ? <RadioIcon size={14} /> : <ListMusicIcon size={14} />}
+          {playerMode === "radio" ? "Añadir a la radio…" : "Añadir a la cola…"}
+        </button>
+      ) : null}
+      {track.url ? (
+        <button
+          type="button"
+          className="playlist-song-table__menu-item"
+          role="menuitem"
+          onClick={(event) => {
+            const point = ritmoChooserPoint(event.currentTarget);
+            setOpenMenu(null);
+            openRitmoChooser({
+              song: { id: track.id, name: track.name, url: track.url, iconUrl: track.iconUrl ?? null },
+              ...point,
+            });
+          }}
+        >
+          <Gamepad2Icon size={14} /> Jugar en Ritmo…
+        </button>
+      ) : null}
     </div>
   );
 

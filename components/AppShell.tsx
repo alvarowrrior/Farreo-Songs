@@ -16,6 +16,7 @@ import MusicWaveHeader from "@/components/MusicWaveHeader";
 import DesktopSongInfoSidebar from "@/components/DesktopSongInfoSidebar";
 import ThemeDiscoverySidebarEnhancer from "@/components/ThemeDiscoverySidebarEnhancer";
 import OfflineServiceWorker from "@/components/OfflineServiceWorker";
+import RitmoHost from "@/components/ritmo/RitmoHost";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -46,6 +47,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       {!isSimplePage && <DesktopSongRadioContextEnhancer />}
       {!isSimplePage && <DesktopRadioClientLayer />}
       {!isSimplePage && <DesktopDiscVisualController />}
+      {!isSimplePage && <RitmoHost />}
       {isMobilePage && <MobileCurrentTrackClickFix />}
       {isMobilePage && <MobileAppUpdateLegacyFeedback />}
       {isMobilePage && <MobileThemeSearchEnhancer />}

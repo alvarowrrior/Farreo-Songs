@@ -4,6 +4,12 @@ const multer = require('multer');
 const fs = require('fs');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+
+// Express 4 no captura los errores de las rutas async: sin esto, un rechazo
+// no controlado (Node 15+) tumbaria el servidor entero por una sola peticion.
+process.on('unhandledRejection', (reason) => {
+    console.error('Promesa rechazada sin capturar:', reason);
+});
 const https = require('https');
 const crypto = require('crypto');
 const { URL } = require('url');
@@ -870,8 +876,21 @@ function readPlaylistMetadata() {
     }
 }
 
+// Escribe en un temporal y lo renombra: si el proceso muere a mitad, el
+// archivo anterior sigue intacto en vez de quedar truncado.
+function writeFileAtomicSync(filePath, contents) {
+    const temporaryPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    try {
+        fs.writeFileSync(temporaryPath, contents, 'utf8');
+        fs.renameSync(temporaryPath, filePath);
+    } catch (err) {
+        try { fs.unlinkSync(temporaryPath); } catch (_) { /* no existia */ }
+        throw err;
+    }
+}
+
 function writePlaylistMetadata(playlists) {
-    fs.writeFileSync(PLAYLISTS_META_PATH, JSON.stringify(playlists, null, 4), 'utf8');
+    writeFileAtomicSync(PLAYLISTS_META_PATH, JSON.stringify(playlists, null, 4));
 }
 
 async function ensurePlaylistIconOptimized(playlist) {
@@ -1116,7 +1135,7 @@ let radioState = readRadioState();
 const radioClients = new Set();
 
 function saveRadioState() {
-    fs.writeFileSync(RADIO_STATE_PATH, JSON.stringify(radioState, null, 4), 'utf8');
+    writeFileAtomicSync(RADIO_STATE_PATH, JSON.stringify(radioState, null, 4));
 }
 
 function radioCurrentItem() {
@@ -2008,6 +2027,18 @@ songThemeStore.registerRoutes({
     readSongMetadata,
     getDb: getFirebaseAdminDb,
 });
+
+// ==========================================
+// MODO RITMO: CHARTS GENERADOS POR CANCION
+// ==========================================
+const { createRitmoCharts } = require('./ritmoCharts');
+createRitmoCharts({
+    storageDir: BASE_DIR,
+    audiosDir: AUDIOS_DIR,
+    youtubeCatalog: youtubeSongCatalog,
+    youtubeAudioFormat: require('./youtubeTracks').AUDIO_FORMAT,
+    optionalUser: albumApi.optionalUser,
+}).registerRoutes(app);
 
 // ==========================================
 // RUTAS DE DESCARGA DE YOUTUBE

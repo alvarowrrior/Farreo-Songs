@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDownIcon, ChevronUpIcon, GripVerticalIcon, LibraryIcon, ListMusicIcon, MoreHorizontalIcon, PauseIcon, PlayIcon, RadioIcon, ShareIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, Gamepad2Icon, GripVerticalIcon, LibraryIcon, ListMusicIcon, MoreHorizontalIcon, PauseIcon, PlayIcon, RadioIcon, ShareIcon } from "lucide-react";
 import SongArtwork from "@/components/SongArtwork";
 import { useMusicPlayer, type MusicPlaylistSource, type MusicTrack } from "@/components/MusicPlayerProvider";
 import type { PrivatePlaylist } from "@/lib/privatePlaylists";
+import { openRitmoChooser, ritmoChooserPoint } from "@/lib/ritmo/launch";
 
 type SortKey = "index" | "title" | "addedAt" | "duration";
 type SortDirection = "asc" | "desc";
@@ -247,6 +248,18 @@ export default function PlaylistSongTable({
         }}>
         {playerMode === "radio" ? <RadioIcon size={14} /> : <ListMusicIcon size={14} />}
         {playerMode === "radio" ? "Añadir a la radio…" : "Añadir a la cola…"}
+      </button>
+      <button type="button" className="playlist-song-table__menu-item"
+        onClick={(event) => {
+          const point = ritmoChooserPoint(event.currentTarget);
+          setOpenMenuId(null);
+          setContextMenu(null);
+          openRitmoChooser({
+            song: { id: track.id, name: track.name, url: track.url, iconUrl: track.iconUrl ?? null },
+            ...point,
+          });
+        }}>
+        <Gamepad2Icon size={14} /> Jugar en Ritmo…
       </button>
     </div>
   );

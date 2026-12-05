@@ -11,6 +11,7 @@ import {
   GlobeIcon,
   HouseIcon,
   LibraryIcon,
+  Gamepad2Icon,
   LockIcon,
   LogInIcon,
   LogOutIcon,
@@ -613,6 +614,14 @@ export default function AppSidebar() {
           >
             <RadioIcon size={20} />
             <span>Radio</span>
+          </Link>
+          <Link
+            href="/ritmo"
+            className={`app-sidebar__nav-item ${pathname.startsWith("/ritmo") ? "app-sidebar__nav-item--active" : ""}`}
+            title="Ritmo"
+          >
+            <Gamepad2Icon size={20} />
+            <span>Ritmo</span>
           </Link>
           <Link
             href="/tools"

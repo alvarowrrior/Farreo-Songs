@@ -786,7 +786,7 @@ function registerAlbumRoutes({
         console.error('No se pudieron restaurar los estrenos programados de albumes:', error);
     });
 
-    return { getPublishedAlbumSongs, requireAdmin };
+    return { getPublishedAlbumSongs, requireAdmin, optionalUser };
 }
 
 module.exports = { registerAlbumRoutes };

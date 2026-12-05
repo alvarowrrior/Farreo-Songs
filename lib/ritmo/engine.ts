@@ -1,0 +1,942 @@
+// Motor y render del modo Ritmo. No toca el DOM salvo el canvas que recibe:
+// la interfaz (menus, HUD, resultados) vive en components/ritmo/RitmoGame.tsx.
+
+import type { RitmoChart, RitmoDifficulty, RitmoNote } from "@/lib/ritmoCharts";
+
+export const HIT_WINDOWS = { perfect: 55, good: 105, ok: 155, miss: 195 };
+
+export const KEY_TO_LANE: Record<string, number> = {
+  ArrowLeft: 0,
+  KeyD: 0,
+  ArrowDown: 1,
+  KeyF: 1,
+  ArrowUp: 2,
+  KeyJ: 2,
+  ArrowRight: 3,
+  KeyK: 3,
+};
+
+export const LANE_COLORS = ["#1ed760", "#f2f2f2", "#ffb020", "#7aa7ff"];
+
+type JudgementKey = "perfect" | "good" | "ok" | "miss";
+
+const JUDGEMENTS: Record<JudgementKey, { label: string; color: string; pts: number; health: number }> = {
+  perfect: { label: "PERFECTO", color: "#1ed760", pts: 300, health: 3.5 },
+  good: { label: "BIEN", color: "#f2f2f2", pts: 200, health: 2.2 },
+  ok: { label: "OK", color: "#ffb020", pts: 100, health: 1.5 },
+  miss: { label: "FALLO", color: "#ff4b4b", pts: 0, health: -4.5 },
+};
+
+const START_HEALTH = 50;
+const LANE_ANGLES = [Math.PI, Math.PI / 2, -Math.PI / 2, 0];
+const SLANT = -0.2; // inclinacion del logo, solo para los rotulos
+const BG = "#050505";
+const GREEN = "#1ed760";
+const COUNTDOWN_MS = 2400;
+const FAIL_MS = 1100;
+const FONT = "Inter, system-ui, sans-serif";
+
+export type RitmoState = "loading" | "idle" | "countdown" | "playing" | "paused" | "failing" | "ended";
+
+export interface RitmoStats {
+  score: number;
+  combo: number;
+  maxCombo: number;
+  perfect: number;
+  good: number;
+  ok: number;
+  miss: number;
+  health: number;
+}
+
+export interface RitmoHud extends RitmoStats {
+  accuracy: number;
+}
+
+export interface RitmoResult extends RitmoHud {
+  failed: boolean;
+  noFail: boolean;
+  difficulty: RitmoDifficulty;
+  /** Parte de la cancion jugada, de 0 a 1. */
+  progress: number;
+  grade: "S" | "A" | "B" | "C" | "D" | "F";
+}
+
+export interface RitmoOptions {
+  difficulty: RitmoDifficulty;
+  noFail: boolean;
+  rate: number;
+  speed: number;
+  offset: number;
+}
+
+export interface RitmoCallbacks {
+  onHud?: (hud: RitmoHud) => void;
+  onFrame?: (ms: number, totalMs: number) => void;
+  onState?: (state: RitmoState) => void;
+  onEnd?: (result: RitmoResult) => void;
+}
+
+interface PlayNote extends RitmoNote {
+  hit: boolean;
+  missed: boolean;
+  holding: boolean;
+}
+
+interface Sprite {
+  canvas: HTMLCanvasElement;
+  dim: number;
+}
+
+interface Layout {
+  key: string;
+  W: number;
+  H: number;
+  lane: number;
+  gap: number;
+  highway: number;
+  arrow: number;
+  receptorY: number;
+  x: number;
+  discX: number;
+  discY: number;
+  discRadius: number;
+  pxPerMs: number;
+}
+
+export function computeAccuracy(stats: RitmoStats) {
+  const judged = stats.perfect + stats.good + stats.ok + stats.miss;
+  if (judged === 0) return 100;
+  return ((stats.perfect + stats.good * 0.75 + stats.ok * 0.45) / judged) * 100;
+}
+
+export function gradeFor(stats: RitmoStats): RitmoResult["grade"] {
+  const acc = computeAccuracy(stats);
+  if (acc >= 95) return "S";
+  if (acc >= 90) return "A";
+  if (acc >= 80) return "B";
+  if (acc >= 70) return "C";
+  return "D";
+}
+
+function shade(hex: string, amount: number) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (c: number) => Math.max(0, Math.min(255, Math.round(c * amount)));
+  return `rgb(${f((n >> 16) & 255)}, ${f((n >> 8) & 255)}, ${f(n & 255)})`;
+}
+
+function arrowPath(ctx: CanvasRenderingContext2D, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(r, 0);
+  ctx.lineTo(-r * 0.05, -r * 0.92);
+  ctx.lineTo(-r * 0.05, -r * 0.4);
+  ctx.lineTo(-r * 0.88, -r * 0.4);
+  ctx.lineTo(-r * 0.88, r * 0.4);
+  ctx.lineTo(-r * 0.05, r * 0.4);
+  ctx.lineTo(-r * 0.05, r * 0.92);
+  ctx.closePath();
+}
+
+function makeCanvas(size: number, dpr: number) {
+  const c = document.createElement("canvas");
+  c.width = Math.ceil(size * dpr);
+  c.height = Math.ceil(size * dpr);
+  const g = c.getContext("2d")!;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { c, g };
+}
+
+// Flecha recta con sombra dura desplazada, como las letras del logo.
+function makeArrowSprite(
+  size: number,
+  lane: number,
+  dpr: number,
+  style: { fill?: string; shadow?: string; stroke?: string; strokeWidth?: number }
+): Sprite {
+  const dim = size * 1.5;
+  const { c, g } = makeCanvas(dim, dpr);
+  const r = size * 0.46;
+  const depth = Math.max(2, size * 0.07);
+  g.translate(dim / 2, dim / 2);
+  g.lineJoin = "round";
+
+  if (style.shadow) {
+    g.save();
+    g.translate(depth, depth);
+    g.rotate(LANE_ANGLES[lane]);
+    arrowPath(g, r);
+    g.fillStyle = style.shadow;
+    g.fill();
+    g.lineWidth = size * 0.08;
+    g.strokeStyle = style.shadow;
+    g.stroke();
+    g.restore();
+  }
+
+  g.rotate(LANE_ANGLES[lane]);
+  arrowPath(g, r);
+  if (style.fill) {
+    g.fillStyle = style.fill;
+    g.fill();
+  }
+  if (style.stroke) {
+    g.lineWidth = style.strokeWidth || size * 0.08;
+    g.strokeStyle = style.stroke;
+    g.stroke();
+  }
+  return { canvas: c, dim };
+}
+
+function makeGlowSprite(size: number, color: string, dpr: number): Sprite {
+  const { c, g } = makeCanvas(size, dpr);
+  const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, color);
+  grad.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  return { canvas: c, dim: size };
+}
+
+function makeDiscSprite(radius: number, dpr: number, font: string): Sprite {
+  const dim = radius * 2;
+  const { c, g } = makeCanvas(dim, dpr);
+  const cx = radius;
+  g.fillStyle = "#0b0b0b";
+  g.beginPath();
+  g.arc(cx, cx, radius, 0, Math.PI * 2);
+  g.fill();
+
+  for (let i = 0; i < 22; i++) {
+    const rr = radius * (0.38 + (i / 22) * 0.6);
+    g.strokeStyle = i % 4 === 0 ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.025)";
+    g.lineWidth = 1;
+    g.beginPath();
+    g.arc(cx, cx, rr, 0, Math.PI * 2);
+    g.stroke();
+  }
+
+  // Brillo diagonal: al girar el disco se nota la rotacion.
+  const sheen = g.createLinearGradient(0, 0, dim, dim);
+  sheen.addColorStop(0.3, "rgba(255,255,255,0)");
+  sheen.addColorStop(0.5, "rgba(255,255,255,0.06)");
+  sheen.addColorStop(0.7, "rgba(255,255,255,0)");
+  g.fillStyle = sheen;
+  g.beginPath();
+  g.arc(cx, cx, radius, 0, Math.PI * 2);
+  g.fill();
+
+  g.fillStyle = GREEN;
+  g.beginPath();
+  g.arc(cx, cx, radius * 0.32, 0, Math.PI * 2);
+  g.fill();
+
+  g.save();
+  g.translate(cx, cx);
+  g.transform(1, 0, SLANT, 1, 0, 0);
+  g.font = `italic 900 ${Math.round(radius * 0.34)}px ${font}`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillStyle = "#04130a";
+  g.fillText("F", radius * 0.01, radius * 0.02);
+  g.restore();
+
+  g.fillStyle = BG;
+  g.beginPath();
+  g.arc(cx, cx, radius * 0.035, 0, Math.PI * 2);
+  g.fill();
+  return { canvas: c, dim };
+}
+
+const freshStats = (): RitmoStats => ({
+  score: 0,
+  combo: 0,
+  maxCombo: 0,
+  perfect: 0,
+  good: 0,
+  ok: 0,
+  miss: 0,
+  health: START_HEALTH,
+});
+
+export class RhythmEngine {
+  state: RitmoState = "loading";
+  chart: RitmoChart | null = null;
+  stats: RitmoStats = freshStats();
+  options: RitmoOptions = { difficulty: "hard", noFail: false, rate: 1, speed: 1, offset: 0 };
+
+  private readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly cb: RitmoCallbacks;
+
+  private audioCtx: AudioContext | null = null;
+  private audioBuffer: AudioBuffer | null = null;
+  private source: AudioBufferSourceNode | null = null;
+  private ctxStartTime = 0;
+  private songOffsetSec = 0;
+  private currentRate = 1;
+
+  private countdownEnd = 0;
+  private failStart = 0;
+  private rafId = 0;
+  private lastFrame = 0;
+  private destroyed = false;
+
+  private notes: PlayNote[] = [];
+  private pressed = [false, false, false, false];
+  private laneFlash = [0, 0, 0, 0];
+  private rings: { x: number; y: number; life: number; color: string; size: number }[] = [];
+  private particles: { x: number; y: number; vx: number; vy: number; life: number; color: string }[] = [];
+  private judgement: { key: JudgementKey | ""; timer: number; scale: number } = { key: "", timer: 0, scale: 1 };
+  private beatIndex = 0;
+  private beatPulse = 0;
+  private discAngle = 0;
+  private discSpeed = 0;
+
+  private width = 0;
+  private height = 0;
+  private dpr = 1;
+  // Farreo carga Inter con next/font (nombre con hash): se toma la fuente real del canvas.
+  private font = FONT;
+  private sprites: { note: Sprite[]; receptor: Sprite[]; receptorOn: Sprite[]; glow: Sprite[]; disc: Sprite | null } | null = null;
+  private layoutCache: Layout | null = null;
+
+  constructor(canvas: HTMLCanvasElement, callbacks: RitmoCallbacks = {}) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d")!;
+    this.cb = callbacks;
+    this.loop = this.loop.bind(this);
+  }
+
+  // --- Carga ------------------------------------------------------------
+
+  /** Descarga y decodifica el audio. El chart llega aparte con setChart. */
+  async loadAudio(url: string, signal?: AbortSignal) {
+    const response = await fetch(url, { signal });
+    if (!response.ok) throw new Error("No se pudo descargar el audio de la canción.");
+    const data = await response.arrayBuffer();
+    if (this.destroyed) return;
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    this.audioCtx = new AudioCtx();
+    this.audioBuffer = await this.audioCtx.decodeAudioData(data);
+    this.becomeReady();
+  }
+
+  setChart(chart: RitmoChart) {
+    this.chart = chart;
+    this.becomeReady();
+  }
+
+  private becomeReady() {
+    if (!this.chart || !this.audioBuffer || this.destroyed) return;
+    this.prepare();
+    this.state = "idle";
+    this.cb.onState?.(this.state);
+    this.startLoop();
+  }
+
+  noteCounts(): Partial<Record<RitmoDifficulty, number>> {
+    if (!this.chart) return {};
+    const out: Partial<Record<RitmoDifficulty, number>> = {};
+    for (const [key, value] of Object.entries(this.chart.difficulties)) {
+      out[key as RitmoDifficulty] = value.player.length;
+    }
+    return out;
+  }
+
+  setOptions(patch: Partial<RitmoOptions>) {
+    const prev = this.options;
+    this.options = { ...prev, ...patch };
+    if (patch.difficulty && patch.difficulty !== prev.difficulty && this.state === "idle") this.prepare();
+  }
+
+  private prepare() {
+    const data = this.chart!.difficulties[this.options.difficulty];
+    this.notes = data.player.map((n) => ({ ...n, hit: false, missed: false, holding: false }));
+    this.stats = freshStats();
+    this.judgement = { key: "", timer: 0, scale: 1 };
+    this.beatIndex = 0;
+    this.beatPulse = 0;
+    this.particles = [];
+    this.rings = [];
+    this.laneFlash.fill(0);
+    this.emitHud();
+  }
+
+  /** Para el audio, el bucle y libera el AudioContext. */
+  destroy() {
+    this.destroyed = true;
+    this.stopSource();
+    if (this.rafId) cancelAnimationFrame(this.rafId);
+    this.rafId = 0;
+    void this.audioCtx?.close().catch(() => undefined);
+    this.audioCtx = null;
+  }
+
+  // --- Tiempo de la cancion ---------------------------------------------
+
+  private songSec() {
+    if (this.state === "playing" && this.audioCtx) {
+      return this.songOffsetSec + (this.audioCtx.currentTime - this.ctxStartTime) * this.currentRate;
+    }
+    if (this.state === "paused" || this.state === "failing" || this.state === "ended") return this.songOffsetSec;
+    return 0;
+  }
+
+  // Tiempo en el que se juzgan las notas (incluye el offset).
+  private songMs() {
+    if (this.state === "countdown") {
+      return -Math.max(0, this.countdownEnd - performance.now()) + this.options.offset;
+    }
+    return this.songSec() * 1000 + this.options.offset;
+  }
+
+  durationMs() {
+    return this.chart ? this.chart.durationMs : 0;
+  }
+
+  private stopSource() {
+    if (!this.source) return;
+    this.source.onended = null;
+    try {
+      this.source.stop();
+    } catch {
+      /* ya parado */
+    }
+    this.source.disconnect();
+    this.source = null;
+  }
+
+  private playFrom(offsetSec: number) {
+    const ctx = this.audioCtx!;
+    const buffer = this.audioBuffer!;
+    this.stopSource();
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = this.currentRate;
+    src.connect(ctx.destination);
+    this.songOffsetSec = Math.max(0, Math.min(offsetSec, buffer.duration));
+    this.ctxStartTime = ctx.currentTime;
+    src.onended = () => {
+      if (this.state === "playing" && this.songSec() >= buffer.duration - 0.15) this.finish(false);
+    };
+    src.start(0, this.songOffsetSec);
+    this.source = src;
+  }
+
+  // --- Flujo de partida ---------------------------------------------------
+
+  async start() {
+    if (!this.audioBuffer || !this.audioCtx || !this.chart) return;
+    if (this.audioCtx.state === "suspended") await this.audioCtx.resume();
+    this.stopSource();
+    this.prepare();
+    this.currentRate = this.options.rate;
+    this.songOffsetSec = 0;
+    this.state = "countdown";
+    this.countdownEnd = performance.now() + COUNTDOWN_MS;
+    this.cb.onState?.(this.state);
+    this.startLoop();
+  }
+
+  pause() {
+    if (this.state !== "playing") return;
+    this.songOffsetSec = this.songSec();
+    this.stopSource();
+    this.state = "paused";
+    this.pressed.fill(false);
+    this.cb.onState?.(this.state);
+  }
+
+  async resume() {
+    if (this.state !== "paused" || !this.audioCtx) return;
+    if (this.audioCtx.state === "suspended") await this.audioCtx.resume();
+    this.state = "playing";
+    this.playFrom(this.songOffsetSec);
+    this.cb.onState?.(this.state);
+    this.startLoop();
+  }
+
+  toMenu() {
+    if (!this.chart || !this.audioBuffer) return;
+    this.stopSource();
+    this.state = "idle";
+    this.prepare();
+    this.cb.onState?.(this.state);
+    this.startLoop();
+  }
+
+  // Sin vida: el disco se frena como un vinilo al apagar el plato.
+  private fail() {
+    this.songOffsetSec = this.songSec();
+    this.state = "failing";
+    this.failStart = performance.now();
+    this.pressed.fill(false);
+    if (this.source && this.audioCtx) {
+      const t = this.audioCtx.currentTime;
+      const rate = this.source.playbackRate;
+      rate.cancelScheduledValues(t);
+      rate.setValueAtTime(this.currentRate, t);
+      rate.linearRampToValueAtTime(0.05, t + FAIL_MS / 1000);
+      this.source.onended = null;
+    }
+    this.cb.onState?.(this.state);
+  }
+
+  private finish(failed: boolean) {
+    this.stopSource();
+    if (!failed && this.audioBuffer) this.songOffsetSec = this.audioBuffer.duration;
+    this.state = "ended";
+    this.cb.onState?.(this.state);
+    this.cb.onEnd?.({
+      ...this.stats,
+      failed,
+      noFail: this.options.noFail,
+      difficulty: this.options.difficulty,
+      progress: Math.min(1, (this.songOffsetSec * 1000) / Math.max(1, this.durationMs())),
+      accuracy: computeAccuracy(this.stats),
+      grade: failed ? "F" : gradeFor(this.stats),
+    });
+  }
+
+  // --- Entrada ---------------------------------------------------------
+
+  press(lane: number) {
+    if (this.state === "failing") return;
+    this.pressed[lane] = true;
+    this.laneFlash[lane] = Math.max(this.laneFlash[lane], 0.6);
+    if (this.state !== "playing") return;
+
+    const now = this.songMs();
+    let best: PlayNote | null = null;
+    let bestDiff = Infinity;
+    for (const n of this.notes) {
+      if (n.hit || n.missed || n.lane !== lane) continue;
+      const diff = Math.abs(n.t - now);
+      if (diff <= HIT_WINDOWS.ok && diff < bestDiff) {
+        bestDiff = diff;
+        best = n;
+      }
+      if (n.t - now > HIT_WINDOWS.ok) break;
+    }
+    if (best) this.registerHit(best, bestDiff);
+  }
+
+  release(lane: number) {
+    this.pressed[lane] = false;
+    for (const n of this.notes) {
+      if (n.holding && n.lane === lane) n.holding = false;
+    }
+  }
+
+  private changeHealth(delta: number) {
+    this.stats.health = Math.max(0, Math.min(100, this.stats.health + delta));
+  }
+
+  private registerHit(note: PlayNote, absDiff: number) {
+    note.hit = true;
+    let key: JudgementKey = "ok";
+    if (absDiff <= HIT_WINDOWS.perfect) key = "perfect";
+    else if (absDiff <= HIT_WINDOWS.good) key = "good";
+    const j = JUDGEMENTS[key];
+    this.stats[key as "perfect" | "good" | "ok"]++;
+    this.stats.combo++;
+    this.stats.maxCombo = Math.max(this.stats.maxCombo, this.stats.combo);
+    this.stats.score += j.pts + Math.min(this.stats.combo, 50) * 5;
+    this.changeHealth(j.health);
+    if (note.sustain > 0) note.holding = true;
+    this.judgement = { key, timer: 1, scale: 1.3 };
+    this.laneFlash[note.lane] = 1;
+
+    const L = this.layout();
+    const x = this.laneX(L, note.lane);
+    const color = LANE_COLORS[note.lane];
+    this.rings.push({ x, y: L.receptorY, life: 1, color, size: L.arrow });
+    if (key === "perfect") this.spawnParticles(x, L.receptorY, color);
+    this.emitHud();
+  }
+
+  private registerMiss() {
+    this.stats.miss++;
+    this.stats.combo = 0;
+    this.changeHealth(JUDGEMENTS.miss.health);
+    this.judgement = { key: "miss", timer: 1, scale: 1.15 };
+    this.emitHud();
+    if (this.stats.health <= 0 && !this.options.noFail) this.fail();
+  }
+
+  private emitHud() {
+    this.cb.onHud?.({ ...this.stats, accuracy: computeAccuracy(this.stats) });
+  }
+
+  private spawnParticles(x: number, y: number, color: string) {
+    for (let i = 0; i < 9; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = 120 + Math.random() * 260;
+      this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, color });
+    }
+  }
+
+  // --- Bucle ----------------------------------------------------------
+
+  private startLoop() {
+    if (this.rafId || this.destroyed) return;
+    this.lastFrame = performance.now();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  private loop(now: number) {
+    this.rafId = 0;
+    if (this.destroyed) return;
+    const dt = Math.min(0.05, Math.max(0, (now - this.lastFrame) / 1000));
+    this.lastFrame = now;
+
+    if (this.state === "countdown" && now >= this.countdownEnd) {
+      this.state = "playing";
+      this.playFrom(0);
+      this.cb.onState?.(this.state);
+    }
+    if (this.state === "failing" && now - this.failStart >= FAIL_MS) this.finish(true);
+
+    if (this.state === "playing") this.update();
+    this.tick(dt);
+    const ms = this.songMs();
+    this.render(ms);
+    this.cb.onFrame?.(Math.max(0, ms - this.options.offset), this.durationMs());
+
+    if (this.state !== "paused" && this.state !== "ended") {
+      this.rafId = requestAnimationFrame(this.loop);
+    }
+  }
+
+  private update() {
+    const songMs = this.songMs();
+    const rawMs = this.songSec() * 1000;
+    const beats = this.chart?.beatsMs || [];
+    while (this.beatIndex < beats.length && beats[this.beatIndex] <= rawMs) {
+      this.beatPulse = 1;
+      this.beatIndex++;
+    }
+
+    let hudDirty = false;
+    for (const n of this.notes) {
+      if (!n.hit && !n.missed && songMs - n.t > HIT_WINDOWS.miss) {
+        n.missed = true;
+        this.registerMiss();
+        if (this.state !== "playing") return;
+      }
+      if (n.holding) {
+        if (songMs >= n.t + n.sustain) {
+          n.holding = false;
+          this.stats.score += 120;
+        } else {
+          this.stats.score += 3;
+          this.laneFlash[n.lane] = Math.max(this.laneFlash[n.lane], 0.7);
+        }
+        hudDirty = true;
+      }
+      if (n.t - songMs > HIT_WINDOWS.miss) break;
+    }
+    if (hudDirty) this.emitHud();
+  }
+
+  // Las animaciones dependen del tiempo real, no de los fotogramas por segundo.
+  private tick(dt: number) {
+    const fade = Math.pow(0.0005, dt);
+    for (let i = 0; i < 4; i++) this.laneFlash[i] *= this.pressed[i] ? 1 : fade;
+    this.beatPulse *= Math.pow(0.0004, dt);
+    if (this.judgement.timer > 0) {
+      this.judgement.timer -= dt * 1.6;
+      this.judgement.scale = 1 + (this.judgement.scale - 1) * Math.pow(0.0001, dt);
+    }
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      this.rings[i].life -= dt * 3.2;
+      if (this.rings[i].life <= 0) this.rings.splice(i, 1);
+    }
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= Math.pow(0.02, dt);
+      p.vy *= Math.pow(0.02, dt);
+      p.life -= dt * 2.4;
+      if (p.life <= 0) this.particles.splice(i, 1);
+    }
+    let target = 0;
+    if (this.state === "playing") target = this.currentRate;
+    else if (this.state === "idle" || this.state === "countdown") target = 0.35;
+    const blend = this.state === "failing" ? Math.pow(0.02, dt) : Math.pow(0.001, dt);
+    this.discSpeed = target + (this.discSpeed - target) * blend;
+    this.discAngle += dt * this.discSpeed * Math.PI * 0.9;
+  }
+
+  // --- Layout y sprites ---------------------------------------------------
+
+  resize(width: number, height: number, dpr = window.devicePixelRatio || 1) {
+    this.width = Math.max(1, Math.round(width));
+    this.height = Math.max(1, Math.round(height));
+    this.dpr = Math.min(2, dpr);
+    this.font = window.getComputedStyle(this.canvas).fontFamily || FONT;
+    this.canvas.width = Math.round(this.width * this.dpr);
+    this.canvas.height = Math.round(this.height * this.dpr);
+    this.sprites = null;
+    this.layoutCache = null;
+    this.render(this.songMs());
+  }
+
+  private layout(): Layout {
+    const key = `${this.width}x${this.height}:${this.options.speed}`;
+    if (this.layoutCache && this.layoutCache.key === key) return this.layoutCache;
+    const W = this.width;
+    const H = this.height;
+    const side = Math.max(16, W * 0.05);
+    const lane = Math.max(34, Math.min(88, Math.min(W - side * 2, 440) / 4.42, H * 0.14));
+    const gap = lane * 0.14;
+    const highway = lane * 4 + gap * 3;
+    this.layoutCache = {
+      key,
+      W,
+      H,
+      lane,
+      gap,
+      highway,
+      arrow: lane * 0.86,
+      // Hueco para el HUD de arriba.
+      receptorY: Math.max(H * 0.16, 64 + lane * 0.85),
+      x: (W - highway) / 2,
+      discX: W / 2,
+      discY: H * 0.56,
+      discRadius: Math.min(H * 0.34, W * 0.42),
+      pxPerMs: 0.36 * this.options.speed * (H / 580),
+    };
+    return this.layoutCache;
+  }
+
+  private laneX(L: Layout, lane: number) {
+    return L.x + lane * (L.lane + L.gap) + L.lane / 2;
+  }
+
+  private buildSprites() {
+    const L = this.layout();
+    const dpr = this.dpr;
+    const size = L.arrow;
+    const sp = { note: [] as Sprite[], receptor: [] as Sprite[], receptorOn: [] as Sprite[], glow: [] as Sprite[], disc: null as Sprite | null };
+    for (let lane = 0; lane < 4; lane++) {
+      const c = LANE_COLORS[lane];
+      sp.note.push(makeArrowSprite(size, lane, dpr, { fill: c, shadow: shade(c, 0.38), stroke: "rgba(0,0,0,0.25)" }));
+      sp.receptor.push(makeArrowSprite(size, lane, dpr, { fill: "rgba(255,255,255,0.035)", stroke: "#3a3a3a", strokeWidth: size * 0.06 }));
+      sp.receptorOn.push(makeArrowSprite(size, lane, dpr, { fill: c, shadow: "#ffffff", stroke: "#ffffff" }));
+      sp.glow.push(makeGlowSprite(size * 2.2, c, dpr));
+    }
+    if (L.discRadius > 40) sp.disc = makeDiscSprite(L.discRadius, dpr, this.font);
+    this.sprites = sp;
+  }
+
+  private blit(sprite: Sprite, x: number, y: number, alpha = 1, scale = 1) {
+    const s = sprite.dim * scale;
+    if (alpha !== 1) this.ctx.globalAlpha = alpha;
+    this.ctx.drawImage(sprite.canvas, x - s / 2, y - s / 2, s, s);
+    if (alpha !== 1) this.ctx.globalAlpha = 1;
+  }
+
+  // --- Render ----------------------------------------------------------
+
+  private render(songMs: number) {
+    if (!this.width || this.destroyed) return;
+    if (!this.sprites) this.buildSprites();
+    const ctx = this.ctx;
+    const L = this.layout();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    this.drawBackground(L);
+    this.drawDisc(L);
+    this.drawHighway(L, songMs);
+
+    for (const r of this.rings) {
+      ctx.save();
+      ctx.globalAlpha = r.life * 0.9;
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = 3 * r.life;
+      const size = r.size * (0.55 + (1 - r.life) * 0.6);
+      ctx.strokeRect(r.x - size / 2, r.y - size / 2, size, size);
+      ctx.restore();
+    }
+
+    for (const p of this.particles) {
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = p.color;
+      const s = 5 * p.life + 1;
+      ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
+    }
+    ctx.globalAlpha = 1;
+
+    this.drawJudgement(L);
+    if (this.state === "countdown") this.drawCountdown(L);
+    if (this.state === "failing") this.drawFailFlash(L);
+  }
+
+  private drawBackground(L: Layout) {
+    const ctx = this.ctx;
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, L.W, L.H);
+
+    const pulse = this.beatPulse;
+    const low = this.stats.health < 25 && this.state === "playing";
+    const tint = low ? "255, 75, 75" : "30, 215, 96";
+    const glow = ctx.createRadialGradient(L.discX, L.discY, 0, L.discX, L.discY, Math.max(L.W, L.H) * 0.7);
+    glow.addColorStop(0, `rgba(${tint}, ${0.07 + pulse * 0.08})`);
+    glow.addColorStop(1, `rgba(${tint}, 0)`);
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, L.W, L.H);
+
+    // Franjas diagonales que avanzan con el disco.
+    ctx.strokeStyle = `rgba(255,255,255,${0.018 + pulse * 0.02})`;
+    ctx.lineWidth = 1;
+    const step = 46;
+    const shift = (this.discAngle * 18) % step;
+    ctx.beginPath();
+    for (let x = -L.H; x < L.W + step; x += step) {
+      ctx.moveTo(x + shift, L.H);
+      ctx.lineTo(x + shift + L.H * 0.36, 0);
+    }
+    ctx.stroke();
+  }
+
+  private drawDisc(L: Layout) {
+    const sp = this.sprites?.disc;
+    if (!sp) return;
+    const ctx = this.ctx;
+    const s = sp.dim * (1 + this.beatPulse * 0.025);
+    ctx.save();
+    ctx.translate(L.discX, L.discY);
+    ctx.rotate(this.discAngle);
+    ctx.globalAlpha = 0.4;
+    ctx.drawImage(sp.canvas, -s / 2, -s / 2, s, s);
+    ctx.restore();
+  }
+
+  private drawHighway(L: Layout, songMs: number) {
+    const ctx = this.ctx;
+    const sp = this.sprites!;
+    const flash = this.laneFlash;
+    const top = L.receptorY - L.lane * 0.7;
+
+    // Carriles: franjas que se desvanecen hacia donde nacen las notas.
+    for (let lane = 0; lane < 4; lane++) {
+      const cx = this.laneX(L, lane);
+      const grad = ctx.createLinearGradient(0, L.receptorY, 0, L.H);
+      grad.addColorStop(0, `rgba(255,255,255,${0.05 + flash[lane] * 0.12})`);
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(cx - L.lane / 2, top, L.lane, L.H - top);
+    }
+
+    for (let lane = 0; lane < 4; lane++) {
+      const cx = this.laneX(L, lane);
+      const f = flash[lane];
+      const on = f > 0.08 || this.pressed[lane];
+      if (f > 0.05) this.blit(sp.glow[lane], cx, L.receptorY, f * 0.55);
+      if (on) this.blit(sp.receptorOn[lane], cx, L.receptorY, Math.min(1, 0.35 + f), 0.94 + f * 0.06);
+      else this.blit(sp.receptor[lane], cx, L.receptorY);
+    }
+
+    const span = (L.H + L.lane * 2) / L.pxPerMs;
+    for (const n of this.notes) {
+      const dt = n.t - songMs;
+      if (dt > span) break;
+      if (n.t + n.sustain - songMs < -400) continue;
+      if (n.hit && !n.holding) continue;
+      // Las falladas se desvanecen al pasar, para no ensuciar el HUD.
+      if (n.missed && songMs - n.t > 320) continue;
+
+      const cx = this.laneX(L, n.lane);
+      const y = L.receptorY + dt * L.pxPerMs;
+      const color = LANE_COLORS[n.lane];
+      const alpha = n.missed ? 0.22 : 1;
+
+      if (n.sustain > 0) {
+        const tailEnd = y + n.sustain * L.pxPerMs;
+        const head = n.holding ? L.receptorY : y;
+        const h = tailEnd - head;
+        if (h > 1) {
+          const w = L.lane * 0.26;
+          ctx.globalAlpha = alpha * (n.holding ? 0.85 : 0.5);
+          ctx.fillStyle = color;
+          ctx.fillRect(cx - w / 2, head, w, h);
+          ctx.globalAlpha = alpha * 0.9;
+          ctx.fillStyle = "rgba(255,255,255,0.55)";
+          ctx.fillRect(cx - w * 0.12, head, w * 0.24, h);
+          ctx.globalAlpha = 1;
+        }
+      }
+
+      if (!n.holding) this.blit(sp.note[n.lane], cx, y, alpha);
+    }
+  }
+
+  private drawJudgement(L: Layout) {
+    const ctx = this.ctx;
+    const j = this.judgement;
+    const cx = L.W / 2;
+    const cy = L.receptorY + L.lane * 2.4;
+
+    if (j.timer > 0 && j.key) {
+      const info = JUDGEMENTS[j.key];
+      const size = Math.round(Math.min(40, L.lane * 0.55));
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, j.timer * 1.5);
+      ctx.translate(cx, cy);
+      ctx.scale(j.scale, j.scale);
+      ctx.transform(1, 0, SLANT, 1, 0, 0);
+      ctx.font = `italic 900 ${size}px ${this.font}`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = j.key === "miss" ? "#4a0f0f" : "#0f5f2c";
+      ctx.fillText(info.label, 3, 3);
+      ctx.fillStyle = info.color;
+      ctx.fillText(info.label, 0, 0);
+      ctx.restore();
+    }
+
+    if (this.stats.combo >= 5 && (this.state === "playing" || this.state === "paused")) {
+      ctx.save();
+      ctx.translate(cx, cy + L.lane * 0.62);
+      ctx.transform(1, 0, SLANT, 1, 0, 0);
+      ctx.textAlign = "center";
+      ctx.font = `italic 900 ${Math.round(L.lane * 0.42)}px ${this.font}`;
+      ctx.fillStyle = "rgba(242,242,242,0.9)";
+      ctx.fillText(String(this.stats.combo), 0, 0);
+      ctx.font = `700 10px ${this.font}`;
+      ctx.fillStyle = "#6b6b6b";
+      ctx.fillText("COMBO", 0, 16);
+      ctx.restore();
+    }
+  }
+
+  private drawCountdown(L: Layout) {
+    const ctx = this.ctx;
+    const remaining = Math.max(0, this.countdownEnd - performance.now());
+    const third = COUNTDOWN_MS / 3;
+    const label = String(Math.max(1, Math.ceil(remaining / third)));
+    const local = (remaining % third) / third;
+    ctx.save();
+    ctx.translate(L.W / 2, L.H * 0.56);
+    ctx.scale(0.9 + local * 0.25, 0.9 + local * 0.25);
+    ctx.transform(1, 0, SLANT, 1, 0, 0);
+    ctx.globalAlpha = Math.min(1, 0.3 + local);
+    ctx.font = `italic 900 ${Math.round(Math.min(L.H * 0.24, 160))}px ${this.font}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#0f5f2c";
+    ctx.fillText(label, 8, 8);
+    ctx.fillStyle = "#f2f2f2";
+    ctx.fillText(label, 0, 0);
+    ctx.restore();
+  }
+
+  private drawFailFlash(L: Layout) {
+    const t = Math.min(1, (performance.now() - this.failStart) / FAIL_MS);
+    this.ctx.fillStyle = `rgba(255, 75, 75, ${0.18 * (1 - t)})`;
+    this.ctx.fillRect(0, 0, L.W, L.H);
+    this.ctx.fillStyle = `rgba(5, 5, 5, ${0.5 * t})`;
+    this.ctx.fillRect(0, 0, L.W, L.H);
+  }
+}

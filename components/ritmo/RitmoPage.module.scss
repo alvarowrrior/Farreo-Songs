@@ -1,0 +1,345 @@
+// Pagina /ritmo: misma identidad que el juego (negro + verde Farreo).
+
+.page {
+  --rr-surface: #101010;
+  --rr-surface-2: #181818;
+  --rr-line: #282828;
+  --rr-text: #f2f2f2;
+  --rr-muted: #b3b3b3;
+  --rr-faint: #6b6b6b;
+  --rr-green: #1ed760;
+  --rr-green-hover: #1fdf64;
+  --rr-danger: #ff4b4b;
+  --rr-slant: -10deg;
+
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 36px 28px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  color: var(--rr-text);
+
+  h2,
+  p,
+  ul {
+    margin: 0;
+    padding: 0;
+  }
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.wordmark {
+  font-size: 3rem;
+  line-height: 1;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  text-shadow: 0.06em 0.06em 0 var(--rr-green);
+}
+
+.tag {
+  font-size: 0.85rem;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.32em;
+  color: var(--rr-green);
+}
+
+.lead {
+  max-width: 60ch;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--rr-muted);
+}
+
+.muted {
+  font-size: 0.85rem;
+  color: var(--rr-faint);
+}
+
+.error {
+  font-size: 0.85rem;
+  color: var(--rr-danger);
+}
+
+// --- Cancion elegida --------------------------------------------------------
+
+.selected {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 18px 22px;
+  border-radius: 10px;
+  background: var(--rr-surface);
+  border: 1px solid var(--rr-line);
+}
+
+.disc {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle, var(--rr-green) 0 30%, transparent 31%),
+    repeating-radial-gradient(circle, #0b0b0b 0 2px, #141414 2px 4px);
+  animation: rr-spin 6s linear infinite;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    mask: radial-gradient(circle, transparent 0 10%, #000 11%);
+  }
+
+  span {
+    font-style: italic;
+    font-weight: 900;
+    color: #04130a;
+  }
+}
+
+@keyframes rr-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.selectedText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  h2 {
+    font-size: 1.35rem;
+    font-weight: 800;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.kicker {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--rr-faint);
+}
+
+.play {
+  flex: none;
+  padding: 12px 38px;
+  border: 0;
+  cursor: pointer;
+  background: var(--rr-green);
+  color: #04130a;
+  transform: skewX(var(--rr-slant));
+  box-shadow: 5px 5px 0 var(--rr-text);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.15s ease;
+
+  span {
+    display: inline-block;
+    transform: skewX(10deg);
+    font-size: 1.2rem;
+    font-style: italic;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+  }
+
+  &:hover {
+    background: var(--rr-green-hover);
+    transform: skewX(var(--rr-slant)) translate(-2px, -2px);
+    box-shadow: 7px 7px 0 var(--rr-text);
+  }
+
+  &:active {
+    transform: skewX(var(--rr-slant)) translate(3px, 3px);
+    box-shadow: 2px 2px 0 var(--rr-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--rr-green);
+    outline-offset: 4px;
+  }
+}
+
+// --- Catalogo ------------------------------------------------------------
+
+.catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  height: 46px;
+  border-radius: 999px;
+  background: var(--rr-surface-2);
+  border: 1px solid var(--rr-line);
+  color: var(--rr-muted);
+
+  &:focus-within {
+    border-color: var(--rr-green);
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--rr-text);
+    font: inherit;
+    font-size: 0.95rem;
+  }
+}
+
+.list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 8px;
+  border-radius: 6px;
+  transition: background 0.12s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
+}
+
+.rowActive {
+  background: rgba(30, 215, 96, 0.1);
+
+  &:hover {
+    background: rgba(30, 215, 96, 0.14);
+  }
+
+  .rowName {
+    color: var(--rr-green);
+  }
+}
+
+.rowSelect {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--rr-green);
+    outline-offset: -2px;
+    border-radius: 6px;
+  }
+}
+
+.cover {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--rr-surface-2);
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.rowName {
+  min-width: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowPlay {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--rr-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+
+  &:hover {
+    background: var(--rr-green);
+    color: #04130a;
+  }
+
+  &:focus-visible {
+    opacity: 1;
+    outline: 2px solid var(--rr-green);
+  }
+}
+
+.row:hover .rowPlay,
+.rowActive .rowPlay {
+  opacity: 1;
+}
+
+@media (max-width: 640px) {
+  .page {
+    padding: 24px 16px 60px;
+  }
+
+  .selected {
+    flex-wrap: wrap;
+  }
+
+  .rowPlay {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disc {
+    animation: none;
+  }
+}

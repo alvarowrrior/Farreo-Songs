@@ -638,4 +638,4 @@ function createYouTubeSongCatalog(baseDir) {
   };
 }
 
-module.exports = { createYouTubeSongCatalog, parseYouTubeVideoId };
+module.exports = { createYouTubeSongCatalog, parseYouTubeVideoId, AUDIO_FORMAT };

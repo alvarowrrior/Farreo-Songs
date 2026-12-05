@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { onAuthStateChanged } from "firebase/auth";
-import { ListMusicIcon, Music2Icon, PlusIcon, RadioIcon, Share2Icon, XIcon } from "lucide-react";
+import { Gamepad2Icon, ListMusicIcon, Music2Icon, PlusIcon, RadioIcon, Share2Icon, XIcon } from "lucide-react";
 import FarreoContextMenu, { type FarreoContextMenuItem } from "@/components/FarreoContextMenu";
 import {
   useMusicPlayer,
@@ -18,6 +18,7 @@ import { getMediaUrl } from "@/lib/radioApi";
 import { lookupYoutubeTracks } from "@/lib/youtubeTracks";
 import { addSongToPrivatePlaylist, listOwnPrivatePlaylists, type PrivatePlaylist } from "@/lib/privatePlaylists";
 import { addSongToRadioQueue } from "@/lib/radioSongActions";
+import { openRitmoChooser, ritmoChooserPoint } from "@/lib/ritmo/launch";
 import styles from "./DesktopSongRadioContextEnhancer.module.scss";
 
 const STRICT_HOSTS = [
@@ -41,6 +42,7 @@ const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u0
 const clamp = (n: number) => Math.max(0.5, Math.min(1.5, Number.isFinite(n) ? n : 1));
 
 type SelectedSong = MusicTrack & { url: string };
+const ritmoSong = (song: SelectedSong) => ({ id: song.id, name: song.name, url: song.url, iconUrl: song.iconUrl ?? null });
 type MenuPoint = { x: number; y: number; song: SelectedSong; source: MusicPlaylistSource | null };
 type PendingContext = {
   x: number;
@@ -323,6 +325,33 @@ export default function DesktopSongRadioContextEnhancer() {
       });
     });
     parent.appendChild(button);
+
+    // Modo Ritmo: abre el selector «Partida rapida / Modo avanzado».
+    const ritmo = document.createElement("button");
+    ritmo.type = "button";
+    ritmo.className = styles.injectedButton;
+    ritmo.innerHTML = `<span aria-hidden="true">◆</span><span>Jugar en Ritmo…</span><span aria-hidden="true">›</span>`;
+    ritmo.addEventListener("pointerdown", (event) => event.stopPropagation());
+    ritmo.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      // Se mide antes de que el menu se cierre.
+      const point = ritmoChooserPoint(ritmo);
+      window.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      setFallback(null);
+      const selection = ++serialRef.current;
+      void resolve(request.host).then((song) => {
+        if (serialRef.current !== selection) return;
+        if (!song?.url) {
+          notify("No se pudo encontrar esta canción. Prueba a recargar la página.");
+          return;
+        }
+        openRitmoChooser({ song: ritmoSong(song), ...point });
+      }).catch(() => {
+        if (serialRef.current === selection) notify("No se pudieron cargar los datos de la canción.");
+      });
+    });
+    parent.appendChild(ritmo);
     menu.appendChild(parent);
   };
 
@@ -352,8 +381,9 @@ export default function DesktopSongRadioContextEnhancer() {
         x: event.clientX, y: event.clientY, source, host, serial,
       };
       pendingContextRef.current = request;
-      // The playlist table renders this entry natively in its own menu.
-      if (host.matches(".playlist-song-table__row")) return;
+      // The playlist table and the album page render these entries natively
+      // in their own menus; a second menu would open on top of theirs.
+      if (host.matches(".playlist-song-table__row, .album-track")) return;
       getVisibleMenus().forEach((menu) => menu.querySelectorAll("[data-farreo-song-queue-entry]")
         .forEach((entry) => entry.remove()));
       let found = false;
@@ -421,6 +451,13 @@ export default function DesktopSongRadioContextEnhancer() {
     { label: playerMode === "radio" ? "Añadir a la radio…" : "Añadir a la cola…",
       icon: playerMode === "radio" ? <RadioIcon size={15}/> : <ListMusicIcon size={15}/> ,
       onSelect: () => setComposer(fallback),
+    },
+    { label: "Jugar en Ritmo…", icon: <Gamepad2Icon size={15}/>,
+      onSelect: () => {
+        // El boton pulsado conserva el foco: el selector sale junto a su menu.
+        const item = document.activeElement?.closest(".farreo-context-menu__item");
+        openRitmoChooser({ song: ritmoSong(fallback.song), ...(item ? ritmoChooserPoint(item) : { x: fallback.x, y: fallback.y }) });
+      },
     },
   ] : [];
 
