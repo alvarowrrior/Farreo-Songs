@@ -219,7 +219,7 @@ export default function RitmoOnlineGame({
         setLifeFlash(Date.now());
       },
     });
-    // Vidas 0 en la sala = «Sin muerte»: nadie cae y la partida no puntua.
+    // Vidas 0 en la sala = «Sin muerte»: nadie cae (y la partida puntua igual).
     engine.setOptions({ difficulty, noFail: roomRef.current.settings.lives === 0, lives: startLives, rate: song.rate ?? 1 });
     engine.externalDisc = true;
     engineRef.current = engine;

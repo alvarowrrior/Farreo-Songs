@@ -69,9 +69,9 @@ export async function getRitmoRanking(signal?: AbortSignal): Promise<RitmoGlobal
   return json<RitmoGlobalRanking>(response);
 }
 
-/** Solo cuentan partidas completas, con muerte, sin perder vidas y a velocidad 1. */
+/** Cuenta toda partida terminada a velocidad 1, con o sin muerte y aunque se pierdan vidas. */
 export function countsForBoard(result: RitmoResult) {
-  return !result.failed && !result.noFail && result.rate === 1 && result.livesLost === 0;
+  return !result.failed && result.rate === 1;
 }
 
 export async function submitRitmoScore(songId: string, chartId: string, result: RitmoResult) {

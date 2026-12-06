@@ -102,7 +102,7 @@ export function RitmoRules({
             onClick={() => onChange({ noFail: !prefs.noFail })}
             data-tip={
               prefs.noFail
-                ? "Se juega todo aunque te quedes sin vida. No puntúa."
+                ? "Se juega todo aunque te quedes sin vida."
                 : online
                   ? "Al vaciarse la barra pierdes una vida. Sin vidas quedas eliminado."
                   : "Al vaciarse la barra pierdes una vida. Sin vidas, la partida termina."

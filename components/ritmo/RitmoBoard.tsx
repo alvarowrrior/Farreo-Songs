@@ -78,9 +78,7 @@ export default function RitmoBoard({
         if (rejected) setNote(rejected);
         else if (!result) setNote("");
         else if (!user) setNote("Inicia sesión para entrar en la clasificación.");
-        else if (result.noFail) setNote("Las partidas «Sin muerte» no puntúan.");
         else if (result.failed) setNote("Termina la canción para puntuar.");
-        else if (result.livesLost > 0) setNote("Solo puntúa si no pierdes ninguna vida.");
         else if (result.rate !== 1) setNote("Solo puntúa a velocidad original (1×).");
         else if (!chartId) setNote("No se ha podido identificar el chart de esta partida.");
         else setNote("");

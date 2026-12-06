@@ -104,7 +104,7 @@ export default function GlobalRankingCard() {
             ? `Vas ${me.rank}º · ${formatPoints(me.points)} pts`
             : user
               ? top.length
-                ? "Aún no has puntuado: juega con muerte para entrar."
+                ? "Aún no has puntuado: termina una canción para entrar."
                 : "Nadie ha puntuado todavía. ¡Estrena la tabla!"
               : "Inicia sesión para entrar en el ranking."}
         </p>
@@ -125,8 +125,8 @@ export default function GlobalRankingCard() {
                   <div>
                     <h2 id="ritmo-global-title">Ranking global</h2>
                     <p>
-                      Suma de tu mejor marca en cada canción y dificultad. Solo cuentan partidas completas, con muerte, sin
-                      perder vidas y a velocidad original. Si una canción se regenera, su tabla empieza de cero.
+                      Suma de tu mejor marca en cada canción y dificultad. Cuenta toda canción terminada a velocidad original, con
+                      o sin muerte y aunque pierdas vidas; caer del todo no cuenta. Si una canción se regenera, su tabla empieza de cero.
                     </p>
                   </div>
                   <button type="button" className={styles.close} onClick={() => setOpen(false)} aria-label="Cerrar">

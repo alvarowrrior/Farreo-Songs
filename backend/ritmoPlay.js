@@ -3,7 +3,8 @@
 // Modo Ritmo: clasificaciones por cancion y dificultad, y salas multijugador.
 //
 // - Clasificacion: la mejor marca de cada usuario con cuenta, por cancion y
-//   dificultad. Solo partidas completas, con muerte y a velocidad normal.
+//   dificultad. Cuenta toda partida terminada a velocidad normal, con o sin
+//   muerte y aunque se pierdan vidas; solo no cuenta si el jugador cae del todo.
 //   Se guarda en disco (ritmo-scores.json) y se reinicia si el chart cambia.
 // - Salas: viven en memoria (un reinicio del servidor las cierra). Los
 //   clientes sondean con fetch normal: en el lobby cada 1-2 s y durante la
@@ -462,8 +463,9 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             const difficulty = difficultyOr400(body.difficulty);
             const chart = charts.readyChart(song.id);
             if (!chart || body.chartId !== chart.chartId) throw httpError(409, 'El chart de la cancion ha cambiado.');
-            if (body.noFail || body.failed || Number(body.rate) !== 1 || Number(body.livesLost) > 0) {
-                throw httpError(422, 'Solo cuentan partidas completas, con muerte y a velocidad normal.');
+            // Con o sin muerte y con vidas perdidas cuenta igual; caer del todo no.
+            if (body.failed || Number(body.rate) !== 1) {
+                throw httpError(422, 'Solo cuentan las partidas terminadas a velocidad normal.');
             }
             const notes = chart.difficulties[difficulty].player;
             const counts = {
