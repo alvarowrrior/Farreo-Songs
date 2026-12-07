@@ -2,7 +2,6 @@
 
 import { auth } from "@/lib/firebase";
 import { MUSIC_API_URL, type ApiSong } from "@/lib/radioApi";
-import { listAdminSongs } from "@/lib/songThemes";
 
 const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "")
   .split(",")
@@ -14,54 +13,24 @@ const EMPTY_CACHE_TTL_MS = 10 * 1000;
 
 const cache = new Map<string, { expiresAt: number; songs: ApiSong[] }>();
 const pending = new Map<string, Promise<ApiSong[]>>();
-let adminSongsPending: Promise<ApiSong[]> | null = null;
 
 const isCurrentUserAdmin = () => {
   const email = auth?.currentUser?.email?.trim().toLowerCase() || "";
   return Boolean(email && ADMIN_EMAILS.includes(email));
 };
 
-const sharedThemeCount = (left?: string[], right?: string[]) => {
-  if (!left?.length || !right?.length) return 0;
-  const rightSet = new Set(right.map(String));
-  return left.reduce((count, id) => count + (rightSet.has(String(id)) ? 1 : 0), 0);
-};
-
-async function loadFreshAdminSongs() {
-  // Admin discovery is deliberately fresh. Admins are precisely the users who
-  // change themes/visibility, so keeping a completed catalogue in a long-lived
-  // client cache makes the review UI misleading. We only deduplicate concurrent
-  // requests from multiple mounted components.
-  if (adminSongsPending) return adminSongsPending;
-
-  adminSongsPending = listAdminSongs()
-    .finally(() => {
-      adminSongsPending = null;
-    });
-
-  return adminSongsPending;
-}
-
 async function listAdminSimilarSongs(songId: string, limit: number) {
-  const songs = await loadFreshAdminSongs();
-  const source = songs.find((song) => song.id === songId);
-  const sourceThemes = source?.themeIds?.map(String) || [];
-  if (!source || sourceThemes.length === 0) return [];
-
-  return songs
-    .filter((song) => song.id !== source.id)
-    .map((song) => ({
-      song,
-      sharedThemeCount: sharedThemeCount(sourceThemes, song.themeIds),
-      random: Math.random(),
-    }))
-    .filter((entry) => entry.sharedThemeCount > 0)
-    .sort((left, right) => (
-      right.sharedThemeCount - left.sharedThemeCount
-      || left.random - right.random
-    ))
-    .slice(0, limit)
-    .map((entry) => entry.song);
+  // Admin discovery is deliberately fresh (admins are who change themes and
+  // visibility). The server includes hidden songs for an admin token and
+  // ranks by the audio analysis, falling back to shared themes.
+  const user = auth?.currentUser;
+  const response = await fetch(`${MUSIC_API_URL}/songs/${encodeURIComponent(songId)}/similar?limit=${limit}`, {
+    cache: "no-store",
+    headers: user ? { Authorization: `Bearer ${await user.getIdToken()}` } : undefined,
+  });
+  const data = await response.json().catch(() => ([])) as ApiSong[] & { error?: string };
+  if (!response.ok) throw new Error(data.error || "No se pudieron cargar canciones similares.");
+  return Array.isArray(data) ? data : [];
 }
 
 export function invalidateSimilarSongs(songId?: string) {

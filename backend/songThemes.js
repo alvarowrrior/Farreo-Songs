@@ -97,6 +97,9 @@ function createSongThemeStore({ storage, songsDirectory }) {
                 .map(theme => ({
                     id: theme.id,
                     name: theme.name.trim(),
+                    // «estilo»: estilo musical (lo asignara el analisis de audio);
+                    // «tema»: contexto propio de Farreo («randy», «videojuego»...).
+                    kind: theme.kind === 'estilo' ? 'estilo' : 'tema',
                     createdAt: theme.createdAt || null,
                 }))
                 .filter(theme => theme.name);
@@ -367,11 +370,23 @@ function createSongThemeStore({ storage, songsDirectory }) {
             const theme = {
                 id: crypto.randomUUID(),
                 name,
+                kind: req.body && req.body.kind === 'estilo' ? 'estilo' : 'tema',
                 createdAt: new Date().toISOString(),
             };
             themes.push(theme);
             writeCatalog(themes);
             res.status(201).json({ theme, created: true });
+        });
+
+        app.patch('/admin/song-themes/:id', requireAdmin, (req, res) => {
+            const themeId = String(req.params.id || '');
+            const kind = req.body && req.body.kind;
+            if (kind !== 'estilo' && kind !== 'tema') return res.status(400).json({ error: 'Tipo no valido.' });
+            const themes = readCatalog();
+            const theme = themes.find(item => item.id === themeId);
+            if (!theme) return res.status(404).json({ error: 'Tema no encontrado.' });
+            writeCatalog(themes.map(item => (item.id === themeId ? { ...item, kind } : item)));
+            res.json({ theme: { ...theme, kind } });
         });
 
         app.delete('/admin/song-themes/:id', requireAdmin, (req, res) => {

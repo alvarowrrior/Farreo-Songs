@@ -26,7 +26,7 @@ function numberFromEnv(name, fallback, min, max) {
     return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
 
-function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudioFormat, optionalUser, isAdminRequest, hiddenSongIds }) {
+function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudioFormat, optionalUser, isAdminRequest, hiddenSongIds, onWork }) {
     const chartsDir = path.join(storageDir, 'ritmo-charts');
     const workRoot = path.join(storageDir, 'ritmo-work');
     const scriptPath = path.join(__dirname, 'ritmo', 'generate_chart.py');
@@ -132,6 +132,8 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
         }
         failures.delete(song.id);
         queue.push({ songId: song.id, uid, enqueuedAt: Date.now() });
+        // Otros trabajos pesados (analisis de canciones) ceden el sitio.
+        if (typeof onWork === 'function') onWork();
         setImmediate(pump);
         return statusFor(song);
     }
@@ -320,7 +322,9 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
         }
     }
 
-    return { registerRoutes, readyChart, ensureChart, songOr404 };
+    const isBusy = () => Boolean(current) || queue.length > 0;
+
+    return { registerRoutes, readyChart, ensureChart, songOr404, isBusy };
 }
 
 module.exports = { createRitmoCharts, CHART_FORMAT };

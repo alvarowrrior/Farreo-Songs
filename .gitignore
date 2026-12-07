@@ -53,6 +53,11 @@ yarn-error.log*
 /backend/.env
 !/backend/.env.example
 
+# Entornos de Python y modelos descargados (ver backend/*/requirements.txt).
+/backend/ritmo/.venv/
+/backend/analysis/.venv/
+/backend/analysis/models/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

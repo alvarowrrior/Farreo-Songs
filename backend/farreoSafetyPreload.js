@@ -1043,6 +1043,8 @@ function installSafety(app) {
       const routePath = req.path || req.url.split('?')[0];
 
       if (routePath === '/upload' || routePath.startsWith('/cancion/')) {
+        // Canciones nuevas o cambiadas: el analisis de audio las recoge ya.
+        try { require('./songAnalysis').getSongAnalysis().scan(); } catch { /* opcional */ }
         state.localSongs.expiresAt = 0;
         state.localSongs.items = null;
         invalidateThemeDiscovery();
@@ -1242,24 +1244,50 @@ function installSafety(app) {
   // hiddenSongs query for every track change.
   app.get('/songs/:songId/similar', async (req, res, next) => {
     try {
-      const entries = await localPublicSongEntries();
+      // Un admin tambien ve canciones ocultas (las revisa antes de publicarlas).
+      const isAdmin = req.headers.authorization ? Boolean(await adminUser(req)) : false;
+      const entries = isAdmin ? await localSongEntries() : await localPublicSongEntries();
       const source = entries.find((entry) => entry.song.id === String(req.params.songId || ''));
-      if (!source || source.themeIds.length === 0) return res.json([]);
-
+      if (isAdmin) res.setHeader('Cache-Control', 'no-store');
+      if (!source) return res.json([]);
       const sourceThemes = new Set(source.themeIds);
       const limit = Math.min(30, Math.max(1, Number(req.query.limit) || 12));
-      const results = entries
+      const sharedThemes = (entry) => entry.themeIds.filter((id) => sourceThemes.has(id)).length;
+
+      const byTheme = () => (source.themeIds.length === 0 ? [] : entries
         .filter((entry) => entry.song.id !== source.song.id)
-        .map((entry) => ({
-          song: entry.song,
-          sharedThemeCount: entry.themeIds.filter((id) => sourceThemes.has(id)).length,
-          random: Math.random(),
-        }))
-        .filter((entry) => entry.sharedThemeCount > 0)
+        .map((entry) => ({ entry, sharedThemeCount: sharedThemes(entry), random: Math.random() }))
+        .filter((item) => item.sharedThemeCount > 0)
         .sort((left, right) => right.sharedThemeCount - left.sharedThemeCount || left.random - right.random)
-        .slice(0, limit)
-        .map((entry) => entry.song);
-      return res.json(results);
+        .map((item) => item.entry.song));
+
+      // Con analisis de audio: lo que mas se parece por la huella, con un
+      // pequeno extra por temas compartidos. Mientras el catalogo no esta
+      // analizado del todo, lo que falte se completa por temas.
+      let analysis = null;
+      try { analysis = require('./songAnalysis').getSongAnalysis(); } catch { /* opcional */ }
+      const byId = new Map(entries.map((entry) => [entry.song.id, entry]));
+      const near = analysis ? analysis.nearest(source.song.id, [...byId.keys()], limit * 3) : null;
+      if (near && near.length) {
+        const ranked = near
+          .map(({ songId, score }) => {
+            const entry = byId.get(songId);
+            return { song: entry.song, score: score + sharedThemes(entry) * 0.04 + Math.random() * 0.02 };
+          })
+          .sort((left, right) => right.score - left.score)
+          .slice(0, limit)
+          .map((item) => item.song);
+        if (ranked.length < limit) {
+          const seen = new Set(ranked.map((song) => song.id));
+          for (const song of byTheme()) {
+            if (ranked.length >= limit) break;
+            if (!seen.has(song.id)) ranked.push(song);
+          }
+        }
+        return res.json(ranked);
+      }
+
+      return res.json(byTheme().slice(0, limit));
     } catch (error) {
       return next(error);
     }

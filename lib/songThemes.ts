@@ -6,8 +6,12 @@ import { MUSIC_API_URL, type ApiSong } from "@/lib/radioApi";
 export interface SongTheme {
   id: string;
   name: string;
+  /** «estilo»: estilo musical (lo pondra el analisis de audio); «tema»: contexto propio. */
+  kind?: SongThemeKind;
   createdAt?: string | null;
 }
+
+export type SongThemeKind = "tema" | "estilo";
 
 async function parse<T>(response: Response): Promise<T> {
   const data = await response.json().catch(() => ({})) as { error?: string };
@@ -50,5 +54,13 @@ export async function deleteSongTheme(themeId: string) {
   return parse<{ success: boolean; affectedSongs: number }>(await fetch(`${MUSIC_API_URL}/admin/song-themes/${encodeURIComponent(themeId)}`, {
     method: "DELETE",
     headers: await adminHeaders(),
+  }));
+}
+
+export async function setSongThemeKind(themeId: string, kind: SongThemeKind) {
+  return parse<{ theme: SongTheme }>(await fetch(`${MUSIC_API_URL}/admin/song-themes/${encodeURIComponent(themeId)}`, {
+    method: "PATCH",
+    headers: await adminHeaders(true),
+    body: JSON.stringify({ kind }),
   }));
 }
