@@ -48,7 +48,7 @@ const FONT = "Inter, system-ui, sans-serif";
 /** Pista en perspectiva (movil): ms que tarda una nota en llegar desde el horizonte a velocidad 1. */
 const TRACK_LEAD_MS = 1400;
 /** Escala de la pista en el horizonte: perspectiva suave para leer bien el tiempo. */
-const TRACK_FAR_SCALE = 0.42;
+const TRACK_FAR_SCALE = 0.3;
 
 /** flat: carriles rectos con flechas (PC). track: pista en perspectiva con discos (tactil). */
 export type RitmoView = "flat" | "track";
