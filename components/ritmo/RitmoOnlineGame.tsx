@@ -13,6 +13,9 @@ import { useMusicPlayer } from "@/components/MusicPlayerProvider";
 import { getMediaUrl } from "@/lib/radioApi";
 import { loadRitmoChart, type RitmoChart, type RitmoChartState, type RitmoDifficulty } from "@/lib/ritmoCharts";
 import { prefetchAudio } from "@/lib/ritmo/audioFetch";
+import { computeAwards, extraStatsPayload } from "@/lib/ritmo/stats";
+import { AwardsGrid } from "./RitmoFinale";
+import RitmoStatsTable from "./RitmoStatsTable";
 import { KEY_TO_LANE, RhythmEngine, computeAccuracy, type RitmoResult, type RitmoState } from "@/lib/ritmo/engine";
 import { holdRitmoFocus, setRitmoKeyboardOwner } from "@/lib/ritmo/launch";
 import {
@@ -336,6 +339,8 @@ export default function RitmoOnlineGame({
             finished: Boolean(final),
             failed: Boolean(final?.failed),
             cursors: cursorsRef.current,
+            // Para la tabla de resultados; deben ir tambien en el envio final.
+            ...extraStatsPayload(stats),
           });
           if (final) finalSentRef.current = true;
           ingest(next);
@@ -640,7 +645,7 @@ export default function RitmoOnlineGame({
       {/* Resultados de la cancion: ranking en directo y avance del anfitrion. */}
       <section className={game.results}>
         <div className={game.resultsWrap}>
-          <div className={`${game.card} ${styles.cardRanking}`}>
+          <div className={`${game.card} ${styles.cardRanking}`} data-wide={room.phase === "results" || undefined}>
             <div className={styles.rankingHead}>
               <span className={game.gradeTitle} data-failed={Boolean(result?.failed)}>
                 {result ? (result.failed ? "ELIMINADO" : `CANCIÓN ${room.index + 1}/${room.songs.length}`) : spectating ? "MIRANDO" : "RESULTADOS"}
@@ -649,11 +654,34 @@ export default function RitmoOnlineGame({
             </div>
             {room.phase === "results" ? (
               // Cancion cerrada: recuento animado por tramos y suma al total.
-              <RitmoScoreReveal
-                key={`reveal-${room.index}`}
-                title="Recuento"
-                entries={revealEntries(room.players, room.me)}
-              />
+              <>
+                <RitmoScoreReveal
+                  key={`reveal-${room.index}`}
+                  title="Recuento"
+                  entries={revealEntries(room.players, room.me)}
+                />
+                <AwardsGrid
+                  compact
+                  title="Lo mejor de la canción"
+                  awards={computeAwards(room.players.map((p) => ({ id: p.id, stats: p.stats ?? null })), 4).map((a) => {
+                    const who = room.players.find((p) => p.id === a.winner);
+                    return { key: a.key, title: a.title, value: a.value, who: who?.name ?? "—", avatarUrl: who?.avatar, me: a.winner === room.me, playful: a.playful };
+                  })}
+                />
+                <RitmoStatsTable
+                  title="Estadísticas de la canción"
+                  hideLives={room.settings.lives === 0}
+                  rows={ranking.map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    sub: p.song ? `${p.song.score.toLocaleString("es-ES")} pts${p.song.grade ? ` · ${p.song.grade}` : ""}` : "No ha jugado",
+                    me: p.id === room.me,
+                    out: !p.song,
+                    avatarUrl: p.avatar,
+                    stats: p.stats ?? null,
+                  }))}
+                />
+              </>
             ) : (
             <ol className={styles.ranking}>
               {ranking.map((p, i) => (

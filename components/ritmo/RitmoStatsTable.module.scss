@@ -1,0 +1,297 @@
+// Tabla y fichas de estadisticas. Colores escritos aqui: se usa dentro del
+// juego (portal) y en la pagina de la sala.
+
+$text: #f2f2f2;
+$muted: #b3b3b3;
+$faint: #6b6b6b;
+$line: #262626;
+$green: #1ed760;
+
+@keyframes statIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.wrap {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.title {
+  margin: 0;
+  font-size: 0.66rem;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: $muted;
+}
+
+// --- Fichas (una sola fila) --------------------------------------------------
+
+.tiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+
+  li {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 9px 10px 8px;
+    border-radius: 9px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+    border: 1px solid $line;
+    overflow: hidden;
+    animation: statIn 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: calc(var(--i, 0) * 45ms);
+
+    &::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: var(--accent);
+      opacity: 0.85;
+    }
+  }
+
+  span {
+    font-size: 0.58rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: $faint;
+    white-space: nowrap;
+  }
+
+  strong {
+    font-size: 1.15rem;
+    font-weight: 900;
+    font-style: italic;
+    font-variant-numeric: tabular-nums;
+    color: $text;
+    white-space: nowrap;
+  }
+}
+
+.split {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.splitBar {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #1a1a1a;
+  gap: 2px;
+
+  i {
+    display: block;
+    min-width: 3px;
+    transform-origin: left;
+    animation: grow 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both 0.2s;
+  }
+}
+
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.split [data-kind="perfect"] {
+  --k: #ffd166;
+}
+
+.split [data-kind="good"] {
+  --k: #1ed760;
+}
+
+.split [data-kind="ok"] {
+  --k: #7cc4ff;
+}
+
+.split [data-kind="miss"] {
+  --k: #ff4b4b;
+}
+
+.splitBar i {
+  background: var(--k);
+}
+
+.splitLegend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 0.72rem;
+  color: $muted;
+
+  li::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 6px;
+    border-radius: 2px;
+    background: var(--k);
+  }
+
+  b {
+    color: $text;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+// --- Tabla -------------------------------------------------------------------
+
+.scroll {
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 4px;
+  font-size: 0.82rem;
+
+  thead th {
+    padding: 2px 9px 4px;
+    font-size: 0.56rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-align: right;
+    color: $faint;
+    white-space: nowrap;
+    cursor: help;
+  }
+
+  tbody tr {
+    animation: statIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: calc(var(--i, 0) * 70ms);
+  }
+
+  tbody th,
+  td {
+    padding: 7px 9px;
+    background: #151515;
+    white-space: nowrap;
+  }
+
+  tbody th {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    border-radius: 9px 0 0 9px;
+    text-align: left;
+    font-weight: 700;
+  }
+
+  td {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: $muted;
+
+    &:last-child {
+      border-radius: 0 9px 9px 0;
+    }
+
+    &[data-best] {
+      color: var(--accent);
+      font-weight: 900;
+      text-shadow: 0 0 14px color-mix(in srgb, var(--accent) 45%, transparent);
+    }
+  }
+
+  tr[data-me] :is(th, td) {
+    background: #12241a;
+  }
+
+  tr[data-me] th {
+    box-shadow: inset 3px 0 0 $green;
+  }
+
+  tr[data-summary] :is(th, td) {
+    background: #1b1b1b;
+    border-top: 1px solid #333;
+    color: $text;
+    font-weight: 800;
+  }
+
+  tr[data-out] :is(th, td) {
+    opacity: 0.55;
+  }
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.whoText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+
+  small {
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: $faint;
+  }
+}
+
+.name {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: $text;
+}
+
+.avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  overflow: hidden;
+  background: linear-gradient(135deg, #2a2a2a, #161616);
+  border: 1px solid #333;
+  font-weight: 900;
+  font-style: italic;
+  color: $muted;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tiles li,
+  .table tbody tr,
+  .splitBar i {
+    animation: none;
+  }
+}

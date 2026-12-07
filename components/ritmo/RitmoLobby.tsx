@@ -15,16 +15,20 @@ import { CheckIcon, CopyIcon, CrownIcon, GlobeIcon, LogOutIcon, SkullIcon, UserI
 import PixelHeart from "./PixelHeart";
 import RitmoBoard from "./RitmoBoard";
 import RitmoPlanner from "./RitmoPlanner";
-import RitmoScoreReveal, { type RevealEntry } from "./RitmoScoreReveal";
+import type { RevealEntry } from "./RitmoScoreReveal";
 import type { RitmoDifficulty } from "@/lib/ritmoCharts";
 import { holdRitmoFocus, type RitmoSong } from "@/lib/ritmo/launch";
 import { prefetchAudio } from "@/lib/ritmo/audioFetch";
+import { computeAwards, mergeStats } from "@/lib/ritmo/stats";
+import RitmoFinale, { type AwardCard, type FinalePlayer } from "./RitmoFinale";
+import type { StatsRow } from "./RitmoStatsTable";
 import { getMediaUrl } from "@/lib/radioApi";
 import {
   advanceRitmoRoom,
   getRitmoRoom,
   joinRitmoRoom,
   leaveRitmoRoom,
+  historyStats,
   ritmoRoomHref,
   updateRitmoRoomSongs,
   type RitmoOnlinePlayer,
@@ -59,6 +63,47 @@ function finalEntries(room: RitmoOnlineRoom): RevealEntry[] {
     const best = ["S", "A", "B", "C", "D", "F"].find((g) => grades.includes(g)) ?? null;
     return { id: p.id, name: p.name, me: p.id === room.me, steps: steps.length ? steps : [p.total ?? 0], badge: best };
   });
+}
+
+/** Pantalla final: podio, premios y estadisticas de toda la sala. */
+function finaleData(room: RitmoOnlineRoom) {
+  const merged = new Map(
+    room.players.map((p) => [p.id, mergeStats((p.history ?? []).map(historyStats).filter((s) => s !== null))]),
+  );
+  const players: FinalePlayer[] = room.players.map((p) => {
+    const grades = (p.history ?? []).filter(Boolean).map((h) => h!.grade);
+    return {
+      id: p.id,
+      name: p.name,
+      me: p.id === room.me,
+      avatarUrl: p.avatar ?? null,
+      total: p.total ?? 0,
+      badge: ["S", "A", "B", "C", "D", "F"].find((g) => grades.includes(g)) ?? null,
+      out: !(p.history ?? []).some(Boolean),
+    };
+  });
+  const byId = new Map(players.map((p) => [p.id, p]));
+  const awards: AwardCard[] = computeAwards(room.players.map((p) => ({ id: p.id, stats: merged.get(p.id) ?? null }))).map((a) => ({
+    key: a.key,
+    title: a.title,
+    value: a.value,
+    who: byId.get(a.winner)?.name ?? "—",
+    avatarUrl: byId.get(a.winner)?.avatarUrl,
+    me: a.winner === room.me,
+    playful: a.playful,
+  }));
+  const statsRows: StatsRow[] = [...players]
+    .sort((a, b) => b.total - a.total)
+    .map((p, i) => ({
+      id: p.id,
+      name: p.name,
+      sub: `${i + 1}º · ${p.total.toLocaleString("es-ES")} pts`,
+      me: p.me,
+      out: p.out,
+      avatarUrl: p.avatarUrl,
+      stats: merged.get(p.id) ?? null,
+    }));
+  return { players, awards, statsRows };
 }
 
 export default function RitmoLobby({ code }: { code: string }) {
@@ -231,6 +276,7 @@ export default function RitmoLobby({ code }: { code: string }) {
 
   const ended = room?.phase === "ended";
   const reveal = useMemo(() => (room && ended ? finalEntries(room) : []), [room, ended]);
+  const finale = useMemo(() => (room && ended ? finaleData(room) : null), [room, ended]);
 
   if (gone) {
     return (
@@ -379,14 +425,28 @@ export default function RitmoLobby({ code }: { code: string }) {
       <div className={styles.body}>
         {ended ? (
           <div className={styles.endGrid}>
-            <section className={styles.endCard}>
-              <RitmoScoreReveal
-                title="Clasificación final"
-                entries={reveal}
-                stepLabels={room.songs.map((s, i) => `${i + 1}. ${s.name}`)}
-                countMs={Math.max(3200, Math.min(9000, room.songs.length * 1400))}
+            {finale ? (
+              <RitmoFinale
+                kicker="SALA TERMINADA"
+                title={room.title}
+                players={finale.players}
+                reveal={{
+                  title: "Clasificación final",
+                  entries: reveal,
+                  stepLabels: room.songs.map((s, i) => `${i + 1}. ${s.name}`),
+                  countMs: Math.max(3200, Math.min(9000, room.songs.length * 1400)),
+                }}
+                awards={finale.awards}
+                statsRows={finale.statsRows}
+                statsTitle={`Estadísticas · ${room.songs.length} ${room.songs.length === 1 ? "canción" : "canciones"}`}
+                hideLives={room.settings.lives === 0}
+                actions={
+                  <Link href="/ritmo" className={styles.linkBtn}>
+                    Volver al menú
+                  </Link>
+                }
               />
-            </section>
+            ) : null}
           </div>
         ) : (
           <RitmoPlanner

@@ -87,7 +87,49 @@ function userName(user) {
     return cleanName(user.name) || 'Jugador';
 }
 
-function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, songsByIds }) {
+function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, songsByIds, userProfiles }) {
+    // ==================================================================
+    // PERFILES: nombre y foto actuales de cada cuenta en las tablas
+    // ==================================================================
+
+    // uid -> { name, avatar, at }. Las tablas guardan el nombre de cuando se
+    // jugo; al ensenarlas se usa el del perfil de Farreo de ahora.
+    const profiles = new Map();
+    const PROFILE_TTL_MS = 5 * 60_000;
+    let profilesBlockedUntil = 0;
+
+    const safeAvatar = url => (typeof url === 'string' && /^https:\/\/[^\s"'<>]{1,500}$/.test(url) ? url : null);
+
+    /** Rellena la cache de perfiles (en lotes, sin fallar nunca). */
+    async function resolveProfiles(uids) {
+        if (typeof userProfiles !== 'function' || Date.now() < profilesBlockedUntil) return;
+        const now = Date.now();
+        const missing = [...new Set(uids.filter(Boolean))].filter(uid => {
+            const cached = profiles.get(uid);
+            return !cached || now - cached.at > PROFILE_TTL_MS;
+        });
+        for (let i = 0; i < missing.length; i += 100) {
+            const batch = missing.slice(i, i + 100);
+            try {
+                const found = await userProfiles(batch);
+                const byUid = new Map(found.map(p => [p.uid, p]));
+                for (const uid of batch) {
+                    const p = byUid.get(uid);
+                    profiles.set(uid, { name: p ? cleanName(p.name) : '', avatar: p ? safeAvatar(p.photo) : null, at: now });
+                }
+            } catch (error) {
+                // Sin Firebase Admin: se siguen usando los nombres guardados.
+                console.warn('[ritmo] perfiles:', error.message || error);
+                profilesBlockedUntil = Date.now() + 60_000;
+                return;
+            }
+        }
+        if (profiles.size > 5000) profiles.clear();
+    }
+
+    const profileName = (uid, fallback) => (uid && profiles.get(uid)?.name) || fallback;
+    const profileAvatar = uid => (uid && profiles.get(uid)?.avatar) || null;
+
     // ==================================================================
     // CLASIFICACIONES
     // ==================================================================
@@ -127,7 +169,8 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             .sort((a, b) => b.score - a.score || a.at - b.at);
         const row = (entry, i) => ({
             rank: i + 1,
-            name: entry.name,
+            name: profileName(entry.uid, entry.name),
+            avatar: profileAvatar(entry.uid),
             score: entry.score,
             accuracy: entry.accuracy,
             maxCombo: entry.maxCombo,
@@ -174,6 +217,20 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
         });
     }
 
+    // Estadisticas de la tabla de resultados que el cliente manda aparte de
+    // perfecto/bien/ok/fallo (los clientes antiguos no las envian).
+    const EXTRA_STATS = ['maxPerfectStreak', 'early', 'late', 'holdsDone', 'holdsDropped', 'avgOffset'];
+
+    /** Resumen de una cancion para las tablas de resultados. */
+    function statsOf(r) {
+        const out = {
+            score: r.score, accuracy: r.accuracy, grade: r.grade, failed: r.failed,
+            perfect: r.perfect, good: r.good, ok: r.ok, miss: r.miss, maxCombo: r.maxCombo, livesLost: r.livesLost,
+        };
+        for (const key of EXTRA_STATS) if (typeof r[key] === 'number') out[key] = r[key];
+        return out;
+    }
+
     function totals(player) {
         return player.results.reduce((sum, r) => sum + (r ? r.score : 0), 0);
     }
@@ -181,12 +238,14 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
     function snapshot(room, me, cursors = {}) {
         const index = room.index;
         const song = room.songs[index] || null;
+        const withStats = room.phase === 'results' || room.phase === 'ended';
         const players = [...room.players.values()].map(p => {
             const r = p.results[index] || null;
             const from = int(cursors[p.id], 0, 1e6) || 0;
             return {
                 id: p.id,
                 name: p.name,
+                avatar: profileAvatar(p.uid),
                 guest: !p.uid,
                 host: p.id === room.hostId,
                 connected: connected(p),
@@ -205,9 +264,13 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
                     events: p.id === me?.id ? [] : r.events.slice(from),
                     eventCount: r.events.length,
                 } : null,
+                // Las estadisticas solo entre canciones y al final: durante la
+                // cancion se pregunta cada 300 ms y no hacen falta.
+                stats: r && withStats ? statsOf(r) : null,
                 history: room.songs.map((_, i) => {
                     const past = p.results[i];
-                    return past && past.finished ? { score: past.score, grade: past.grade, failed: past.failed } : null;
+                    if (!past || !past.finished) return null;
+                    return withStats ? statsOf(past) : { score: past.score, grade: past.grade, failed: past.failed };
                 }),
             };
         });
@@ -269,6 +332,8 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             results: [],
         };
         room.players.set(player.id, player);
+        // Foto del perfil para las tablas de la sala (se busca aparte).
+        if (player.uid) void resolveProfiles([player.uid]);
         return player;
     }
 
@@ -414,7 +479,9 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             const user = await optionalUser(req);
             if (!chart) return res.json({ chartId: null, top: [], me: null, total: 0 });
             const board = boards[song.id]?.[difficulty];
-            const data = board && board.chartId === chart.chartId ? ranking(board, user?.uid) : { top: [], me: null, total: 0 };
+            const valid = board && board.chartId === chart.chartId;
+            if (valid) await resolveProfiles(Object.keys(board.entries));
+            const data = valid ? ranking(board, user?.uid) : { top: [], me: null, total: 0 };
             res.set('Cache-Control', 'no-cache');
             res.json({ chartId: chart.chartId, ...data });
         }));
@@ -455,12 +522,14 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
         app.get('/ritmo/ranking', wrap(async (req, res) => {
             const user = await optionalUser(req);
             const sorted = globalRanking();
-            const row = (p, i) => ({
-                rank: i + 1, name: p.name, points: p.points, plays: p.plays, firsts: p.top, s: p.s,
-                me: Boolean(user && p.uid === user.uid),
-            });
             const limit = int(req.query.limit, 1, 100) || 50;
             const mine = user ? sorted.findIndex(p => p.uid === user.uid) : -1;
+            await resolveProfiles([...sorted.slice(0, limit).map(p => p.uid), ...(mine >= 0 ? [user.uid] : [])]);
+            const row = (p, i) => ({
+                rank: i + 1, name: profileName(p.uid, p.name), avatar: profileAvatar(p.uid),
+                points: p.points, plays: p.plays, firsts: p.top, s: p.s,
+                me: Boolean(user && p.uid === user.uid),
+            });
             res.set('Cache-Control', 'no-cache');
             res.json({ top: sorted.slice(0, limit).map(row), me: mine >= 0 ? row(sorted[mine], mine) : null, total: sorted.length });
         }));
@@ -475,9 +544,9 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             const chart = charts.readyChart(song.id);
             if (!chart || body.chartId !== chart.chartId) throw httpError(409, 'El chart de la cancion ha cambiado.');
             // Con o sin muerte y con vidas perdidas cuenta igual; caer del todo no.
-            if (body.failed || Number(body.rate) !== 1) {
-                throw httpError(422, 'Solo cuentan las partidas terminadas a velocidad normal.');
-            }
+            if (body.failed) throw httpError(422, 'Solo cuentan las canciones terminadas.');
+            // La velocidad multiplica los puntos de la clasificacion (1,2x => x1,2).
+            const rate = rateOf(body.rate);
             const notes = chart.difficulties[difficulty].player;
             const counts = {
                 perfect: int(body.perfect, 0, notes.length),
@@ -485,25 +554,27 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
                 ok: int(body.ok, 0, notes.length),
                 miss: int(body.miss, 0, notes.length),
             };
-            const score = int(body.score, 0, maxScoreFor(notes));
+            const played = int(body.score, 0, maxScoreFor(notes));
             const maxCombo = int(body.maxCombo, 0, notes.length);
-            if (Object.values(counts).some(v => v === null) || score === null || maxCombo === null ||
+            if (Object.values(counts).some(v => v === null) || played === null || maxCombo === null ||
                 counts.perfect + counts.good + counts.ok + counts.miss !== notes.length) {
                 throw httpError(422, 'La puntuacion no es valida.');
             }
+            const score = Math.round(played * rate);
             const accuracy = Math.round(accuracyOf(counts) * 10) / 10;
             const board = boardFor(song.id, difficulty, chart.chartId);
             const previous = board.entries[user.uid];
             const improved = !previous || score > previous.score;
             if (improved) {
-                board.entries[user.uid] = { name: userName(user), score, accuracy, maxCombo, grade: gradeOf(accuracy), at: Date.now() };
+                board.entries[user.uid] = { name: userName(user), score, rate, accuracy, maxCombo, grade: gradeOf(accuracy), at: Date.now() };
                 globalCache = null;
                 saveBoards();
             } else if (previous.name !== userName(user)) {
                 previous.name = userName(user);
                 saveBoards();
             }
-            res.json({ improved, chartId: chart.chartId, ...ranking(board, user.uid) });
+            await resolveProfiles(Object.keys(board.entries));
+            res.json({ improved, score, rate, chartId: chart.chartId, ...ranking(board, user.uid) });
         }));
 
         // --- Salas ------------------------------------------------------
@@ -703,6 +774,10 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
                     r.health = Math.max(0, Math.min(100, Number(body.health) || 0));
                     r.progress = Math.max(0, Math.min(1, Number(body.progress) || 0));
                     for (const key of ['perfect', 'good', 'ok', 'miss']) r[key] = int(body[key], 0, notes.length) ?? r[key];
+                    for (const key of EXTRA_STATS) {
+                        const value = int(body[key], 0, key === 'avgOffset' ? 1000 : notes.length);
+                        if (value !== null) r[key] = value;
+                    }
                     // Eventos [nota, juicio] para los mini-carriles de los rivales.
                     if (Array.isArray(body.events)) {
                         for (const event of body.events.slice(0, MAX_EVENTS_PER_POST)) {

@@ -26,7 +26,9 @@ import {
 } from "lucide-react";
 import { getMediaUrl } from "@/lib/radioApi";
 import type { RitmoSong } from "@/lib/ritmo/launch";
-import type { RitmoCollection } from "@/lib/ritmo/sources";
+import { toRitmoSong, type RitmoCollection } from "@/lib/ritmo/sources";
+import { youtubeVideoId } from "@/lib/youtubeTracks";
+import YouTubeSongImport from "@/components/YouTubeSongImport";
 import type { RitmoLibrary } from "@/lib/ritmo/useRitmoLibrary";
 import styles from "./RitmoPlanner.module.scss";
 
@@ -384,10 +386,20 @@ export default function RitmoPlanner({
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder={tab === "song" ? "Busca una canción" : tab === "album" ? "Busca un álbum" : "Busca una playlist"}
+          placeholder={tab === "song" ? (editable ? "Busca o pega un enlace de YouTube" : "Busca una canción") : tab === "album" ? "Busca un álbum" : "Busca una playlist"}
           aria-label="Buscar"
         />
       </label>
+      {editable && tab === "song" ? (
+        <YouTubeSongImport
+          value={query}
+          label="Añadir esta canción de YouTube"
+          onImported={(song) => {
+            insert([toRitmoSong(song)]);
+            setQuery("");
+          }}
+        />
+      ) : null}
 
       <div className={styles.scroll}>
         {loadError ? <p className={styles.error}>{loadError}</p> : null}
@@ -467,7 +479,7 @@ export default function RitmoPlanner({
         {!loading && tab !== "song" && collections && collectionOptions.length === 0 ? (
           <p className={styles.muted}>{query ? "Nada coincide con la búsqueda." : "No hay nada aquí todavía."}</p>
         ) : null}
-        {!loading && tab === "song" && catalog && songOptions.length === 0 ? (
+        {!loading && tab === "song" && catalog && songOptions.length === 0 && !youtubeVideoId(query) ? (
           <p className={styles.muted}>Ninguna canción coincide.</p>
         ) : null}
         {tab === "song" && catalog && !query && catalog.songs.length > LIST_LIMIT ? (

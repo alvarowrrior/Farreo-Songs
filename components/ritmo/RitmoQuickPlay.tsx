@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckIcon, DicesIcon, Music2Icon, SearchIcon } from "lucide-react";
 import { getMediaUrl } from "@/lib/radioApi";
 import { holdRitmoFocus, startRitmoRoom, type RitmoSong } from "@/lib/ritmo/launch";
-import { toVisibleSongs } from "@/lib/ritmo/sources";
+import { toRitmoSong, toVisibleSongs } from "@/lib/ritmo/sources";
+import { youtubeVideoId } from "@/lib/youtubeTracks";
+import YouTubeSongImport from "@/components/YouTubeSongImport";
 import { useFitHeight } from "@/lib/ritmo/useFitHeight";
 import { useRitmoLibrary } from "@/lib/ritmo/useRitmoLibrary";
 import RitmoBoard from "./RitmoBoard";
@@ -136,7 +138,7 @@ export default function RitmoQuickPlay({ songParam }: { songParam: string }) {
                   setQuery(event.target.value);
                   listRef.current?.scrollTo({ top: 0 });
                 }}
-                placeholder="Busca una canción"
+                placeholder="Busca o pega un enlace de YouTube"
                 aria-label="Buscar canción"
               />
             </label>
@@ -144,6 +146,15 @@ export default function RitmoQuickPlay({ songParam }: { songParam: string }) {
               <DicesIcon size={17} aria-hidden="true" /> Al azar
             </button>
           </div>
+          {/* Un enlace de YouTube pegado en el buscador se importa y se elige. */}
+          <YouTubeSongImport
+            value={query}
+            label="Jugar esta canción de YouTube"
+            onImported={(song) => {
+              setPicked(toRitmoSong(song));
+              setQuery("");
+            }}
+          />
 
           {loadError ? <p className={styles.error}>{loadError}</p> : null}
           {loading ? <p className={styles.muted}>Cargando canciones…</p> : null}
@@ -179,7 +190,7 @@ export default function RitmoQuickPlay({ songParam }: { songParam: string }) {
                 </li>
               );
             })}
-            {catalog && options.length === 0 ? <li className={styles.muted}>Ninguna canción coincide.</li> : null}
+            {catalog && options.length === 0 && !youtubeVideoId(query) ? <li className={styles.muted}>Ninguna canción coincide.</li> : null}
             {catalog && !query && catalog.songs.length > LIST_LIMIT ? (
               <li className={styles.muted}>
                 Mostrando {LIST_LIMIT} de {catalog.songs.length}. Busca para encontrar el resto.

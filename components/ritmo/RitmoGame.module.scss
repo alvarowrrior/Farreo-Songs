@@ -1026,3 +1026,12 @@
 .soloReveal {
   margin: 4px 0 6px;
 }
+
+// Pantalla final del maraton: ocupa todo y se desplaza si no cabe.
+.summaryScroll {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 4px 12px;
+}

@@ -46,7 +46,7 @@
 
   li {
     display: grid;
-    grid-template-columns: 22px 1fr 18px 64px;
+    grid-template-columns: 22px minmax(0, 1fr) 18px 64px;
     align-items: center;
     gap: 8px;
     padding: 6px 8px;
@@ -88,10 +88,17 @@
 
 .name {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 7px;
   font-weight: 600;
+
+  > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .score {

@@ -8,6 +8,7 @@ import { TrophyIcon } from "lucide-react";
 import type { RitmoDifficulty } from "@/lib/ritmoCharts";
 import type { RitmoResult } from "@/lib/ritmo/engine";
 import {
+  boardPoints,
   countsForBoard,
   getRitmoBoard,
   RITMO_SCORE_EVENT,
@@ -15,6 +16,7 @@ import {
   type RitmoBoard as Board,
 } from "@/lib/ritmo/online";
 import { useRitmoUser } from "@/lib/ritmo/useRitmoUser";
+import { RitmoAvatar } from "./RitmoStatsTable";
 import styles from "./RitmoBoard.module.scss";
 
 const DIFF_LABEL: Record<RitmoDifficulty, string> = { easy: "Fácil", normal: "Normal", hard: "Difícil" };
@@ -63,7 +65,11 @@ export default function RitmoBoard({
           const next = await submitRitmoScore(songId, chartId, result);
           if (controller.signal.aborted) return;
           setBoard(next);
-          setNote(next.improved ? "¡Nueva mejor marca!" : "No has superado tu mejor marca.");
+          const bonus =
+            result.rate !== 1
+              ? ` ${(next.score ?? boardPoints(result)).toLocaleString("es-ES")} pts (×${(next.rate ?? result.rate).toLocaleString("es-ES")} por la velocidad).`
+              : "";
+          setNote((next.improved ? "¡Nueva mejor marca!" : "No has superado tu mejor marca.") + bonus);
           return;
         } catch (reason) {
           if (controller.signal.aborted) return;
@@ -79,7 +85,6 @@ export default function RitmoBoard({
         else if (!result) setNote("");
         else if (!user) setNote("Inicia sesión para entrar en la clasificación.");
         else if (result.failed) setNote("Termina la canción para puntuar.");
-        else if (result.rate !== 1) setNote("Solo puntúa a velocidad original (1×).");
         else if (!chartId) setNote("No se ha podido identificar el chart de esta partida.");
         else setNote("");
       } catch {
@@ -114,7 +119,10 @@ export default function RitmoBoard({
           {rows.map((row) => (
             <li key={`${row.rank}:${row.name}`} className={row.me ? styles.me : undefined}>
               <span className={styles.rank}>{row.rank}</span>
-              <span className={styles.name}>{row.name}</span>
+              <span className={styles.name}>
+                <RitmoAvatar name={row.name} url={row.avatar} size={20} />
+                <span>{row.name}</span>
+              </span>
               <b data-grade={row.grade}>{row.grade}</b>
               <span className={styles.score}>{row.score.toLocaleString("es-ES")}</span>
             </li>
@@ -122,7 +130,10 @@ export default function RitmoBoard({
           {meOutside ? (
             <li className={`${styles.me} ${styles.gap}`}>
               <span className={styles.rank}>{meOutside.rank}</span>
-              <span className={styles.name}>{meOutside.name}</span>
+              <span className={styles.name}>
+                <RitmoAvatar name={meOutside.name} url={meOutside.avatar} size={20} />
+                <span>{meOutside.name}</span>
+              </span>
               <b data-grade={meOutside.grade}>{meOutside.grade}</b>
               <span className={styles.score}>{meOutside.score.toLocaleString("es-ES")}</span>
             </li>

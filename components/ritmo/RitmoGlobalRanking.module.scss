@@ -338,6 +338,19 @@ $line: #282828;
   white-space: nowrap;
 }
 
+.nameCell {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+
+  > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 .points {
   font-weight: 900;
   color: $text !important;

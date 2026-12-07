@@ -5,12 +5,15 @@
 import { MUSIC_API_URL } from "@/lib/radioApi";
 import type { RitmoDifficulty } from "@/lib/ritmoCharts";
 import type { RitmoResult } from "@/lib/ritmo/engine";
+import type { RitmoSongStats } from "@/lib/ritmo/stats";
 
 // --- Clasificacion -------------------------------------------------------
 
 export interface RitmoScoreRow {
   rank: number;
   name: string;
+  /** Foto actual del perfil de Farreo (los servidores antiguos no la dan). */
+  avatar?: string | null;
   score: number;
   accuracy: number;
   maxCombo: number;
@@ -25,6 +28,9 @@ export interface RitmoBoard {
   me: RitmoScoreRow | null;
   total: number;
   improved?: boolean;
+  /** Puntos guardados (ya multiplicados por la velocidad) y velocidad aplicada. */
+  score?: number;
+  rate?: number;
 }
 
 async function json<T>(response: Response): Promise<T> {
@@ -49,6 +55,7 @@ export const RITMO_SCORE_EVENT = "farreo-ritmo-score";
 export interface RitmoGlobalRow {
   rank: number;
   name: string;
+  avatar?: string | null;
   points: number;
   plays: number;
   firsts: number;
@@ -69,10 +76,16 @@ export async function getRitmoRanking(signal?: AbortSignal): Promise<RitmoGlobal
   return json<RitmoGlobalRanking>(response);
 }
 
-/** Cuenta toda partida terminada a velocidad 1, con o sin muerte y aunque se pierdan vidas. */
+/**
+ * Cuenta toda partida terminada, con o sin muerte y aunque se pierdan vidas.
+ * La velocidad multiplica los puntos (1,2x puntua x1,2; 0,8x, x0,8).
+ */
 export function countsForBoard(result: RitmoResult) {
-  return !result.failed && result.rate === 1;
+  return !result.failed;
 }
+
+/** Puntos que suma la partida en la clasificacion. */
+export const boardPoints = (result: RitmoResult) => Math.round(result.score * (result.rate || 1));
 
 export async function submitRitmoScore(songId: string, chartId: string, result: RitmoResult) {
   const response = await fetch(scoresUrl(songId), {
@@ -117,6 +130,8 @@ export interface RitmoOnlineSong {
 export interface RitmoOnlinePlayer {
   id: string;
   name: string;
+  /** Foto del perfil de Farreo (vacia en invitados o sin foto). */
+  avatar?: string | null;
   guest: boolean;
   host: boolean;
   connected: boolean;
@@ -143,7 +158,15 @@ export interface RitmoOnlinePlayer {
     /** Puntos alcanzados en cada tramo (20) de la cancion. Ausente en servidores antiguos. */
     timeline?: (number | null)[];
   } | null;
-  history: ({ score: number; grade: string | null; failed: boolean } | null)[];
+  /** Estadisticas de la cancion actual (solo entre canciones y al final). */
+  stats?: RitmoSongStats | null;
+  /** Por cancion; con estadisticas completas entre canciones y al final. */
+  history: ((Partial<RitmoSongStats> & { score: number; grade: string | null; failed: boolean }) | null)[];
+}
+
+/** Estadisticas completas de una entrada del historial (los servidores antiguos solo dan puntos). */
+export function historyStats(entry: RitmoOnlinePlayer["history"][number]): RitmoSongStats | null {
+  return entry && typeof entry.perfect === "number" ? (entry as RitmoSongStats) : null;
 }
 
 export interface RitmoOnlineRoom {
@@ -310,6 +333,12 @@ export interface RitmoProgress {
   finished?: boolean;
   failed?: boolean;
   cursors: Record<string, number>;
+  maxPerfectStreak?: number;
+  early?: number;
+  late?: number;
+  avgOffset?: number;
+  holdsDone?: number;
+  holdsDropped?: number;
 }
 
 export const sendRitmoProgress = (code: string, progress: RitmoProgress) =>

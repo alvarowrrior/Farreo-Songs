@@ -19,6 +19,7 @@ import { createRitmoOnlineRoom, listRitmoRooms, ritmoRoomHref, type RitmoOpenRoo
 import { useFitHeight } from "@/lib/ritmo/useFitHeight";
 import { useRitmoLibrary } from "@/lib/ritmo/useRitmoLibrary";
 import { useRitmoUser } from "@/lib/ritmo/useRitmoUser";
+import FadeImg from "./FadeImg";
 import GlobalRankingCard from "./RitmoGlobalRanking";
 import PixelHeart from "./PixelHeart";
 import { difficultyLabel, prefsSummary, RitmoRules } from "./RitmoRules";
@@ -172,8 +173,7 @@ export default function RitmoHub() {
               <div key={r} className={hub.mosaicRow} data-dir={r % 2 ? "right" : "left"}>
                 {[...row, ...row].map((url, i) => (
                   <span key={i} className={hub.tile}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {url ? <img src={getMediaUrl(url)} alt="" loading="lazy" /> : <Music2Icon size={22} />}
+                    {url ? <FadeImg src={getMediaUrl(url)} loading="lazy" /> : <Music2Icon size={22} />}
                   </span>
                 ))}
               </div>
@@ -205,8 +205,7 @@ export default function RitmoHub() {
               return (
                 <span key={i} className={hub.stackRow} style={{ "--i": i } as CSSProperties}>
                   <span className={hub.stackCover}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {song?.iconUrl ? <img src={getMediaUrl(song.iconUrl)} alt="" /> : <ListMusicIcon size={14} />}
+                    {song?.iconUrl ? <FadeImg src={getMediaUrl(song.iconUrl)} /> : <ListMusicIcon size={14} />}
                   </span>
                   <span className={hub.stackName}>{song ? song.name : ""}</span>
                 </span>
@@ -287,8 +286,7 @@ export default function RitmoHub() {
                         >
                           <span className={hub.roomCover} aria-hidden="true">
                             {room.cover ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={getMediaUrl(room.cover)} alt="" />
+                              <FadeImg src={getMediaUrl(room.cover)} />
                             ) : (
                               <UsersIcon size={16} />
                             )}

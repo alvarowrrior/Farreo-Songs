@@ -416,3 +416,8 @@
 .online[data-screen="watch"] .dimStage {
   opacity: 0.18;
 }
+
+// Entre canciones: recuento, premios y tabla; hace falta mas ancho.
+.online .cardRanking[data-wide] {
+  width: min(820px, 100%);
+}

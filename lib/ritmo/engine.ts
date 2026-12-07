@@ -61,6 +61,17 @@ export interface RitmoStats {
   lives: number;
   /** Vidas perdidas en esta cancion. */
   livesLost: number;
+  /** Perfectos seguidos ahora y la mejor racha. */
+  perfectStreak: number;
+  maxPerfectStreak: number;
+  /** Aciertos no perfectos pulsados antes o despues de tiempo. */
+  early: number;
+  late: number;
+  /** Suma del desvio (ms, en valor absoluto) de todos los aciertos. */
+  offsetAbsSum: number;
+  /** Notas largas mantenidas hasta el final y soltadas antes. */
+  holdsDone: number;
+  holdsDropped: number;
 }
 
 export interface RitmoHud extends RitmoStats {
@@ -73,7 +84,7 @@ export interface RitmoResult extends RitmoHud {
   difficulty: RitmoDifficulty;
   /** Parte de la cancion jugada, de 0 a 1. */
   progress: number;
-  /** Velocidad de reproduccion (solo cuenta para el scoreboard a 1). */
+  /** Velocidad de reproduccion: en la clasificacion multiplica los puntos. */
   rate: number;
   grade: "S" | "A" | "B" | "C" | "D" | "F";
   /** Puntos alcanzados al final de cada tramo de la cancion (RITMO_TIMELINE_BUCKETS). */
@@ -313,6 +324,13 @@ const freshStats = (lives = 0): RitmoStats => ({
   health: START_HEALTH,
   lives,
   livesLost: 0,
+  perfectStreak: 0,
+  maxPerfectStreak: 0,
+  early: 0,
+  late: 0,
+  offsetAbsSum: 0,
+  holdsDone: 0,
+  holdsDropped: 0,
 });
 
 /**
@@ -710,7 +728,8 @@ export class RhythmEngine {
       best.hitAt = performance.now();
       // Distancia en tiempo de imagen: es la que se ve en pantalla.
       best.hitOffsetMs = best.t - this.renderMs();
-      this.registerHit(best, bestDiff);
+      // Positivo: se ha pulsado antes de tiempo.
+      this.registerHit(best, bestDiff, best.t - now);
     }
   }
 
@@ -731,6 +750,7 @@ export class RhythmEngine {
       } else {
         // Soltada antes de tiempo: el resto de la estela se apaga y se pierde el combo.
         n.dropped = true;
+        this.stats.holdsDropped++;
         n.credited = Math.max(n.credited, songMs - n.t);
         if (this.stats.combo > 0) {
           this.stats.combo = 0;
@@ -747,6 +767,7 @@ export class RhythmEngine {
     n.credited = n.sustain;
     n.holding = false;
     this.stats.score += HOLD_END_POINTS;
+    this.stats.holdsDone++;
   }
 
   // Chispas pequenas que suben desde el receptor mientras se mantiene una nota.
@@ -771,7 +792,7 @@ export class RhythmEngine {
     this.stats.health = Math.max(0, Math.min(100, this.stats.health + delta));
   }
 
-  private registerHit(note: PlayNote, absDiff: number) {
+  private registerHit(note: PlayNote, absDiff: number, signedDiff = 0) {
     note.hit = true;
     let key: JudgementKey = "ok";
     if (absDiff <= HIT_WINDOWS.perfect) key = "perfect";
@@ -781,6 +802,15 @@ export class RhythmEngine {
     this.stats[key as "perfect" | "good" | "ok"]++;
     this.stats.combo++;
     this.stats.maxCombo = Math.max(this.stats.maxCombo, this.stats.combo);
+    this.stats.offsetAbsSum += absDiff;
+    if (key === "perfect") {
+      this.stats.perfectStreak++;
+      this.stats.maxPerfectStreak = Math.max(this.stats.maxPerfectStreak, this.stats.perfectStreak);
+    } else {
+      this.stats.perfectStreak = 0;
+      if (signedDiff > 0) this.stats.early++;
+      else this.stats.late++;
+    }
     this.stats.score += j.pts + Math.min(this.stats.combo, 50) * 5;
     this.changeHealth(j.health);
     if (note.sustain > 0) note.holding = true;
@@ -799,6 +829,7 @@ export class RhythmEngine {
     this.cb.onJudge?.(note.index, 3);
     this.stats.miss++;
     this.stats.combo = 0;
+    this.stats.perfectStreak = 0;
     this.changeHealth(JUDGEMENTS.miss.health);
     this.judgement = { key: "miss", timer: 1, scale: 1.15 };
     if (this.stats.health <= 0 && !this.options.noFail) {

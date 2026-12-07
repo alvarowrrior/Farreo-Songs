@@ -7,7 +7,10 @@ import { useMusicPlayer } from "@/components/MusicPlayerProvider";
 import { getMediaUrl } from "@/lib/radioApi";
 import { loadRitmoChart, type RitmoChartState, type RitmoDifficulty } from "@/lib/ritmoCharts";
 import { prefetchAudio } from "@/lib/ritmo/audioFetch";
-import { KEY_TO_LANE, RhythmEngine, gradeFor, type RitmoResult, type RitmoState } from "@/lib/ritmo/engine";
+import { KEY_TO_LANE, RhythmEngine, type RitmoResult, type RitmoState } from "@/lib/ritmo/engine";
+import { mergeStats, personalBests, statsFromResult } from "@/lib/ritmo/stats";
+import RitmoFinale from "./RitmoFinale";
+import RitmoStatsTable from "./RitmoStatsTable";
 import { holdRitmoFocus, setRitmoKeyboardOwner, type RitmoRoom, type RitmoSong } from "@/lib/ritmo/launch";
 import RitmoBoard from "./RitmoBoard";
 import RitmoScoreReveal, { completeSteps } from "./RitmoScoreReveal";
@@ -71,23 +74,16 @@ function chartStatusText(state: RitmoChartState | null, elapsed: number, audio: 
   return "Cargando…";
 }
 
-/** Totales de la sala: puntos y precision ponderada por notas juzgadas. */
+/** Totales de la sala: puntos, precision ponderada y estadisticas sumadas. */
 function summarize(outcomes: SongOutcome[]) {
   const played = outcomes.filter((o): o is SongOutcome & { result: RitmoResult } => Boolean(o.result));
-  const stats = { score: 0, combo: 0, maxCombo: 0, perfect: 0, good: 0, ok: 0, miss: 0, health: 0, lives: 0, livesLost: 0 };
-  for (const { result } of played) {
-    stats.score += result.score;
-    stats.maxCombo = Math.max(stats.maxCombo, result.maxCombo);
-    stats.perfect += result.perfect;
-    stats.good += result.good;
-    stats.ok += result.ok;
-    stats.miss += result.miss;
-  }
-  const judged = stats.perfect + stats.good + stats.ok + stats.miss;
-  const accuracy = judged ? ((stats.perfect + stats.good * 0.75 + stats.ok * 0.45) / judged) * 100 : 0;
+  const merged = mergeStats(played.map((o) => statsFromResult(o.result)));
   const cleared = played.filter(({ result }) => !result.failed).length;
   const failed = played.some(({ result }) => result.failed);
-  return { stats, accuracy, cleared, failed, grade: judged ? (failed ? "F" : gradeFor(stats)) : "—" };
+  const judged = merged ? merged.perfect + merged.good + merged.ok + merged.miss : 0;
+  const acc = merged?.accuracy ?? 0;
+  const grade = !merged || !judged ? "—" : failed ? "F" : acc >= 95 ? "S" : acc >= 90 ? "A" : acc >= 80 ? "B" : acc >= 70 ? "C" : "D";
+  return { merged, score: merged?.score ?? 0, cleared, failed, grade };
 }
 
 export default function RitmoGame({
@@ -205,12 +201,20 @@ export default function RitmoGame({
       },
       onState(state: RitmoState) {
         if (state === "idle") {
-          setScreen("menu");
-          // En una sala, la siguiente cancion arranca sola si ya estaba lista.
+          // En una sala, la siguiente cancion arranca sola si ya estaba lista:
+          // se pasa de la carga a la cuenta atras sin enseñar el menu (si no,
+          // se ve un instante el boton de jugar y se desvanece solo).
           if (isRoom && requestedAtRef.current && Date.now() - requestedAtRef.current < AUTOSTART_WINDOW_MS) {
             requestedAtRef.current = 0;
-            void engine.start();
-          }
+            void engine.start().then(() => {
+              if (engine.state === "idle") setScreen("menu");
+            });
+            // Si el navegador no deja sonar el audio sin un gesto, start()
+            // se queda esperando: tras un momento se enseña el boton de jugar.
+            window.setTimeout(() => {
+              if (engineRef.current === engine && engine.state === "idle") setScreen("menu");
+            }, 1200);
+          } else setScreen("menu");
         } else if (state === "countdown" || state === "playing" || state === "failing") setScreen("playing");
         else if (state === "paused") setScreen("paused");
       },
@@ -399,7 +403,6 @@ export default function RitmoGame({
   if (!song) return null;
 
   const elapsed = processingSince ? now - processingSince : 0;
-  const total = result ? Math.max(1, result.perfect + result.good + result.ok + result.miss) : 1;
   const runOver = Boolean(result?.failed && !settings.noFail);
   const summary = screen === "summary" ? summarize(outcomes) : null;
   const roomScoreBefore = outcomes.reduce((sum, o) => sum + (o.result?.score ?? 0), 0);
@@ -618,25 +621,13 @@ export default function RitmoGame({
                   },
                 ]}
               />
-              <div className={styles.resultsMain}>
-                <div><span className={styles.statLabel}>Precisión</span><strong>{result.accuracy.toFixed(1)}%</strong></div>
-                <div><span className={styles.statLabel}>Combo máx.</span><strong>{result.maxCombo}x</strong></div>
-                {result.failed ? <div><span className={styles.statLabel}>Aguantaste</span><strong>{Math.round(result.progress * 100)}%</strong></div> : null}
-              </div>
-              <ul className={styles.breakdown}>
-                {([
-                  ["Perfecto", result.perfect, "perfect"],
-                  ["Bien", result.good, "good"],
-                  ["OK", result.ok, "ok"],
-                  ["Fallo", result.miss, "miss"],
-                ] as const).map(([label, count, key]) => (
-                  <li key={key} className={styles.breakdownRow} data-kind={key}>
-                    <span>{label}</span>
-                    <div className={styles.breakdownBar}><i style={{ transform: `scaleX(${count / total})` }} /></div>
-                    <b>{count}</b>
-                  </li>
-                ))}
-              </ul>
+              {result.failed ? (
+                <p className={styles.resultsSong}>Aguantaste el {Math.round(result.progress * 100)}% de la canción.</p>
+              ) : null}
+              <RitmoStatsTable
+                rows={[{ id: "me", name: song.name, me: true, stats: statsFromResult(result) }]}
+                hideLives={result.noFail || roomLives === 0}
+              />
               <div className={`${styles.actions} ${styles.actionsRow}`}>
                 {isRoom ? (
                   <>
@@ -662,56 +653,53 @@ export default function RitmoGame({
 
       <section className={styles.summary}>
         {summary && room ? (
-          <div className={`${styles.card} ${styles.cardSummary}`}>
-            <div className={styles.summaryHead}>
-              <div>
-                <span className={styles.gradeTitle} data-failed={summary.failed}>
-                  {summary.failed && !settings.noFail ? "HAS CAÍDO" : "SALA TERMINADA"}
-                </span>
-                <h2 className={styles.heading}>{room.title}</h2>
-              </div>
-              <span className={styles.gradeLetter} data-grade={summary.grade}>{summary.grade}</span>
-            </div>
-            <RitmoScoreReveal
-              title="Total de la sala"
-              className={styles.soloReveal}
-              countMs={Math.max(2400, Math.min(7000, outcomes.length * 900))}
-              stepLabels={outcomes.map((o, i) => `${i + 1}. ${o.song.name}`)}
-              entries={[
-                {
-                  id: "me",
-                  name: room.title,
-                  me: true,
-                  badge: summary.grade,
-                  steps: outcomes.reduce<number[]>((acc, o) => [...acc, (acc[acc.length - 1] ?? 0) + (o.result?.score ?? 0)], []),
-                },
+          <div className={styles.summaryScroll}>
+            <RitmoFinale
+              kicker={summary.failed && !settings.noFail ? "HAS CAÍDO" : "SALA TERMINADA"}
+              failed={summary.failed && !settings.noFail}
+              title={room.title}
+              players={[]}
+              solo={{ grade: summary.grade, cleared: summary.cleared, total: songs.length, points: summary.score }}
+              reveal={{
+                title: "Total de la sala",
+                countMs: Math.max(2400, Math.min(7000, outcomes.length * 900)),
+                stepLabels: outcomes.map((o, i) => `${i + 1}. ${o.song.name}`),
+                entries: [
+                  {
+                    id: "me",
+                    name: room.title,
+                    me: true,
+                    badge: summary.grade,
+                    steps: outcomes.reduce<number[]>((acc, o) => [...acc, (acc[acc.length - 1] ?? 0) + (o.result?.score ?? 0)], []),
+                  },
+                ],
+              }}
+              awardsTitle="Lo mejor de tu sala"
+              awards={personalBests(
+                outcomes.map((o, i) => ({ id: String(i), label: o.song.name, stats: o.result ? statsFromResult(o.result) : null })),
+              ).map((b) => ({ key: b.key, title: b.title, value: b.value, who: b.where }))}
+              statsTitle="Canción a canción"
+              hideLives={settings.noFail || roomLives === 0}
+              statsRows={[
+                ...outcomes.map((o, i) => ({
+                  id: `${o.song.id}:${i}`,
+                  name: `${i + 1}. ${o.song.name}`,
+                  sub: o.result ? `${o.result.grade} · ${o.result.score.toLocaleString("es-ES")} pts` : o.skipped ? "Saltada" : "Sin jugar",
+                  avatarUrl: o.song.iconUrl ? getMediaUrl(o.song.iconUrl) : null,
+                  out: !o.result,
+                  stats: o.result ? statsFromResult(o.result) : null,
+                })),
+                ...(summary.merged && outcomes.length > 1
+                  ? [{ id: "total", name: "Total", sub: `${summary.score.toLocaleString("es-ES")} pts`, summary: true, stats: summary.merged }]
+                  : []),
               ]}
+              actions={
+                <>
+                  <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={restartRoom}>Repetir sala</button>
+                  <button type="button" className={`${styles.btn} ${styles.btnGhost}`} onClick={onClose}>Salir</button>
+                </>
+              }
             />
-            <div className={styles.resultsMain}>
-              <div><span className={styles.statLabel}>Superadas</span><strong>{summary.cleared}/{songs.length}</strong></div>
-              <div><span className={styles.statLabel}>Precisión</span><strong>{summary.accuracy.toFixed(1)}%</strong></div>
-              <div><span className={styles.statLabel}>Combo máx.</span><strong>{summary.stats.maxCombo}x</strong></div>
-            </div>
-            <ol className={styles.summaryList}>
-              {outcomes.map((outcome, i) => (
-                <li key={`${outcome.song.id}:${i}`}>
-                  <span className={styles.summaryIndex}>{i + 1}</span>
-                  <span className={styles.summaryName}>{outcome.song.name}</span>
-                  {outcome.result ? (
-                    <>
-                      <b data-grade={outcome.result.grade}>{outcome.result.grade}</b>
-                      <span className={styles.summaryScore}>{outcome.result.score.toLocaleString("es-ES")}</span>
-                    </>
-                  ) : (
-                    <span className={styles.summarySkipped} title={outcome.skipped}>Saltada</span>
-                  )}
-                </li>
-              ))}
-            </ol>
-            <div className={`${styles.actions} ${styles.actionsRow}`}>
-              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={restartRoom}>Repetir sala</button>
-              <button type="button" className={`${styles.btn} ${styles.btnGhost}`} onClick={onClose}>Salir</button>
-            </div>
           </div>
         ) : null}
       </section>
