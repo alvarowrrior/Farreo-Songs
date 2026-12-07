@@ -421,3 +421,91 @@
 .online .cardRanking[data-wide] {
   width: min(820px, 100%);
 }
+
+// --- Rivales en movil: fichas arriba con puesto y puntos en vivo -------------
+
+.rivalChips {
+  position: absolute;
+  top: calc(84px + env(safe-area-inset-top));
+  left: 12px;
+  right: 12px;
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.22s ease, visibility 0.22s;
+
+  li {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px 4px 4px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+
+  li[data-out] {
+    opacity: 0.45;
+  }
+}
+
+.online:is([data-screen="playing"], [data-screen="watch"]) .rivalChips {
+  opacity: 1;
+  visibility: visible;
+}
+
+.rivalRank {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--rr-green);
+  color: #04130a;
+  font-size: 0.66rem;
+  font-weight: 900;
+}
+
+.rivalName {
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rivalScore {
+  color: var(--rr-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+// En partida la X de opciones va arriba a la derecha (abajo estan los pulgares).
+.online[data-view="track"][data-screen="playing"] .exit {
+  top: calc(116px + env(safe-area-inset-top));
+  bottom: auto;
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+  .rivalChips {
+    top: auto;
+    bottom: 10px;
+    left: auto;
+    right: 12px;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
+  .online[data-view="track"][data-screen="playing"] .exit {
+    top: 56px;
+    right: 12px;
+  }
+}

@@ -11,6 +11,7 @@ import {
   CompassIcon,
   DicesIcon,
   Disc3Icon,
+  Gamepad2Icon,
   Globe2Icon,
   GripVerticalIcon,
   HeartIcon,
@@ -41,6 +42,7 @@ import {
   WifiOffIcon,
   XIcon,
 } from "lucide-react";
+import Link from "next/link";
 import SongArtwork from "@/components/SongArtwork";
 import YouTubeSongImport from "@/components/YouTubeSongImport";
 import { lookupYoutubeTracks } from "@/lib/youtubeTracks";
@@ -2637,6 +2639,17 @@ export default function MobilePage() {
               </button>
             )}
           </div>
+
+          <Link href="/ritmo" className="mobile-farreo__ritmo">
+            <span className="mobile-farreo__ritmo-icon" aria-hidden="true">
+              <Gamepad2Icon size={22} />
+            </span>
+            <span className="mobile-farreo__ritmo-text">
+              <strong>Ritmo</strong>
+              <small>Toca al compás de tus canciones, solo o con amigos</small>
+            </span>
+            <ArrowUpIcon size={18} className="mobile-farreo__ritmo-arrow" aria-hidden="true" />
+          </Link>
 
           {recommendations && (
             <div className="mobile-farreo__recommendation-block">

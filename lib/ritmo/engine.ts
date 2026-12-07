@@ -45,6 +45,13 @@ const GREEN = "#1ed760";
 const COUNTDOWN_MS = 2400;
 const FAIL_MS = 1100;
 const FONT = "Inter, system-ui, sans-serif";
+/** Pista en perspectiva (movil): ms que tarda una nota en llegar desde el horizonte a velocidad 1. */
+const TRACK_LEAD_MS = 1400;
+/** Escala de la pista en el horizonte: perspectiva suave para leer bien el tiempo. */
+const TRACK_FAR_SCALE = 0.42;
+
+/** flat: carriles rectos con flechas (PC). track: pista en perspectiva con discos (tactil). */
+export type RitmoView = "flat" | "track";
 
 export type RitmoState = "loading" | "idle" | "countdown" | "playing" | "paused" | "failing" | "ended";
 
@@ -152,6 +159,25 @@ interface Layout {
   discY: number;
   discRadius: number;
   pxPerMs: number;
+  /** Solo en la vista en perspectiva. */
+  track?: TrackLayout;
+}
+
+interface TrackLayout {
+  /** Ancho de la pista en la linea de toque y su borde izquierdo. */
+  bw: number;
+  x0: number;
+  cx: number;
+  hitY: number;
+  /** Linea del horizonte (donde nacen las notas) y punto de fuga. */
+  yFar: number;
+  vy: number;
+  zF: number;
+  lead: number;
+  /** Radio de una nota al llegar a la linea. */
+  r0: number;
+  /** Por encima de esta altura los toques no cuentan (HUD). */
+  touchTop: number;
 }
 
 export function computeAccuracy(stats: RitmoStats) {
@@ -261,6 +287,58 @@ function makeGlowSprite(size: number, color: string, dpr: number): Sprite {
   g.fillStyle = grad;
   g.fillRect(0, 0, size, size);
   return { canvas: c, dim: size };
+}
+
+/** Nota de la pista en perspectiva: un vinilo del color del carril, tumbado y con canto. */
+function makeVinylSprite(radius: number, color: string, dpr: number): Sprite {
+  const dim = radius * 2.3;
+  const { c, g } = makeCanvas(dim, dpr);
+  const cx = dim / 2;
+  const ry = radius * 0.58;
+  const th = radius * 0.22;
+  const cy = dim / 2 - th / 2;
+  // Canto (cara lateral) mas oscuro.
+  g.fillStyle = shade(color, 0.5);
+  g.beginPath();
+  g.ellipse(cx, cy + th, radius, ry, 0, 0, Math.PI);
+  g.lineTo(cx - radius, cy);
+  g.ellipse(cx, cy, radius, ry, 0, Math.PI, 0, true);
+  g.fill();
+  const face = g.createLinearGradient(cx, cy - ry, cx, cy + ry);
+  face.addColorStop(0, shade(color, 1.28));
+  face.addColorStop(0.55, color);
+  face.addColorStop(1, shade(color, 0.8));
+  g.fillStyle = face;
+  g.beginPath();
+  g.ellipse(cx, cy, radius, ry, 0, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = "rgba(0,0,0,0.2)";
+  g.lineWidth = Math.max(1, radius * 0.04);
+  for (const k of [0.86, 0.72, 0.58]) {
+    g.beginPath();
+    g.ellipse(cx, cy, radius * k, ry * k, 0, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.lineCap = "round";
+  g.strokeStyle = "rgba(255,255,255,0.8)";
+  g.lineWidth = Math.max(1.5, radius * 0.09);
+  g.beginPath();
+  g.ellipse(cx, cy, radius * 0.8, ry * 0.8, 0, Math.PI * 1.15, Math.PI * 1.55);
+  g.stroke();
+  g.strokeStyle = "rgba(255,255,255,0.55)";
+  g.lineWidth = Math.max(1, radius * 0.05);
+  g.beginPath();
+  g.ellipse(cx, cy, radius * 0.985, ry * 0.985, 0, Math.PI * 1.08, Math.PI * 1.9);
+  g.stroke();
+  g.fillStyle = "#0b0b0b";
+  g.beginPath();
+  g.ellipse(cx, cy, radius * 0.3, ry * 0.3, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "#ffffff";
+  g.beginPath();
+  g.ellipse(cx, cy, radius * 0.1, ry * 0.1, 0, 0, Math.PI * 2);
+  g.fill();
+  return { canvas: c, dim };
 }
 
 function makeDiscSprite(radius: number, dpr: number, font: string): Sprite {
@@ -389,6 +467,8 @@ export class RhythmEngine {
   state: RitmoState = "loading";
   /** El disco lo pinta otra capa (el disco 3D): fondo transparente y sin disco 2D. */
   externalDisc = false;
+  /** Vista de la pista: la cambia la pantalla segun el dispositivo (ver setView). */
+  view: RitmoView = "flat";
   chart: RitmoChart | null = null;
   stats: RitmoStats = freshStats();
   options: RitmoOptions = { difficulty: "hard", noFail: false, rate: 1, speed: 1, offset: readRitmoSync().input, visualOffset: readRitmoSync().visual, lives: 0 };
@@ -414,6 +494,8 @@ export class RhythmEngine {
   private pressed = [false, false, false, false];
   private laneFlash = [0, 0, 0, 0];
   private rings: { x: number; y: number; life: number; color: string; size: number }[] = [];
+  /** Luz que sube por el carril tras un acierto (vista en perspectiva). */
+  private packets: { lane: number; life: number }[] = [];
   private particles: { x: number; y: number; vx: number; vy: number; life: number; color: string; size?: number; decay?: number }[] = [];
   private frameDt = 0;
   private timeline: number[] = [];
@@ -706,13 +788,17 @@ export class RhythmEngine {
 
   // --- Entrada ---------------------------------------------------------
 
-  press(lane: number) {
+  /**
+   * `lagMs`: tiempo desde que ocurrio el toque/tecla hasta ahora (event.timeStamp).
+   * Se descuenta para juzgar el momento real del gesto; las ventanas son las mismas.
+   */
+  press(lane: number, lagMs = 0) {
     if (this.state === "failing") return;
     this.pressed[lane] = true;
     this.laneFlash[lane] = Math.max(this.laneFlash[lane], 0.6);
     if (this.state !== "playing") return;
 
-    const now = this.songMs();
+    const now = this.songMs() - Math.max(0, Math.min(100, lagMs)) * this.currentRate;
     let best: PlayNote | null = null;
     let bestDiff = Infinity;
     for (const n of this.notes) {
@@ -821,6 +907,7 @@ export class RhythmEngine {
     const x = this.laneX(L, note.lane);
     const color = LANE_COLORS[note.lane];
     this.rings.push({ x, y: L.receptorY, life: 1, color, size: L.arrow });
+    if (L.track) this.packets.push({ lane: note.lane, life: 1 });
     if (key === "perfect") this.spawnParticles(x, L.receptorY, color);
     this.emitHud();
   }
@@ -950,6 +1037,10 @@ export class RhythmEngine {
       this.rings[i].life -= dt * 3.2;
       if (this.rings[i].life <= 0) this.rings.splice(i, 1);
     }
+    for (let i = this.packets.length - 1; i >= 0; i--) {
+      this.packets[i].life -= dt * 2.4;
+      if (this.packets[i].life <= 0) this.packets.splice(i, 1);
+    }
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.x += p.vx * dt;
@@ -981,11 +1072,37 @@ export class RhythmEngine {
     this.render(this.renderMs());
   }
 
+  /** Cambia entre carriles rectos (PC) y pista en perspectiva (tactil). */
+  setView(view: RitmoView) {
+    if (view === this.view) return;
+    this.view = view;
+    this.sprites = null;
+    this.layoutCache = null;
+    this.render(this.renderMs());
+  }
+
+  /**
+   * Carril bajo un punto de la pantalla (coordenadas del canvas en px CSS), o -1.
+   * En la pista en perspectiva cada carril es una columna entera, mucho mas alta
+   * que la plataforma que se ve: los pulgares pueden tocar mas arriba.
+   */
+  laneAt(x: number, y: number) {
+    if (!this.width) return -1;
+    const L = this.layout();
+    const T = L.track;
+    if (T) {
+      if (y < T.touchTop) return -1;
+      return Math.max(0, Math.min(3, Math.floor((x - T.x0) / (T.bw / 4))));
+    }
+    return Math.max(0, Math.min(3, Math.floor((x - L.x + L.gap / 2) / (L.lane + L.gap))));
+  }
+
   private layout(): Layout {
-    const key = `${this.width}x${this.height}:${this.options.speed}`;
+    const key = `${this.width}x${this.height}:${this.options.speed}:${this.view}`;
     if (this.layoutCache && this.layoutCache.key === key) return this.layoutCache;
     const W = this.width;
     const H = this.height;
+    if (this.view === "track") return (this.layoutCache = this.trackLayout(key, W, H));
     const side = Math.max(16, W * 0.05);
     const lane = Math.max(34, Math.min(88, Math.min(W - side * 2, 440) / 4.42, H * 0.14));
     const gap = lane * 0.14;
@@ -1009,6 +1126,43 @@ export class RhythmEngine {
     return this.layoutCache;
   }
 
+  private trackLayout(key: string, W: number, H: number): Layout {
+    const land = W > H * 1.2;
+    const bw = land ? Math.min(W * 0.6, 560) : Math.min(W - 24, 520);
+    const hitY = land ? H - Math.max(84, H * 0.24) : H - Math.max(150, H * 0.19);
+    const yFar = land ? Math.max(44, H * 0.13) : Math.max(150, H * 0.22);
+    const vy = (yFar - hitY * TRACK_FAR_SCALE) / (1 - TRACK_FAR_SCALE);
+    const lane = bw / 4;
+    const r0 = Math.min(lane * 0.36, land ? 40 : 36);
+    return {
+      key,
+      W,
+      H,
+      lane,
+      gap: 0,
+      highway: bw,
+      arrow: r0 * 2,
+      receptorY: hitY,
+      x: (W - bw) / 2,
+      discX: W / 2,
+      discY: yFar,
+      discRadius: Math.min(W * 0.26, H * 0.2),
+      pxPerMs: 0,
+      track: {
+        bw,
+        x0: (W - bw) / 2,
+        cx: W / 2,
+        hitY,
+        yFar,
+        vy,
+        zF: 1 / TRACK_FAR_SCALE - 1,
+        lead: TRACK_LEAD_MS / Math.max(0.5, this.options.speed),
+        r0,
+        touchTop: land ? H * 0.18 : H * 0.16,
+      },
+    };
+  }
+
   private laneX(L: Layout, lane: number) {
     return L.x + lane * (L.lane + L.gap) + L.lane / 2;
   }
@@ -1020,7 +1174,7 @@ export class RhythmEngine {
     const sp = { note: [] as Sprite[], receptor: [] as Sprite[], receptorOn: [] as Sprite[], glow: [] as Sprite[], disc: null as Sprite | null };
     for (let lane = 0; lane < 4; lane++) {
       const c = LANE_COLORS[lane];
-      sp.note.push(makeArrowSprite(size, lane, dpr, NOTE_STYLE(c)));
+      sp.note.push(L.track ? makeVinylSprite(L.track.r0, c, dpr) : makeArrowSprite(size, lane, dpr, NOTE_STYLE(c)));
       sp.receptor.push(makeArrowSprite(size, lane, dpr, { fill: "rgba(255,255,255,0.035)", stroke: "#3a3a3a", strokeWidth: size * 0.06 }));
       sp.receptorOn.push(makeArrowSprite(size, lane, dpr, RECEPTOR_ON_STYLE(c)));
       sp.glow.push(makeGlowSprite(size * 2.2, c, dpr));
@@ -1044,6 +1198,10 @@ export class RhythmEngine {
     const ctx = this.ctx;
     const L = this.layout();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (L.track) {
+      this.renderTrack(L, L.track, songMs);
+      return;
+    }
 
     this.drawBackground(L);
     this.drawDisc(L);
@@ -1202,11 +1360,277 @@ export class RhythmEngine {
     }
   }
 
+  // --- Pista en perspectiva (tactil) ---------------------------------------
+  // Mismo juego que la vista plana: mismos colores, juicios, combo, pulso de
+  // fondo y efectos de golpe, adaptados a una pista que viene hacia el jugador.
+
+  /** Escala y altura en pantalla de un punto que llegara a la linea dentro de `dMs`. */
+  private project(T: TrackLayout, dMs: number) {
+    const z = Math.max(-0.25, dMs / T.lead) * T.zF;
+    const s = 1 / (1 + z);
+    return { s, y: T.vy + (T.hitY - T.vy) * s };
+  }
+
+  private renderTrack(L: Layout, T: TrackLayout, songMs: number) {
+    const ctx = this.ctx;
+    this.drawBackground(L);
+    this.drawDisc(L);
+    this.drawTrack(L, T, songMs);
+
+    // Ondas del acierto: anillos tumbados sobre la pista.
+    for (const r of this.rings) {
+      const k = 1 - r.life;
+      ctx.globalAlpha = r.life * 0.9;
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = 5 * r.life;
+      ctx.beginPath();
+      ctx.ellipse(r.x, r.y, T.r0 * (1 + k * 1.3), T.r0 * 0.6 * (1 + k * 1.3), 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (const p of this.particles) {
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = p.color;
+      const s = p.size ? p.size * (0.4 + p.life * 0.6) : 5 * p.life + 1;
+      ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
+    }
+    ctx.globalAlpha = 1;
+
+    this.drawJudgement(L);
+    if (this.state === "countdown") this.drawCountdown(L);
+    if (this.state === "failing") this.drawFailFlash(L);
+  }
+
+  private drawTrack(L: Layout, T: TrackLayout, songMs: number) {
+    const ctx = this.ctx;
+    const sp = this.sprites!;
+    const flash = this.laneFlash;
+    const pulse = this.beatPulse;
+    const low = (!this.options.noFail && this.stats.health < 25 && this.state === "playing") || this.state === "failing";
+    const rail = low ? "#ff4b4b" : GREEN;
+    const far = this.project(T, T.lead);
+    const near = this.project(T, -T.lead * 0.25);
+    const edge = (u: number, s: number) => T.cx + u * s;
+    const quad = (a: number, b: number, s0: number, y0: number, s1: number, y1: number) => {
+      ctx.beginPath();
+      ctx.moveTo(edge(a, s0), y0);
+      ctx.lineTo(edge(b, s0), y0);
+      ctx.lineTo(edge(b, s1), y1);
+      ctx.lineTo(edge(a, s1), y1);
+      ctx.closePath();
+    };
+    const half = T.bw / 2;
+    const q = T.bw / 4;
+
+    // Suelo de cristal oscuro: tapa la parte baja del disco (se pone tras el horizonte).
+    const floor = ctx.createLinearGradient(0, far.y, 0, L.H);
+    floor.addColorStop(0, "rgba(8,8,10,0.82)");
+    floor.addColorStop(0.45, "rgba(5,5,6,0.92)");
+    floor.addColorStop(1, "rgba(3,3,3,0.97)");
+    ctx.fillStyle = floor;
+    quad(-half, half, far.s, far.y, near.s, near.y);
+    ctx.fill();
+    // Reflejo verde del pulso en el centro del suelo.
+    const refl = ctx.createLinearGradient(0, far.y, 0, T.hitY);
+    refl.addColorStop(0, low ? `rgba(255,75,75,${0.16 + pulse * 0.12})` : `rgba(30,215,96,${0.14 + pulse * 0.12})`);
+    refl.addColorStop(1, "rgba(30,215,96,0)");
+    ctx.fillStyle = refl;
+    quad(-half * 0.6, half * 0.6, far.s, far.y, near.s, near.y);
+    ctx.fill();
+
+    // Haz de cada carril: tenue siempre, intenso al pulsar.
+    for (let lane = 0; lane < 4; lane++) {
+      const grad = ctx.createLinearGradient(0, far.y, 0, T.hitY);
+      grad.addColorStop(0, "rgba(0,0,0,0)");
+      grad.addColorStop(1, LANE_COLORS[lane]);
+      ctx.globalAlpha = 0.05 + flash[lane] * 0.32;
+      ctx.fillStyle = grad;
+      quad((lane - 2) * q, (lane - 1) * q, far.s, far.y, near.s, near.y);
+      ctx.fill();
+    }
+    // Luz que sube por el carril tras un acierto.
+    for (const p of this.packets) {
+      const k = 1 - p.life;
+      const a = this.project(T, T.lead * k * 0.85);
+      const b = this.project(T, T.lead * k * 0.85 + 150);
+      ctx.globalAlpha = p.life * 0.6;
+      ctx.fillStyle = LANE_COLORS[p.lane];
+      quad((p.lane - 2) * q, (p.lane - 1) * q, b.s, b.y, a.s, a.y);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Lineas de pulso (beats reales del chart): la verde marca cada compas.
+    const beats = this.pulseBeats;
+    for (let i = Math.max(0, this.beatIndex - 2); i < beats.length; i++) {
+      const d = beats[i] - songMs;
+      if (d < -120) continue;
+      if (d > T.lead) break;
+      const p = this.project(T, d);
+      const bar = i % 4 === 0;
+      ctx.globalAlpha = (bar ? 0.42 : 0.1) * Math.min(1, (T.lead - d) / 300);
+      ctx.strokeStyle = bar ? rail : "#ffffff";
+      ctx.lineWidth = (bar ? 2.4 : 1.2) * p.s;
+      ctx.beginPath();
+      ctx.moveTo(edge(-half, p.s), p.y);
+      ctx.lineTo(edge(half, p.s), p.y);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Separadores y railes que laten con el ritmo (el mismo pulso del fondo de PC).
+    ctx.strokeStyle = "rgba(255,255,255,0.08)";
+    ctx.lineWidth = 1;
+    for (const u of [-q, 0, q]) {
+      ctx.beginPath();
+      ctx.moveTo(edge(u, far.s), far.y);
+      ctx.lineTo(edge(u, near.s), near.y);
+      ctx.stroke();
+    }
+    for (const side of [-1, 1]) {
+      const grad = ctx.createLinearGradient(0, far.y, 0, near.y);
+      grad.addColorStop(0, "rgba(0,0,0,0)");
+      grad.addColorStop(1, rail);
+      ctx.strokeStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(edge(side * half, far.s), far.y);
+      ctx.lineTo(edge(side * half, near.s), near.y);
+      ctx.globalAlpha = 0.18 + pulse * 0.3;
+      ctx.lineWidth = 9 + pulse * 7;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 2.4 + pulse * 1.6;
+      ctx.stroke();
+    }
+
+    // Notas visibles (misma logica que la vista plana: deslizamiento de la cabeza, soltadas, falladas).
+    const nowPerf = performance.now();
+    const visible: { n: PlayNote; head: number; alpha: number }[] = [];
+    for (const n of this.notes) {
+      const dt = n.t - songMs;
+      if (dt > T.lead) break;
+      if (n.t + n.sustain - songMs < -400) continue;
+      if (n.hit && !n.holding && !n.dropped) continue;
+      if (n.missed && songMs - n.t > 320) continue;
+      let head = dt;
+      if (n.holding) {
+        const p = Math.min(1, (nowPerf - n.hitAt) / HEAD_SLIDE_MS);
+        const slide = n.hitOffsetMs * Math.pow(1 - p, 3);
+        head = slide > 0 ? Math.min(Math.max(0, dt), slide) : 0;
+      } else if (n.dropped) {
+        head = n.t + n.credited - songMs;
+      }
+      visible.push({ n, head, alpha: n.missed ? 0.28 : 1 });
+    }
+
+    // Notas largas: cinta que se estrecha hacia el fondo.
+    for (const v of visible) {
+      const n = v.n;
+      if (n.sustain <= 0) continue;
+      const h = this.project(T, v.head);
+      const t = this.project(T, Math.min(T.lead, n.t + n.sustain - songMs));
+      if (h.y - t.y <= 1) continue;
+      const color = n.dropped ? "#6b6b6b" : LANE_COLORS[n.lane];
+      const u = (n.lane - 1.5) * q;
+      const tape = (k: number) => {
+        const w0 = T.r0 * 0.5 * k * h.s;
+        const w1 = T.r0 * 0.5 * k * t.s;
+        ctx.beginPath();
+        ctx.moveTo(edge(u, h.s) - w0, h.y);
+        ctx.lineTo(edge(u, t.s) - w1, t.y);
+        ctx.lineTo(edge(u, t.s) + w1, t.y);
+        ctx.lineTo(edge(u, h.s) + w0, h.y);
+        ctx.closePath();
+        ctx.fill();
+      };
+      const a = n.dropped ? 0.3 : v.alpha;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = a * (n.holding ? 0.25 : 0.12);
+      tape(1.6);
+      ctx.globalAlpha = a * (n.holding ? 0.88 : 0.55);
+      tape(1);
+      if (!n.dropped) {
+        ctx.fillStyle = "#ffffff";
+        ctx.globalAlpha = a * (n.holding ? 0.8 : 0.35);
+        tape(0.22);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // Receptores: lentes de luz tumbadas sobre la linea de toque.
+    for (let lane = 0; lane < 4; lane++) {
+      const x = this.laneX(L, lane);
+      const f = Math.min(1, flash[lane] + (this.pressed[lane] ? 0.5 : 0));
+      const r = T.r0 * 1.05;
+      if (f > 0.05) this.blit(sp.glow[lane], x, T.hitY, f * 0.6, 1.1);
+      const lens = ctx.createRadialGradient(x, T.hitY, 0, x, T.hitY, r);
+      lens.addColorStop(0, f > 0.4 ? `${LANE_COLORS[lane]}88` : `${LANE_COLORS[lane]}22`);
+      lens.addColorStop(1, `${LANE_COLORS[lane]}00`);
+      ctx.fillStyle = lens;
+      ctx.beginPath();
+      ctx.ellipse(x, T.hitY, r, r * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = LANE_COLORS[lane];
+      ctx.globalAlpha = 0.55 + f * 0.45;
+      ctx.lineWidth = 2.5 + f * 2.5;
+      ctx.stroke();
+      ctx.globalAlpha = 0.3;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(x, T.hitY, r * 0.62, r * 0.37, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // Discos, del mas lejano al mas cercano.
+    for (let i = visible.length - 1; i >= 0; i--) {
+      const v = visible[i];
+      const n = v.n;
+      if (n.dropped) continue;
+      if (n.holding && Math.min(1, (nowPerf - n.hitAt) / HEAD_SLIDE_MS) >= 1) continue;
+      const p = this.project(T, n.holding ? v.head : n.t - songMs);
+      if (p.y < far.y - 2) continue;
+      const fade = Math.min(1, (T.lead - (n.t - songMs)) / 260);
+      const x = edge((n.lane - 1.5) * q, p.s);
+      this.blit(sp.glow[n.lane], x, p.y, 0.3 * v.alpha * fade, p.s * 0.9);
+      this.blit(sp.note[n.lane], x, p.y, v.alpha * fade, p.s);
+    }
+
+    // Plataformas: marcan los carriles abajo; la zona de toque real es toda la columna.
+    const top = T.hitY + T.r0 * 0.62 + 12;
+    const h = L.H - top - 12;
+    if (h > 18) {
+      for (let lane = 0; lane < 4; lane++) {
+        const f = Math.min(1, flash[lane] + (this.pressed[lane] ? 0.5 : 0));
+        const x = T.x0 + q * lane + 5;
+        const w = q - 10;
+        const grad = ctx.createLinearGradient(0, top, 0, top + h);
+        grad.addColorStop(0, `${LANE_COLORS[lane]}${f > 0.4 ? "66" : "22"}`);
+        grad.addColorStop(1, `${LANE_COLORS[lane]}05`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(x, top, w, h, 20);
+        ctx.fill();
+        ctx.strokeStyle = LANE_COLORS[lane];
+        ctx.globalAlpha = 0.25 + f * 0.7;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.globalAlpha = 0.5 + f * 0.5;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x + 18, top + 1, Math.max(0, w - 36), 1.5);
+        ctx.fillStyle = LANE_COLORS[lane];
+        ctx.beginPath();
+        ctx.arc(x + w / 2, top + Math.min(h / 2, 36), 4 + f * 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+
   private drawJudgement(L: Layout) {
     const ctx = this.ctx;
     const j = this.judgement;
     const cx = L.W / 2;
-    const cy = L.receptorY + L.lane * 2.4;
+    const cy = L.track ? L.track.hitY - Math.max(150, L.H * 0.22) : L.receptorY + L.lane * 2.4;
 
     if (j.timer > 0 && j.key) {
       const info = JUDGEMENTS[j.key];
