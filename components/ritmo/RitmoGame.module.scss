@@ -1055,8 +1055,9 @@
     z-index: -2;
   }
 
+  // Centro del disco sobre el final de la pista (yFar en el motor).
   .disc {
-    inset: 0 0 auto;
+    inset: 3.5% 0 auto;
     height: max(260px, 40%);
   }
 

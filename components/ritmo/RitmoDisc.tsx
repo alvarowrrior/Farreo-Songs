@@ -57,12 +57,16 @@ function holeMask() {
   return new THREE.CanvasTexture(canvas);
 }
 
+/** En la pista tactil el disco es algo mayor: es el origen de los carriles. */
+const FLAT_SCALE = 1.25;
+
 export default function RitmoDisc({
   artworkUrl,
   bpm,
   motion,
   className,
   onUnavailable,
+  flat = false,
 }: {
   artworkUrl?: string | null;
   bpm: number;
@@ -71,10 +75,13 @@ export default function RitmoDisc({
   className?: string;
   /** Sin WebGL: el juego vuelve a su disco 2D. */
   onUnavailable?: () => void;
+  /** Pista tactil en perspectiva: disco recto y tumbado en el plano de los carriles. */
+  flat?: boolean;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const bpmRef = useRef(bpm);
   const motionRef = useRef(motion);
+  const flatRef = useRef(flat);
   const unavailableRef = useRef(onUnavailable);
   const faceRef = useRef<{ material: THREE.MeshStandardMaterial; fallback: THREE.Texture; renderer: THREE.WebGLRenderer } | null>(null);
   const loadedRef = useRef<THREE.Texture | null>(null);
@@ -82,6 +89,7 @@ export default function RitmoDisc({
   useEffect(() => {
     bpmRef.current = bpm;
     motionRef.current = motion;
+    flatRef.current = flat;
     unavailableRef.current = onUnavailable;
   });
 
@@ -188,6 +196,8 @@ export default function RitmoDisc({
     const red = new THREE.Color(0xff4b4b);
 
     let lastSize = { width: 0, height: 0 };
+    let baseScale = 1;
+    let appliedFlat = false;
     const resize = () => {
       const { width, height } = host.getBoundingClientRect();
       if (width <= 0 || height <= 0) return;
@@ -197,7 +207,8 @@ export default function RitmoDisc({
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       // En pantallas estrechas el disco se encoge para seguir viendose entero.
-      pivot.scale.setScalar(Math.min(0.78, Math.max(0.5, camera.aspect * 0.45)));
+      baseScale = Math.min(0.78, Math.max(0.5, camera.aspect * 0.45));
+      pivot.scale.setScalar(baseScale * (appliedFlat ? FLAT_SCALE : 1));
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -219,6 +230,17 @@ export default function RitmoDisc({
 
       // Luz fija (sin latido); solo cambia a rojo con poca vida.
       tintLight.color.copy(state.low ? red : green);
+      // Camara segun la vista: en la pista tactil, mas baja (mismo angulo rasante
+      // que los carriles) y sin ladeo, centrado con la pista.
+      const flatView = flatRef.current;
+      if (flatView !== appliedFlat) {
+        appliedFlat = flatView;
+        if (flatView) camera.position.set(0, 3.1, 8.9);
+        else camera.position.set(0, 6.4, 6.6);
+        camera.lookAt(0, -0.6, 0);
+        pivot.rotation.z = flatView ? 0 : -0.12;
+        pivot.scale.setScalar(baseScale * (flatView ? FLAT_SCALE : 1));
+      }
       renderer.render(scene, camera);
     };
     frame = requestAnimationFrame(render);

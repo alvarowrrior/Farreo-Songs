@@ -500,7 +500,7 @@ export default function RitmoOnlineGame({
       {touch && song?.iconUrl ? (
         <div className={game.coverBg} style={{ backgroundImage: `url("${getMediaUrl(song.iconUrl)}")` }} aria-hidden="true" />
       ) : null}
-      <RitmoDisc className={game.disc} artworkUrl={song?.iconUrl} bpm={chart ? Math.round(chart.bpm) : 0} motion={() => engineRef.current?.discMotion() ?? null} />
+      <RitmoDisc className={game.disc} flat={touch} artworkUrl={song?.iconUrl} bpm={chart ? Math.round(chart.bpm) : 0} motion={() => engineRef.current?.discMotion() ?? null} />
       <canvas ref={canvasRef} className={`${game.stage} ${styles.dimStage}`} aria-hidden="true" />
 
       <div className={game.progress} aria-hidden="true">

@@ -426,6 +426,7 @@ export default function RitmoGame({
       ) : null}
       <RitmoDisc
         className={styles.disc}
+        flat={touch}
         artworkUrl={song.iconUrl}
         bpm={bpm}
         motion={discMotion}
