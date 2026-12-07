@@ -1049,12 +1049,19 @@
 }
 
 .root[data-view="track"] {
+  // El disco va por encima de la pista: los carriles y las notas salen de el.
+  // Fondo y pista bajan a capas negativas; el HUD y los menus siguen encima.
+  .coverBg {
+    z-index: -2;
+  }
+
   .disc {
     inset: 0 0 auto;
     height: max(260px, 40%);
   }
 
   .stage {
+    z-index: -1;
     touch-action: none;
   }
 
