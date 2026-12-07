@@ -1,0 +1,77 @@
+// Rejilla de iconos de perfil (dialogo de cuenta nueva, /perfil y /mobile).
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: 8px;
+
+  button {
+    position: relative;
+    aspect-ratio: 1;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    background: #1b1b1b;
+    color: #8a8a8a;
+    cursor: pointer;
+    transition: transform 0.15s ease, border-color 0.15s ease;
+
+    &:hover:not(:disabled) {
+      transform: scale(1.07);
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+
+    &[aria-checked="true"] {
+      border-color: #1ed760;
+      box-shadow: 0 0 0 3px rgba(30, 215, 96, 0.2);
+    }
+
+    img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+      display: block;
+    }
+  }
+}
+
+.none {
+  display: grid;
+  place-items: center;
+}
+
+.tag {
+  position: absolute;
+  left: -3px;
+  bottom: -3px;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #f2f2f2;
+  color: #121212;
+  font-size: 0.6rem;
+  font-weight: 900;
+}
+
+.check {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  padding: 2px;
+  border-radius: 50%;
+  background: #1ed760;
+  color: #04130a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grid button {
+    transition: none;
+  }
+}

@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { RadioIcon, ShieldIcon } from "lucide-react";
 import { auth } from "../lib/firebase";
+import { PROFILE_CHANGED_EVENT } from "@/lib/profileSetup";
 
 const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "").split(",");
 
@@ -35,13 +36,20 @@ function Avatar({ user }: { user: User }) {
 
 export default function Header() {
   const [user, setUser] = useState<User | null>(null);
+  const [, bumpProfile] = useReducer((n: number) => n + 1, 0);
   const [menuOpen, setMenuOpen] = useState(false);
   const isAdmin = user?.email ? ADMIN_EMAILS.includes(user.email) : false;
 
   useEffect(() => {
     if (!auth) return;
     const unsub = onAuthStateChanged(auth, (u) => setUser(u));
-    return () => unsub();
+    // Al cambiar nombre o foto, Firebase actualiza el mismo objeto: se fuerza el repintado.
+    const refresh = () => bumpProfile();
+    window.addEventListener(PROFILE_CHANGED_EVENT, refresh);
+    return () => {
+      unsub();
+      window.removeEventListener(PROFILE_CHANGED_EVENT, refresh);
+    };
   }, []);
 
   async function logout() {

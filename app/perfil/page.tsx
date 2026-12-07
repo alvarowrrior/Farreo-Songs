@@ -3,12 +3,14 @@
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { onAuthStateChanged, updateProfile, type User } from "firebase/auth";
+import { onAuthStateChanged, type User } from "firebase/auth";
+import AvatarPicker, { avatarSrcOf, avatarValueOf } from "@/components/AvatarPicker";
 import ProfileDiscPreference from "@/components/ProfileDiscPreference";
 import ProfileAdvancedCoverPreference from "@/components/ProfileAdvancedCoverPreference";
 import ProfileYoutubeRadioBackgroundPreference from "@/components/ProfileYoutubeRadioBackgroundPreference";
 import ProfileYoutubeVideoStartPreference from "@/components/ProfileYoutubeVideoStartPreference";
 import { auth } from "@/lib/firebase";
+import { MAX_PROFILE_NAME, googleProfile, saveProfile } from "@/lib/profileSetup";
 
 export default function EditProfilePage() {
   const router = useRouter();
@@ -16,6 +18,7 @@ export default function EditProfilePage() {
 
   const [user, setUser] = useState<User | null>(null);
   const [displayName, setDisplayName] = useState("");
+  const [avatar, setAvatar] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -33,6 +36,7 @@ export default function EditProfilePage() {
       }
       setUser(u);
       setDisplayName(u.displayName ?? "");
+      setAvatar(avatarValueOf(u.photoURL));
       setLoading(false);
     });
 
@@ -48,15 +52,20 @@ export default function EditProfilePage() {
 
     const nextName = displayName.trim();
 
-    if (nextName === (current.displayName ?? "")) {
+    if (!nextName) {
+      setMessage({ type: "error", text: "Escribe un nombre." });
+      return;
+    }
+
+    if (nextName === (current.displayName ?? "") && avatar === avatarValueOf(current.photoURL)) {
       setMessage({ type: "success", text: "No hay cambios que guardar." });
       return;
     }
 
     setUpdating(true);
     try {
-      await updateProfile(current, { displayName: nextName });
-      setUser({ ...current });
+      await saveProfile(current, nextName, avatar);
+      setUser(auth?.currentUser ?? current);
       setMessage({ type: "success", text: "Perfil actualizado." });
       window.setTimeout(() => setMessage(null), 2500);
     } catch (err) {
@@ -96,15 +105,16 @@ export default function EditProfilePage() {
       <section>
         <h1 className="profile-page__title">Mi perfil</h1>
         <p className="profile-page__subtitle">
-          Actualiza tu nombre visible y las preferencias locales de este navegador.
+          Actualiza tu nombre, tu foto y las preferencias locales de este navegador.
         </p>
 
         <div className="profile-page__card">
           <div className="profile-page__user-info">
-            {user?.photoURL ? (
+            {avatarSrcOf(avatar) ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={user.photoURL}
+                src={avatarSrcOf(avatar)!}
+                referrerPolicy="no-referrer"
                 alt="Foto de perfil"
                 className="profile-page__avatar"
               />
@@ -140,7 +150,15 @@ export default function EditProfilePage() {
                   required
                   className="profile-page__input"
                   placeholder="Tu nombre…"
+                  maxLength={MAX_PROFILE_NAME}
                 />
+              </div>
+
+              <div className="profile-page__form-group">
+                <span className="profile-page__label">Foto de perfil</span>
+                {user ? (
+                  <AvatarPicker value={avatar} onChange={setAvatar} googlePhotoURL={googleProfile(user).photoURL} disabled={updating} />
+                ) : null}
               </div>
 
               {message && (
