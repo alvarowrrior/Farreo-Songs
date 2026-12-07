@@ -2072,6 +2072,13 @@ createRitmoPlay({
     storageDir: BASE_DIR,
     charts: ritmoCharts,
     optionalUser: albumApi.optionalUser,
+    // Nombre y foto actuales del perfil (las tablas los ensenan actualizados).
+    async userProfiles(uids) {
+        await getFirebaseAdminDb();
+        const admin = require('firebase-admin');
+        const result = await admin.auth().getUsers(uids.map(uid => ({ uid })));
+        return result.users.map(user => ({ uid: user.uid, name: user.displayName || '', photo: user.photoURL || null }));
+    },
     hiddenSongIds: ritmoHiddenSongIds,
     // Solo por id exacto (nada de buscar por nombre), en el orden pedido.
     async songsByIds(ids) {

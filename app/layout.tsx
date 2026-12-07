@@ -1,6 +1,7 @@
 import "./globals.scss";
 import AppShell from "@/components/AppShell";
 import MusicPlayerProvider from "@/components/MusicPlayerProvider";
+import ProfileSetupDialog from "@/components/ProfileSetupDialog";
 import { Inter } from "next/font/google";
 
 const inter = Inter({ subsets: ["latin"], display: "swap" });
@@ -24,6 +25,7 @@ export default function RootLayout({
         <MusicPlayerProvider>
           <AppShell>{children}</AppShell>
         </MusicPlayerProvider>
+        <ProfileSetupDialog />
       </body>
     </html>
   );

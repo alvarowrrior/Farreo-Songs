@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, updateProfile, type User } from "firebase/auth";
+import { prepareNewAccount } from "@/lib/profileSetup";
 import {
   ArrowLeftIcon,
   ArrowUpIcon,
@@ -2511,9 +2512,9 @@ export default function MobilePage() {
         const webClientId = process.env.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID || "";
         if (!webClientId) throw new Error("Falta configurar Google para la APK.");
         const { idToken } = await nativeGoogle.signIn({ webClientId });
-        await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+        await prepareNewAccount(await signInWithCredential(auth, GoogleAuthProvider.credential(idToken)));
       } else {
-        await signInWithPopup(auth, new GoogleAuthProvider());
+        await prepareNewAccount(await signInWithPopup(auth, new GoogleAuthProvider()));
       }
     } catch (error) {
       showMessage(error instanceof Error ? error.message : "No se pudo iniciar sesion con Google.");

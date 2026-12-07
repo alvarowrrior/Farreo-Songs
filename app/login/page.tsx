@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { prepareNewAccount } from "@/lib/profileSetup";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, User } from "firebase/auth";
 import { auth } from "../../lib/firebase";
 
@@ -12,6 +14,7 @@ function getErrorMessage(error: unknown, fallback: string) {
 export default function LoginPage() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(false);
+  const router = useRouter();
 
   // Mantiene el estado del usuario sincronizado (mejor que auth.currentUser directo)
   useEffect(() => {
@@ -29,7 +32,9 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
+      const credential = await signInWithPopup(auth, provider);
+      // Cuenta nueva: fuera del login y a elegir nombre e icono.
+      if (await prepareNewAccount(credential)) router.push("/");
     } catch (e: unknown) {
       console.error(e);
       alert(getErrorMessage(e, "Error al iniciar sesión con Google"));
@@ -94,7 +99,7 @@ export default function LoginPage() {
         </div>
 
         <p className="login-card__footer">
-          La información de tu perfil se sincroniza con tu cuenta de Google. Puedes gestionarla desde la configuración de tu cuenta.
+          Al crear tu cuenta eliges tu nombre e icono en Farreo; no usamos los de Google salvo que tú lo pidas.
         </p>
       </div>
     </main>
