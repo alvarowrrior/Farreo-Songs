@@ -1568,7 +1568,7 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
     display: grid;
     gap: 0.7rem;
 
-    label {
+    > label {
       display: grid;
       gap: 0.35rem;
       color: #cfcfcf;

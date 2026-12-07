@@ -4,13 +4,13 @@ import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged, type User } from "firebase/auth";
-import AvatarPicker, { avatarSrcOf, avatarValueOf } from "@/components/AvatarPicker";
+import AvatarPicker, { avatarValueOf } from "@/components/AvatarPicker";
 import ProfileDiscPreference from "@/components/ProfileDiscPreference";
 import ProfileAdvancedCoverPreference from "@/components/ProfileAdvancedCoverPreference";
 import ProfileYoutubeRadioBackgroundPreference from "@/components/ProfileYoutubeRadioBackgroundPreference";
 import ProfileYoutubeVideoStartPreference from "@/components/ProfileYoutubeVideoStartPreference";
 import { auth } from "@/lib/firebase";
-import { MAX_PROFILE_NAME, googleProfile, saveProfile } from "@/lib/profileSetup";
+import { MAX_PROFILE_NAME, googleProfile, saveProfileWithPhoto } from "@/lib/profileSetup";
 
 export default function EditProfilePage() {
   const router = useRouter();
@@ -19,6 +19,7 @@ export default function EditProfilePage() {
   const [user, setUser] = useState<User | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [avatar, setAvatar] = useState<string | null>(null);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -64,7 +65,10 @@ export default function EditProfilePage() {
 
     setUpdating(true);
     try {
-      await saveProfile(current, nextName, avatar);
+      const saved = await saveProfileWithPhoto(current, nextName, avatar, avatarFile);
+      if (avatar?.startsWith("blob:")) URL.revokeObjectURL(avatar);
+      setAvatar(saved);
+      setAvatarFile(null);
       setUser(auth?.currentUser ?? current);
       setMessage({ type: "success", text: "Perfil actualizado." });
       window.setTimeout(() => setMessage(null), 2500);
@@ -110,10 +114,10 @@ export default function EditProfilePage() {
 
         <div className="profile-page__card">
           <div className="profile-page__user-info">
-            {avatarSrcOf(avatar) ? (
+            {avatar ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={avatarSrcOf(avatar)!}
+                src={avatar}
                 referrerPolicy="no-referrer"
                 alt="Foto de perfil"
                 className="profile-page__avatar"
@@ -157,7 +161,16 @@ export default function EditProfilePage() {
               <div className="profile-page__form-group">
                 <span className="profile-page__label">Foto de perfil</span>
                 {user ? (
-                  <AvatarPicker value={avatar} onChange={setAvatar} googlePhotoURL={googleProfile(user).photoURL} disabled={updating} />
+                  <AvatarPicker
+                    value={avatar}
+                    onChange={(next, file) => {
+                      setAvatar(next);
+                      setAvatarFile(file);
+                    }}
+                    googlePhotoURL={googleProfile(user).photoURL}
+                    savedPhotoURL={user.photoURL}
+                    disabled={updating}
+                  />
                 ) : null}
               </div>
 

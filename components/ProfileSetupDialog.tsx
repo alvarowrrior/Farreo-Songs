@@ -6,16 +6,17 @@
 
 import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
-import { CheckIcon, LoaderCircleIcon, UserIcon } from "lucide-react";
+import { LoaderCircleIcon, UserIcon } from "lucide-react";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
+import AvatarPicker from "@/components/AvatarPicker";
 import {
-  FARREO_AVATARS,
   MAX_PROFILE_NAME,
   PROFILE_CHANGED_EVENT,
   googleProfile,
   needsProfileSetup,
   saveProfile,
+  saveProfileWithPhoto,
 } from "@/lib/profileSetup";
 import styles from "./ProfileSetupDialog.module.scss";
 
@@ -25,6 +26,7 @@ export default function ProfileSetupDialog() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState<string | null>(null);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [busy, setBusy] = useState<"save" | "google" | null>(null);
   const [error, setError] = useState("");
 
@@ -58,10 +60,12 @@ export default function ProfileSetupDialog() {
     setBusy(kind);
     setError("");
     try {
-      await saveProfile(user, nextName, kind === "google" ? google.photoURL : avatar);
+      if (kind === "google") await saveProfile(user, nextName, google.photoURL);
+      else await saveProfileWithPhoto(user, nextName, avatar, avatarFile);
+      if (avatar?.startsWith("blob:")) URL.revokeObjectURL(avatar);
       setOpen(false);
-    } catch {
-      setError("No se pudo guardar el perfil. Inténtalo de nuevo.");
+    } catch (err) {
+      setError(err instanceof Error && err.message.includes("foto") ? err.message : "No se pudo guardar el perfil. Inténtalo de nuevo.");
     } finally {
       setBusy(null);
     }
@@ -83,7 +87,7 @@ export default function ProfileSetupDialog() {
           <span className={styles.preview} aria-hidden="true">
             {avatar ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={FARREO_AVATARS.find((a) => a.url === avatar)?.src ?? avatar} alt="" />
+              <img src={avatar} alt="" referrerPolicy="no-referrer" />
             ) : trimmed ? (
               <span>{trimmed.slice(0, 1).toUpperCase()}</span>
             ) : (
@@ -92,7 +96,7 @@ export default function ProfileSetupDialog() {
           </span>
           <div>
             <h2 id={`${nameId}-title`}>¡Bienvenido a Farreo!</h2>
-            <p>Elige cómo te verán los demás. No usamos tu nombre ni tu foto de Google salvo que tú lo pidas.</p>
+            <p>Elige cómo te verán los demás. No usamos tu nombre ni tu foto de Google salvo que tú lo pidas: puedes subir una foto propia.</p>
           </div>
         </header>
 
@@ -110,33 +114,16 @@ export default function ProfileSetupDialog() {
         </label>
 
         <div className={styles.field}>
-          <span>Icono</span>
-          <div className={styles.avatars} role="radiogroup" aria-label="Icono">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={avatar === null}
-              className={styles.none}
-              onClick={() => setAvatar(null)}
-              title="Sin icono"
-            >
-              <UserIcon size={18} />
-            </button>
-            {FARREO_AVATARS.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                role="radio"
-                aria-checked={avatar === a.url}
-                onClick={() => setAvatar(a.url)}
-                title={a.id}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={a.src} alt={a.id} />
-                {avatar === a.url ? <CheckIcon size={14} className={styles.check} aria-hidden="true" /> : null}
-              </button>
-            ))}
-          </div>
+          <span>Foto</span>
+          <AvatarPicker
+            value={avatar}
+            onChange={(next, file) => {
+              setAvatar(next);
+              setAvatarFile(file);
+            }}
+            googlePhotoURL={google.photoURL}
+            disabled={busy !== null}
+          />
         </div>
 
         {error ? (

@@ -1,26 +1,12 @@
 // Perfil de las cuentas nuevas: al crear una cuenta con Google no se usan su
 // nombre ni su foto (pueden tener datos privados). Se vacian y la persona
-// elige nombre e icono en ProfileSetupDialog, o decide usar los de Google.
+// elige nombre y foto (la de Google o una propia) en ProfileSetupDialog.
 
 import { getAdditionalUserInfo, updateProfile, type User, type UserCredential } from "firebase/auth";
+import { MUSIC_API_URL } from "@/lib/radioApi";
 
 /** Las fotos se guardan con la direccion publica para que valgan en todas partes. */
 const PUBLIC_ORIGIN = "https://farreo.vercel.app";
-
-export const FARREO_AVATARS = [
-  "nota",
-  "vinilo",
-  "cascos",
-  "estrella",
-  "rayo",
-  "corazon",
-  "llama",
-  "luna",
-  "planeta",
-  "gato",
-  "fantasma",
-  "corona",
-].map((id) => ({ id, url: `${PUBLIC_ORIGIN}/avatars/${id}.svg`, src: `/avatars/${id}.svg` }));
 
 /** Foto neutra para quien no elige icono (asi Google no vuelve a rellenarla). */
 export const DEFAULT_AVATAR_URL = `${PUBLIC_ORIGIN}/avatars/default.svg`;
@@ -77,4 +63,37 @@ export async function saveProfile(user: User, name: string, photoURL: string | n
   await user.reload();
   await user.getIdToken(true).catch(() => undefined);
   notifyProfileChanged();
+}
+
+export const MAX_PROFILE_PHOTO_BYTES = 5 * 1024 * 1024;
+
+/** Comprueba una foto elegida antes de subirla (devuelve el error o null). */
+export function profilePhotoError(file: File) {
+  if (!file.type.startsWith("image/")) return "La foto debe ser una imagen.";
+  if (file.size > MAX_PROFILE_PHOTO_BYTES) return "La foto no puede pasar de 5 MB.";
+  return null;
+}
+
+/** Sube una foto propia al servidor de Farreo y devuelve su direccion publica. */
+export async function uploadProfilePhoto(user: User, file: File) {
+  const body = new FormData();
+  body.append("photo", file);
+  const response = await fetch(`${MUSIC_API_URL}/profile/photo`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+    body,
+  });
+  const data = (await response.json().catch(() => null)) as { path?: string; error?: string } | null;
+  if (!response.ok || !data?.path) throw new Error(data?.error || "No se pudo subir la foto.");
+  return `${MUSIC_API_URL}${data.path}`;
+}
+
+/**
+ * Guarda nombre y foto. `photo` es la direccion elegida (null: sin foto); si es
+ * una vista previa local (blob:) se sube antes `file`.
+ */
+export async function saveProfileWithPhoto(user: User, name: string, photo: string | null, file: File | null) {
+  const url = photo?.startsWith("blob:") ? (file ? await uploadProfilePhoto(user, file) : null) : photo;
+  await saveProfile(user, name, url);
+  return url;
 }

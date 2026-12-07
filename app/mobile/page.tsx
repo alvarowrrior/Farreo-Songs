@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User } from "firebase/auth";
-import { MAX_PROFILE_NAME, googleProfile, prepareNewAccount, saveProfile } from "@/lib/profileSetup";
-import AvatarPicker, { avatarSrcOf, avatarValueOf } from "@/components/AvatarPicker";
+import { MAX_PROFILE_NAME, googleProfile, prepareNewAccount, saveProfileWithPhoto } from "@/lib/profileSetup";
+import AvatarPicker, { avatarValueOf } from "@/components/AvatarPicker";
 import {
   ArrowLeftIcon,
   ArrowUpIcon,
@@ -446,6 +446,7 @@ export default function MobilePage() {
   const [lyricsText, setLyricsText] = useState("");
   const [profileName, setProfileName] = useState("");
   const [profileAvatar, setProfileAvatar] = useState<string | null>(null);
+  const [profileAvatarFile, setProfileAvatarFile] = useState<File | null>(null);
   const [profileSaving, setProfileSaving] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [actionSheet, setActionSheet] = useState<MobileActionSheet | null>(null);
@@ -2491,12 +2492,15 @@ export default function MobilePage() {
 
     setProfileSaving(true);
     try {
-      await saveProfile(current, nextName, profileAvatar);
+      const saved = await saveProfileWithPhoto(current, nextName, profileAvatar, profileAvatarFile);
+      if (profileAvatar?.startsWith("blob:")) URL.revokeObjectURL(profileAvatar);
+      setProfileAvatar(saved);
+      setProfileAvatarFile(null);
       setProfileName(nextName);
       setUser(auth?.currentUser ?? current);
       showMessage("Perfil actualizado.");
-    } catch {
-      showMessage("No se pudo guardar el perfil.");
+    } catch (error) {
+      showMessage(error instanceof Error && error.message.includes("foto") ? error.message : "No se pudo guardar el perfil.");
     } finally {
       setProfileSaving(false);
     }
@@ -2908,9 +2912,9 @@ export default function MobilePage() {
       {tab === "account" && (
         <section className="mobile-farreo__section mobile-farreo__section--account">
           <article className="mobile-farreo__account-card">
-            {user && avatarSrcOf(profileAvatar) ? (
+            {user && profileAvatar ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={avatarSrcOf(profileAvatar)!} alt="" referrerPolicy="no-referrer" />
+              <img src={profileAvatar} alt="" referrerPolicy="no-referrer" />
             ) : (
               <span><UserIcon size={28} /></span>
             )}
@@ -2938,7 +2942,16 @@ export default function MobilePage() {
                 </label>
                 <div className="mobile-farreo__profile-avatars">
                   <span>Foto de perfil</span>
-                  <AvatarPicker value={profileAvatar} onChange={setProfileAvatar} googlePhotoURL={googleProfile(user).photoURL} disabled={profileSaving} />
+                  <AvatarPicker
+                    value={profileAvatar}
+                    onChange={(next, file) => {
+                      setProfileAvatar(next);
+                      setProfileAvatarFile(file);
+                    }}
+                    googlePhotoURL={googleProfile(user).photoURL}
+                    savedPhotoURL={user.photoURL}
+                    disabled={profileSaving}
+                  />
                 </div>
                 <button type="button" onClick={() => void saveProfileName()} disabled={profileSaving}>
                   {profileSaving ? "Guardando..." : "Guardar cambios"}

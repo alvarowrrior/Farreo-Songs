@@ -1,8 +1,14 @@
-// Rejilla de iconos de perfil (dialogo de cuenta nueva, /perfil y /mobile).
+// Selector de foto de perfil (dialogo de cuenta nueva, /perfil y /mobile).
+
+.wrap {
+  display: grid;
+  gap: 6px;
+}
 
 .grid {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  grid-template-columns: repeat(auto-fill, 56px);
   gap: 8px;
 
   button {
@@ -43,6 +49,50 @@
 .none {
   display: grid;
   place-items: center;
+}
+
+.upload {
+  aspect-ratio: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1px;
+  border-radius: 50%;
+  border: 2px dashed #3a3a3a;
+  color: #b3b3b3;
+  font-size: 0.58rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+
+  &:hover:not([data-disabled]) {
+    border-color: #1ed760;
+    color: #f2f2f2;
+  }
+
+  &[data-disabled] {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
+
+.file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.grid:has(.file:focus-visible) .upload {
+  outline: 2px solid #1ed760;
+  outline-offset: 2px;
+}
+
+.error {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #ff8a8a;
 }
 
 .tag {

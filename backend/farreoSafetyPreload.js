@@ -967,6 +967,8 @@ function installSafety(app) {
 
   const privateIconDir = path.join(__dirname, 'almacenamiento_compartido', 'private-playlist-icons');
   fs.mkdirSync(privateIconDir, { recursive: true });
+  const profilePhotoDir = path.join(__dirname, 'almacenamiento_compartido', 'profile-photos');
+  fs.mkdirSync(profilePhotoDir, { recursive: true });
 
   // CORS headers are emitted here because several safety routes run before the
   // cors() middleware declared later in server.js.
@@ -1477,6 +1479,49 @@ function installSafety(app) {
       }, { merge: true });
       stats.migratedPrivateIcons += 1;
       res.json({ iconUrl });
+    } catch (error) {
+      if (error?.code === 'LIMIT_FILE_SIZE') error.statusCode = 413;
+      next(error);
+    }
+  });
+
+  // Fotos de perfil propias: se guardan en esta maquina (una por cuenta, el
+  // nombre no deja ver el uid) y la web pone su direccion en photoURL.
+  app.use('/profile-photos', originalExpress.static(profilePhotoDir, {
+    maxAge: '1y',
+    immutable: true,
+  }));
+
+  const uploadProfilePhoto = originalMulter({
+    storage: originalMulter.memoryStorage(),
+    limits: { fileSize: mb(5), files: 1 },
+    fileFilter: (req, file, cb) => {
+      if (!file.mimetype?.startsWith('image/')) return cb(new Error('La foto debe ser una imagen.'));
+      cb(null, true);
+    },
+  });
+
+  app.post('/profile/photo', decorateUploadMiddleware(uploadProfilePhoto.single('photo')), async (req, res, next) => {
+    try {
+      const user = await optionalUser(req);
+      if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
+      if (!req.file?.buffer) return res.status(400).json({ error: 'Falta la foto.' });
+
+      const sharp = require('sharp');
+      const fileName = `${crypto.createHash('sha1').update(`profile:${user.uid}`).digest('hex')}.webp`;
+      const temporary = path.join(profilePhotoDir, `${fileName}.${process.pid}.${Date.now()}.tmp`);
+      try {
+        await sharp(req.file.buffer, { animated: false })
+          .rotate()
+          .resize({ width: 320, height: 320, fit: 'cover', position: 'attention' })
+          .webp({ quality: 84 })
+          .toFile(temporary);
+      } catch {
+        try { fs.unlinkSync(temporary); } catch { /* best effort */ }
+        return res.status(400).json({ error: 'No se pudo leer la imagen.' });
+      }
+      fs.renameSync(temporary, path.join(profilePhotoDir, fileName));
+      res.json({ path: `/profile-photos/${fileName}?v=${Date.now()}` });
     } catch (error) {
       if (error?.code === 'LIMIT_FILE_SIZE') error.statusCode = 413;
       next(error);
