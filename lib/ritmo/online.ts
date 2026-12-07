@@ -120,6 +120,8 @@ export interface RitmoOnlinePlayer {
   guest: boolean;
   host: boolean;
   connected: boolean;
+  /** Cancion cargada; los servidores antiguos no lo envian. */
+  loaded?: boolean;
   ready: boolean;
   spectating: boolean;
   eliminated: boolean;
@@ -284,8 +286,12 @@ export const advanceRitmoRoom = (code: string) => roomRequest(code, "/next", { m
 export const updateRitmoRoomSongs = (code: string, rev: number, songs: { id: string; rate?: number }[]) =>
   roomRequest(code, "/songs", { method: "POST", body: JSON.stringify({ rev, songs }) });
 
-export const readyRitmoRoom = (code: string, index: number) =>
-  roomRequest(code, "/ready", { method: "POST", body: JSON.stringify({ index }) });
+/**
+ * "loaded": audio y chart listos (automatico). Sin stage: «Listo» pulsado.
+ * Un servidor antiguo toma los dos como «Listo».
+ */
+export const readyRitmoRoom = (code: string, index: number, stage?: "loaded") =>
+  roomRequest(code, "/ready", { method: "POST", body: JSON.stringify(stage ? { index, stage } : { index }) });
 
 export interface RitmoProgress {
   index: number;

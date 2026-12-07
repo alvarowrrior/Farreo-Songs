@@ -18,6 +18,8 @@ import RitmoPlanner from "./RitmoPlanner";
 import RitmoScoreReveal, { type RevealEntry } from "./RitmoScoreReveal";
 import type { RitmoDifficulty } from "@/lib/ritmoCharts";
 import { holdRitmoFocus, type RitmoSong } from "@/lib/ritmo/launch";
+import { prefetchAudio } from "@/lib/ritmo/audioFetch";
+import { getMediaUrl } from "@/lib/radioApi";
 import {
   advanceRitmoRoom,
   getRitmoRoom,
@@ -94,6 +96,12 @@ export default function RitmoLobby({ code }: { code: string }) {
 
   const joined = Boolean(room?.me);
   const gameActive = joined && room !== null && ["loading", "playing", "results"].includes(room.phase);
+
+  // En el lobby ya se va bajando el audio de la primera cancion.
+  const firstUrl = joined && room?.phase === "lobby" ? room.songs[0]?.url : undefined;
+  useEffect(() => {
+    if (firstUrl) prefetchAudio(getMediaUrl(firstUrl));
+  }, [firstUrl]);
   useFitHeight(pageRef, Boolean(room) && !gone);
 
   // En /ritmo se quitan las barras de la derecha (el reproductor se queda).

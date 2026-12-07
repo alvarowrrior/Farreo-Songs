@@ -12,6 +12,7 @@ import PixelHeart from "./PixelHeart";
 import { useMusicPlayer } from "@/components/MusicPlayerProvider";
 import { getMediaUrl } from "@/lib/radioApi";
 import { loadRitmoChart, type RitmoChart, type RitmoChartState, type RitmoDifficulty } from "@/lib/ritmoCharts";
+import { prefetchAudio } from "@/lib/ritmo/audioFetch";
 import { KEY_TO_LANE, RhythmEngine, computeAccuracy, type RitmoResult, type RitmoState } from "@/lib/ritmo/engine";
 import { holdRitmoFocus, setRitmoKeyboardOwner } from "@/lib/ritmo/launch";
 import {
@@ -105,6 +106,10 @@ export default function RitmoOnlineGame({
   const [lifeFlash, setLifeFlash] = useState(0);
   const [lives, setLives] = useState(0);
   const [busy, setBusy] = useState(false);
+  // Descarga del audio (0-1; null si no se sabe el tamano).
+  const [audioProgress, setAudioProgress] = useState<number | null>(null);
+  // «Listo» pulsado en esta cancion (antes de que el servidor lo confirme).
+  const [readyPressed, setReadyPressed] = useState(-1);
 
   const roomRef = useRef(room);
   const onRoomRef = useRef(onRoom);
@@ -186,6 +191,7 @@ export default function RitmoOnlineGame({
     setChartState(null);
     setResult(null);
     setLoadError("");
+    setAudioProgress(null);
     setEngineState("loading");
     const startLives = roomRef.current.players.find((p) => p.id === roomRef.current.me)?.lives ?? 1;
     setLives(startLives);
@@ -226,14 +232,27 @@ export default function RitmoOnlineGame({
     const observer = new ResizeObserver(([entry]) => engine.resize(entry.contentRect.width, entry.contentRect.height));
     observer.observe(canvas);
 
+    let shown = -1;
+    const onProgress = (fraction: number | null) => {
+      const percent = fraction === null ? -1 : Math.floor(fraction * 100);
+      if (percent === shown) return;
+      shown = percent;
+      setAudioProgress(fraction === null ? null : percent / 100);
+    };
     Promise.all([
-      engine.loadAudio(getMediaUrl(song.url), controller.signal),
+      engine.loadAudio(getMediaUrl(song.url), controller.signal, onProgress),
       // La sala ya pide el chart al servidor: aqui solo se espera.
       loadRitmoChart(song.id, { signal: controller.signal, request: false, onState: setChartState }).then((loaded) => {
         engine.setChart(loaded);
         setChart(loaded);
       }),
-    ]).catch((reason: unknown) => {
+    ])
+      .then(() => {
+        // Se va bajando el audio de la siguiente mientras se juega esta.
+        const following = roomRef.current.songs[roomRef.current.index + 1];
+        if (following?.url) prefetchAudio(getMediaUrl(following.url));
+      })
+      .catch((reason: unknown) => {
       if (controller.signal.aborted) return;
       setLoadError(reason instanceof Error ? reason.message : "No se pudo cargar la canción.");
     });
@@ -248,15 +267,30 @@ export default function RitmoOnlineGame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.index, song?.id]);
 
-  // Cargada: se avisa al servidor (una vez por cancion).
+  // Cargada: se avisa al servidor (una vez por cancion). Para empezar hace
+  // falta ademas que cada jugador pulse «Listo».
   useEffect(() => {
     if (engineState !== "idle" || room.phase !== "loading" || spectating) return;
     if (readySentRef.current === room.index) return;
     readySentRef.current = room.index;
-    readyRitmoRoom(room.code, room.index).then(ingest).catch(() => {
+    readyRitmoRoom(room.code, room.index, "loaded").then(ingest).catch(() => {
       readySentRef.current = -1;
     });
   }, [engineState, ingest, room.code, room.index, room.phase, spectating]);
+
+  const canPressReady =
+    engineState === "idle" && room.phase === "loading" && !spectating && !me?.ready && readyPressed !== room.index;
+  const pressReady = useCallback(() => {
+    const current = roomRef.current;
+    // El clic desbloquea el audio: sin el, el navegador puede retrasar el arranque.
+    engineRef.current?.unlockAudio();
+    setReadyPressed(current.index);
+    readyRitmoRoom(current.code, current.index).then(ingest).catch(() => setReadyPressed(-1));
+  }, [ingest]);
+  const readyKeyRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    readyKeyRef.current = canPressReady ? pressReady : null;
+  });
 
   // Arranque comun: todos a la hora startAt del servidor.
   useEffect(() => {
@@ -354,6 +388,8 @@ export default function RitmoOnlineGame({
       event.stopImmediatePropagation();
     };
     const down = (event: KeyboardEvent) => {
+      // Cualquier tecla cuenta como gesto para desbloquear el audio.
+      engineRef.current?.unlockAudio();
       if (event.code === "Escape") {
         own(event);
         setMenuOpen((open) => !open);
@@ -364,6 +400,7 @@ export default function RitmoOnlineGame({
         const target = event.target as HTMLElement | null;
         if (target?.tagName === "BUTTON") return;
         own(event);
+        if (!event.repeat) readyKeyRef.current?.();
         return;
       }
       const lane = KEY_TO_LANE[event.code];
@@ -413,6 +450,8 @@ export default function RitmoOnlineGame({
   const isLast = room.index >= room.songs.length - 1;
   const anyoneAlive = room.players.some((p) => p.connected && !p.eliminated);
   const waitingFor = room.players.filter((p) => p.connected && !p.spectating && !p.eliminated && !p.ready);
+  const iAmReady = Boolean(me?.ready) || readyPressed === room.index;
+  const deadlineSec = room.phase === "loading" && room.loadDeadline ? Math.max(0, Math.ceil((room.loadDeadline - serverTime()) / 1000)) : null;
 
   const lane = (player: RitmoOnlinePlayer) => {
     let marks = marksRef.current.get(player.id);
@@ -554,20 +593,41 @@ export default function RitmoOnlineGame({
                   : !chart
                     ? chartText(chartState)
                     : engineState !== "idle"
-                      ? "Cargando el audio…"
+                      ? audioProgress === null
+                        ? "Cargando el audio…"
+                        : `Cargando el audio… ${Math.round(audioProgress * 100)}%`
                       : room.phase === "playing"
                         ? "¡Vamos!"
-                        : waitingFor.length
-                          ? `Esperando a ${waitingFor.map((p) => p.name).join(", ")}…`
-                          : "Todos listos. Empezamos…"}
+                        : !iAmReady
+                          ? "Canción cargada. Pulsa «Listo» cuando quieras empezar."
+                          : waitingFor.length
+                            ? `Esperando a ${waitingFor.map((p) => p.name).join(", ")}…${deadlineSec !== null ? ` Empieza en ${deadlineSec} s aunque falte alguien.` : ""}`
+                            : "Todos listos. Empezamos…"}
               </p>
             </div>
           )}
+          {canPressReady && !loadError ? (
+            <button type="button" className={`${game.btn} ${game.btnPrimary}`} onClick={pressReady} autoFocus>
+              Listo
+            </button>
+          ) : null}
           <ul className={styles.readyList}>
             {room.players.map((p) => (
               <li key={p.id} data-ready={p.ready || undefined} data-off={!p.connected || undefined}>
                 <span>{p.name}{p.id === room.me ? " (tú)" : ""}</span>
-                <small>{p.eliminated ? "Eliminado" : p.spectating ? "Mirando" : p.ready ? "Listo" : p.connected ? "Cargando…" : "Desconectado"}</small>
+                <small>
+                  {p.eliminated
+                    ? "Eliminado"
+                    : p.spectating
+                      ? "Mirando"
+                      : p.ready
+                        ? "Listo"
+                        : !p.connected
+                          ? "Desconectado"
+                          : p.loaded
+                            ? "Cargado"
+                            : "Cargando…"}
+                </small>
               </li>
             ))}
           </ul>

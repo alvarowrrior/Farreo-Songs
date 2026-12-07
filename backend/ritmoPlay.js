@@ -26,7 +26,8 @@ const MAX_SONGS = 30;
 const MAX_LIVES = 5;
 const ROOM_IDLE_MS = 2 * 60 * 60_000;
 const PLAYER_STALE_MS = 20_000;
-const LOAD_TIMEOUT_MS = 60_000;
+// Desde que alguien pulsa «Listo», lo que se espera al resto (cargar o pulsar).
+const READY_WAIT_MS = 90_000;
 const START_LEAD_MS = 4_000;
 const SONG_GRACE_MS = 20_000;
 const MAX_EVENTS_PER_POST = 400;
@@ -189,6 +190,8 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
                 guest: !p.uid,
                 host: p.id === room.hostId,
                 connected: connected(p),
+                // Cargado (audio y chart) y, aparte, «Listo» pulsado.
+                loaded: p.loadedIndex === index || p.readyIndex === index,
                 ready: p.readyIndex === index,
                 spectating: p.spectating,
                 eliminated: p.eliminated,
@@ -257,6 +260,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             name,
             joinedAt: Date.now(),
             lastSeen: Date.now(),
+            loadedIndex: -1,
             readyIndex: -1,
             lives: room.settings.lives,
             eliminated: false,
@@ -300,11 +304,15 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
         if (room.phase === 'loading') {
             const chart = chartMeta(room);
             const players = contenders(room);
+            const anyReady = players.some(p => p.readyIndex === room.index);
             const allReady = players.length > 0 && players.every(p => p.readyIndex === room.index);
-            const timedOut = room.loadDeadline && now > room.loadDeadline && players.some(p => p.readyIndex === room.index);
+            const timedOut = room.loadDeadline && now > room.loadDeadline && anyReady;
             if (chart && (allReady || timedOut)) {
-                // Quien no ha cargado a tiempo mira esta cancion.
-                for (const p of players) if (p.readyIndex !== room.index) p.spectating = true;
+                // Quien no esta listo mira esta cancion, tambien quien se ha
+                // desconectado un momento: si no, volveria a mitad y desfasado.
+                for (const p of room.players.values()) {
+                    if (!p.eliminated && p.readyIndex !== room.index) p.spectating = true;
+                }
                 room.phase = 'playing';
                 room.startAt = now + START_LEAD_MS;
                 // A otra velocidad la cancion dura mas (o menos).
@@ -314,8 +322,11 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             } else if (!chart) {
                 // El chart se esta generando: el plazo empieza cuando exista.
                 room.loadDeadline = null;
+            } else if (!anyReady) {
+                // Nadie ha pulsado «Listo» todavia: se espera sin plazo.
+                room.loadDeadline = null;
             } else if (!room.loadDeadline) {
-                room.loadDeadline = now + LOAD_TIMEOUT_MS;
+                room.loadDeadline = now + READY_WAIT_MS;
             }
         }
         if (room.phase === 'playing') {
@@ -661,11 +672,16 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             res.json(snapshot(room, me));
         }));
 
-        // Cancion actual cargada (audio + chart): lista para empezar.
+        // Cancion actual cargada (stage 'loaded', automatico) o «Listo»
+        // pulsado (sin stage, como en los clientes antiguos): se empieza
+        // cuando todos han pulsado «Listo».
         app.post('/ritmo/rooms/:code/ready', wrap(async (req, res) => {
             const room = roomOr404(req.params.code);
             const me = playerFrom(req, room);
-            if (int(req.body?.index, 0, MAX_SONGS) === room.index && room.phase === 'loading') me.readyIndex = room.index;
+            if (int(req.body?.index, 0, MAX_SONGS) === room.index && room.phase === 'loading') {
+                me.loadedIndex = room.index;
+                if (req.body?.stage !== 'loaded') me.readyIndex = room.index;
+            }
             advance(room);
             res.json(snapshot(room, me));
         }));

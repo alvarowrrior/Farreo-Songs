@@ -2,6 +2,7 @@
 // la interfaz (menus, HUD, resultados) vive en components/ritmo/RitmoGame.tsx.
 
 import { readRitmoSync } from "@/lib/ritmo/sync";
+import { takeAudio, type AudioProgress } from "@/lib/ritmo/audioFetch";
 import type { RitmoChart, RitmoDifficulty, RitmoNote } from "@/lib/ritmoCharts";
 
 export const HIT_WINDOWS = { perfect: 55, good: 105, ok: 155, miss: 195 };
@@ -423,10 +424,8 @@ export class RhythmEngine {
   // --- Carga ------------------------------------------------------------
 
   /** Descarga y decodifica el audio. El chart llega aparte con setChart. */
-  async loadAudio(url: string, signal?: AbortSignal) {
-    const response = await fetch(url, { signal });
-    if (!response.ok) throw new Error("No se pudo descargar el audio de la canción.");
-    const data = await response.arrayBuffer();
+  async loadAudio(url: string, signal?: AbortSignal, onProgress?: AudioProgress) {
+    const data = await takeAudio(url, signal, onProgress);
     if (this.destroyed) return;
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     this.audioCtx = new AudioCtx();
@@ -576,21 +575,34 @@ export class RhythmEngine {
   // --- Flujo de partida ---------------------------------------------------
 
   /**
+   * Desbloquea el audio. Llamarlo desde un clic o una tecla: sin un gesto del
+   * usuario el navegador puede dejar el AudioContext parado.
+   */
+  unlockAudio() {
+    if (this.audioCtx?.state === "suspended") void this.audioCtx.resume().catch(() => undefined);
+  }
+
+  /**
    * Empieza la cancion tras la cuenta atras. En salas online se pasa el tiempo
-   * que falta hasta el arranque comun, para que todos empiecen a la vez.
+   * que falta hasta el arranque comun, para que todos empiecen a la vez; si
+   * ya ha pasado (negativo), la cancion entra por donde va la de los demas.
    */
   async start(countdownMs = COUNTDOWN_MS) {
     if (!this.audioBuffer || !this.audioCtx || !this.chart) return;
-    const requestedAt = performance.now();
+    const targetAt = performance.now() + countdownMs;
     if (this.audioCtx.state === "suspended") await this.audioCtx.resume();
+    if (this.destroyed) return;
     this.stopSource();
     this.prepare();
     this.currentRate = this.options.rate;
     this.state = "countdown";
     // El audio se programa ya para el final de la cuenta atras: antes se
     // lanzaba al acabarla y las flechas daban un salto al cambiar de reloj.
-    const delayMs = Math.max(0, requestedAt + Math.max(0, countdownMs) - performance.now());
-    this.playFrom(0, delayMs / 1000);
+    // El tiempo se mide despues de desbloquear el audio, que puede tardar.
+    const remainingMs = targetAt - performance.now();
+    const delayMs = Math.max(0, remainingMs);
+    const lateSec = remainingMs < 0 ? (-remainingMs / 1000) * this.currentRate : 0;
+    this.playFrom(lateSec, delayMs / 1000);
     this.countdownEnd = performance.now() + delayMs;
     this.cb.onState?.(this.state);
     this.startLoop();

@@ -6,6 +6,7 @@ import { PauseIcon, XIcon } from "lucide-react";
 import { useMusicPlayer } from "@/components/MusicPlayerProvider";
 import { getMediaUrl } from "@/lib/radioApi";
 import { loadRitmoChart, type RitmoChartState, type RitmoDifficulty } from "@/lib/ritmoCharts";
+import { prefetchAudio } from "@/lib/ritmo/audioFetch";
 import { KEY_TO_LANE, RhythmEngine, gradeFor, type RitmoResult, type RitmoState } from "@/lib/ritmo/engine";
 import { holdRitmoFocus, setRitmoKeyboardOwner, type RitmoRoom, type RitmoSong } from "@/lib/ritmo/launch";
 import RitmoBoard from "./RitmoBoard";
@@ -56,7 +57,8 @@ function formatTime(ms: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function chartStatusText(state: RitmoChartState | null, elapsed: number) {
+function chartStatusText(state: RitmoChartState | null, elapsed: number, audio: number | null) {
+  if (state?.status === "ready") return audio === null ? "Cargando el audio…" : `Cargando el audio… ${Math.round(audio * 100)}%`;
   if (!state) return "Buscando la canción…";
   if (state.status === "queued") {
     return state.position > 1
@@ -116,6 +118,7 @@ export default function RitmoGame({
   const [screen, setScreen] = useState<Screen>("loading");
   const [error, setError] = useState("");
   const [chartState, setChartState] = useState<RitmoChartState | null>(null);
+  const [audioProgress, setAudioProgress] = useState<number | null>(null);
   const [processingSince, setProcessingSince] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [settings, setSettings] = useState<Settings>(() =>
@@ -228,8 +231,14 @@ export default function RitmoGame({
     const observer = new ResizeObserver(([entry]) => engine.resize(entry.contentRect.width, entry.contentRect.height));
     observer.observe(canvas);
 
+    let shown = -1;
     const audio = song.url
-      ? engine.loadAudio(getMediaUrl(song.url), controller.signal)
+      ? engine.loadAudio(getMediaUrl(song.url), controller.signal, (fraction) => {
+          const percent = fraction === null ? -1 : Math.floor(fraction * 100);
+          if (percent === shown) return;
+          shown = percent;
+          setAudioProgress(fraction === null ? null : percent / 100);
+        })
       : Promise.reject(new Error("La canción no tiene audio."));
     const chart = loadRitmoChart(song.id, {
       signal: controller.signal,
@@ -250,6 +259,8 @@ export default function RitmoGame({
         // Se va preparando el chart de la siguiente mientras se juega esta.
         const next = songs[index + 1];
         if (next) void loadRitmoChart(next.id, { signal: controller.signal }).catch(() => undefined);
+        // Y su audio, para que no haya que esperar a descargarlo.
+        if (next?.url) prefetchAudio(getMediaUrl(next.url));
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
@@ -298,6 +309,7 @@ export default function RitmoGame({
     setResult(null);
     setError("");
     setChartState(null);
+    setAudioProgress(null);
     setProcessingSince(0);
     setCounts({});
     setScreen("loading");
@@ -487,7 +499,7 @@ export default function RitmoGame({
           {screen === "loading" ? (
             <div className={styles.wait} role="status">
               <span className={styles.spinner} aria-hidden="true" />
-              <p>{chartStatusText(chartState, elapsed)}</p>
+              <p>{chartStatusText(chartState, elapsed, audioProgress)}</p>
             </div>
           ) : null}
 
