@@ -513,6 +513,32 @@ function establishDailySnapshot(identity, dayKey, generated) {
   }
 }
 
+/**
+ * «No recomendar» del usuario: se quita de lo que se le devuelve, sin tocar
+ * las snapshots ni la semilla (los enlaces compartidos siguen igual).
+ */
+function withoutNoRecommend(body, identity) {
+  if (!identity || !body || typeof body !== 'object') return body;
+  let excluded;
+  try {
+    excluded = require('./tasteProfiles').getTasteProfiles().excludedSet(identity.uid);
+  } catch {
+    return body;
+  }
+  if (!excluded.size) return body;
+  const next = { ...body };
+  if (next.dailySong && excluded.has(next.dailySong.id)) {
+    next.dailySong = null;
+    next.dailySongUnheard = false;
+  }
+  if (Array.isArray(next.weeklyPlaylists)) {
+    next.weeklyPlaylists = next.weeklyPlaylists.map((playlist) => (playlist && Array.isArray(playlist.songs)
+      ? { ...playlist, songs: playlist.songs.filter((song) => !excluded.has(song?.id)) }
+      : playlist));
+  }
+  return next;
+}
+
 function wrapRecommendationsHandler(handler) {
   return async function recommendationSnapshotHandler(req, res, next) {
     let identity = null;
@@ -541,7 +567,7 @@ function wrapRecommendationsHandler(handler) {
     // account/scope snapshots here avoids local catalogue work and, crucially,
     // avoids the cached Firestore reads used by the normal recommendation route.
     if (existingDaily && existingWeekly && dayKey && weekKey) {
-      return res.json({
+      return res.json(withoutNoRecommend({
         dayKey,
         weekKey,
         dailySong: existingDaily.dailySong,
@@ -558,7 +584,7 @@ function wrapRecommendationsHandler(handler) {
           createdAt: existingWeekly.createdAt,
           scope: existingWeekly.scope,
         },
-      });
+      }, identity));
     }
 
     // A new day can require a fresh daily song while the weekly selection is
@@ -629,7 +655,7 @@ function wrapRecommendationsHandler(handler) {
           console.warn('No se pudo guardar la snapshot semanal:', error.message);
         }
       }
-      return originalJson(body);
+      return originalJson(withoutNoRecommend(body, identity));
     };
 
     return handler(req, res, next);

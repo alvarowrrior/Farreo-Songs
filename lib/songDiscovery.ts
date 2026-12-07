@@ -1,6 +1,7 @@
 "use client";
 
 import { auth } from "@/lib/firebase";
+import { isNoRecommended } from "@/lib/noRecommend";
 import { MUSIC_API_URL, type ApiSong } from "@/lib/radioApi";
 
 const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "")
@@ -45,7 +46,13 @@ export function invalidateSimilarSongs(songId?: string) {
   }
 }
 
+/** Similares sin las que el usuario marco como «No recomendar». */
 export async function listSimilarSongs(songId: string, limit = 12) {
+  const songs = await listSimilarSongsUnfiltered(songId, limit);
+  return songs.filter((song) => !isNoRecommended(song.id));
+}
+
+async function listSimilarSongsUnfiltered(songId: string, limit: number) {
   const safeLimit = Math.min(30, Math.max(1, Number(limit) || 12));
 
   // The public backend intentionally removes hidden songs. That is correct for

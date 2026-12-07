@@ -405,6 +405,24 @@ function createSongAnalysis({ storageDir }) {
         return learnedCache.value;
     }
 
+    /**
+     * Estilos (etiquetas de la IA) de cada cancion: los Discogs fuertes y los
+     * estilos de Farreo aprendidos de los temas marcados como «estilo» que
+     * Discogs no tiene. themeIdsBySong: Map<songId, themeIds[]>.
+     */
+    function styleTags(themes, themeIdsBySong) {
+        const learned = learnedStyles(learnedStyleGroups(themes, themeIdsBySong));
+        const tags = new Map();
+        for (const songId of themeIdsBySong.keys()) {
+            const entry = entries.get(songId);
+            if (!entry) continue;
+            const names = mainStyles(entry).map((style) => style.name);
+            for (const style of learned.bySong.get(songId) || []) names.push(style.name);
+            tags.set(songId, names);
+        }
+        return { tags, learned };
+    }
+
     function status() {
         let total = 0;
         try {
@@ -440,7 +458,27 @@ function createSongAnalysis({ storageDir }) {
         return status();
     }
 
-    return { start, scan, rescan, status, get, similarity, nearest, learnedStyles, yieldToCharts, isEnabled: () => enabled, hasEntries: () => entries.size > 0 };
+    return { start, scan, rescan, status, get, similarity, nearest, learnedStyles, styleTags, centeredVectors, yieldToCharts, isEnabled: () => enabled, hasEntries: () => entries.size > 0 };
+}
+
+/** Estilos que de verdad describen una cancion: los fuertes respecto a su mejor estilo. */
+function mainStyles(entry, max = 3) {
+    const styles = entry && Array.isArray(entry.styles) ? entry.styles : [];
+    if (!styles.length) return [];
+    const floor = Math.max(0.04, styles[0].score * 0.5);
+    return styles.filter((style) => style.score >= floor).slice(0, max);
+}
+
+/** Temas marcados como «estilo» que Discogs no tiene -> sus canciones de ejemplo. */
+function learnedStyleGroups(themes, themeIdsBySong) {
+    const groups = new Map();
+    for (const theme of themes) {
+        if (theme.kind !== 'estilo' || isDiscogsStyle(theme.name)) continue;
+        const ids = [];
+        for (const [songId, themeIds] of themeIdsBySong) if (themeIds.includes(theme.id)) ids.push(songId);
+        groups.set(theme.name, ids);
+    }
+    return groups;
 }
 
 /** Nombres de estilo de Discogs normalizados («pop rock», «flamenco»...). */
@@ -487,4 +525,4 @@ function getSongAnalysis() {
     return instance;
 }
 
-module.exports = { getSongAnalysis, createSongAnalysis, isDiscogsStyle, ANALYSIS_VERSION };
+module.exports = { getSongAnalysis, createSongAnalysis, isDiscogsStyle, mainStyles, learnedStyleGroups, ANALYSIS_VERSION };

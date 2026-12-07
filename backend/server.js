@@ -2031,16 +2031,8 @@ songThemeStore.registerRoutes({
 // ==========================================
 // ANALISIS DE AUDIO (recomendaciones): backend/songAnalysis.js
 // ==========================================
-const { getSongAnalysis, isDiscogsStyle } = require('./songAnalysis');
+const { getSongAnalysis, isDiscogsStyle, mainStyles, learnedStyleGroups } = require('./songAnalysis');
 const songAnalysis = getSongAnalysis();
-
-/** Estilos que de verdad describen una cancion: los fuertes respecto a su mejor estilo. */
-function mainStyles(entry, max = 3) {
-    const styles = entry && Array.isArray(entry.styles) ? entry.styles : [];
-    if (!styles.length) return [];
-    const floor = Math.max(0.04, styles[0].score * 0.5);
-    return styles.filter(style => style.score >= floor).slice(0, max);
-}
 
 const genreOf = style => String(style).split('---')[0];
 
@@ -2076,11 +2068,7 @@ app.get('/admin/song-analysis/report', albumApi.requireAdmin, async (req, res, n
 
         // Estilos de Farreo: temas marcados como estilo que Discogs no tiene
         // (dembow, phonk...). Se aprenden de sus canciones y se buscan en el resto.
-        const learnable = themes.filter(theme => theme.kind === 'estilo' && !isDiscogsStyle(theme.name));
-        const learned = songAnalysis.learnedStyles(new Map(learnable.map(theme => [
-            theme.name,
-            rows.filter(row => row.themeIds.includes(theme.id)).map(row => row.id),
-        ])));
+        const learned = songAnalysis.learnedStyles(learnedStyleGroups(themes, new Map(rows.map(row => [row.id, row.themeIds]))));
         for (const row of rows) row.farreoStyles = learned.bySong.get(row.id) || [];
         const learnedByName = new Map(learned.styles.map(style => [style.name, style]));
 

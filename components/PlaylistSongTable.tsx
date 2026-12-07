@@ -2,11 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDownIcon, ChevronUpIcon, Gamepad2Icon, GripVerticalIcon, LibraryIcon, ListMusicIcon, MoreHorizontalIcon, PauseIcon, PlayIcon, RadioIcon, ShareIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, Gamepad2Icon, GripVerticalIcon, LibraryIcon, ListMusicIcon, MoreHorizontalIcon, PauseIcon, PlayIcon, RadioIcon, ShareIcon, ThumbsDownIcon } from "lucide-react";
 import SongArtwork from "@/components/SongArtwork";
 import { useMusicPlayer, type MusicPlaylistSource, type MusicTrack } from "@/components/MusicPlayerProvider";
 import type { PrivatePlaylist } from "@/lib/privatePlaylists";
 import { openRitmoChooser, ritmoChooserPoint } from "@/lib/ritmo/launch";
+import { auth } from "@/lib/firebase";
+import { runNoRecommendAction, useNoRecommendIds } from "@/lib/noRecommend";
 
 type SortKey = "index" | "title" | "addedAt" | "duration";
 type SortDirection = "asc" | "desc";
@@ -83,6 +85,7 @@ export default function PlaylistSongTable({
   showActions = true,
 }: PlaylistSongTableProps) {
   const { playerMode } = useMusicPlayer();
+  const noRecommendIds = useNoRecommendIds();
   const [sort, setSort] = useState<{ key: SortKey; direction: SortDirection }>({ key: "index", direction: "desc" });
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{ trackId: string; x: number; y: number } | null>(null);
@@ -261,6 +264,16 @@ export default function PlaylistSongTable({
         }}>
         <Gamepad2Icon size={14} /> Jugar en Ritmo…
       </button>
+      {auth?.currentUser ? (
+        <button type="button" className="playlist-song-table__menu-item"
+          onClick={() => {
+            setOpenMenuId(null);
+            setContextMenu(null);
+            runNoRecommendAction(track);
+          }}>
+          <ThumbsDownIcon size={14} /> {noRecommendIds.has(track.id) ? "Volver a recomendar" : "No recomendar"}
+        </button>
+      ) : null}
     </div>
   );
 

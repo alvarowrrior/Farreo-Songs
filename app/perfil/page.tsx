@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import AvatarPicker, { avatarValueOf } from "@/components/AvatarPicker";
 import ProfileDiscPreference from "@/components/ProfileDiscPreference";
+import TasteSummary from "@/components/TasteSummary";
 import ProfileAdvancedCoverPreference from "@/components/ProfileAdvancedCoverPreference";
 import ProfileYoutubeRadioBackgroundPreference from "@/components/ProfileYoutubeRadioBackgroundPreference";
 import ProfileYoutubeVideoStartPreference from "@/components/ProfileYoutubeVideoStartPreference";
@@ -193,6 +194,8 @@ export default function EditProfilePage() {
             </fieldset>
           </form>
         </div>
+
+        {user ? <TasteSummary userId={user.uid} /> : null}
 
         <ProfileDiscPreference />
         <ProfileAdvancedCoverPreference />
