@@ -247,6 +247,32 @@ const formatTime = (s: number) => {
 
 const clampVolume = (value: number) => Math.min(1, Math.max(0, value));
 
+// iPhone/iPad: TODOS los navegadores son WebKit (Safari, Chrome iOS, Brave
+// iOS...). iPadOS se presenta como "MacIntel", de ahi maxTouchPoints.
+let cachedIsAppleMobileWebKit: boolean | null = null;
+const isAppleMobileWebKit = () => {
+  if (cachedIsAppleMobileWebKit !== null) return cachedIsAppleMobileWebKit;
+  if (typeof navigator === "undefined") return false;
+  cachedIsAppleMobileWebKit = /iPhone|iPad|iPod/i.test(navigator.userAgent)
+    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  return cachedIsAppleMobileWebKit;
+};
+
+// Aplica el pitch (velocidad sin conservar tono) de forma uniforme:
+// - webkitPreservesPitch: Safari anterior a la propiedad sin prefijo la ignora
+//   y entonces hace time-stretch, que suena "entrecortado".
+// - defaultPlaybackRate: load() devuelve playbackRate a defaultPlaybackRate;
+//   sin esto un reintento/recarga del mismo <audio> podia cambiar el pitch.
+// - Solo se reasigna si cambia: en WebKit cada asignacion reinicia la cadena
+//   de procesado de velocidad.
+const applyPlaybackPitch = (audio: HTMLAudioElement, rate: number) => {
+  const el = audio as HTMLAudioElement & { webkitPreservesPitch?: boolean };
+  if (el.preservesPitch !== false) el.preservesPitch = false;
+  if ("webkitPreservesPitch" in el && el.webkitPreservesPitch !== false) el.webkitPreservesPitch = false;
+  if (el.defaultPlaybackRate !== rate) el.defaultPlaybackRate = rate;
+  if (el.playbackRate !== rate) el.playbackRate = rate;
+};
+
 // A YouTube audio URL is a live, on-demand proxy stream, not a normal MP3.
 // Speculatively opening it on an inactive <audio> can exhaust/close its upstream
 // connection before the element becomes active. Start it on the active player.
@@ -742,8 +768,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     if (!audio || !state?.currentItem) return;
     if (radioAwaitingUserGestureRef.current && !userInitiated) return;
 
-    audio.preservesPitch = false;
-    audio.playbackRate = state.currentItem.pitch;
+    applyPlaybackPitch(audio, state.currentItem.pitch);
     audio.volume = volumeRef.current;
     pendingRadioJoinSyncRef.current = true;
     syncAudioToLiveRadio(0.25);
@@ -859,8 +884,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       const audio = audioRef.current;
       if (!audio) return;
 
-      audio.preservesPitch = false;
-      audio.playbackRate = item.pitch;
+      applyPlaybackPitch(audio, item.pitch);
       audio.volume = volumeRef.current;
 
       if (itemChanged || Math.abs(audio.currentTime - targetPosition) > 0.45) {
@@ -1077,9 +1101,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     if (!audio) return;
 
     audio.pause();
-    audio.preservesPitch = false;
-    audio.defaultPlaybackRate = restoredPitch;
-    audio.playbackRate = restoredPitch;
+    applyPlaybackPitch(audio, restoredPitch);
     audio.volume = restoredVolume;
 
     if (!restoredTrack?.url) {
@@ -1270,9 +1292,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       pendingPlayRef.current = bypassVisualPreparation;
       audio.src = nextTrack.url!;
       audio.load();
-      audio.preservesPitch = false;
-      audio.defaultPlaybackRate = pitch;
-      audio.playbackRate = pitch;
+      applyPlaybackPitch(audio, pitch);
       audio.volume = volumeRef.current;
 
       const hiddenTab = document.visibilityState !== "visible";
@@ -1682,6 +1702,16 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       return null;
     }
 
+    // iOS/iPadOS: NO enrutar el <audio> por Web Audio. En WebKit,
+    // createMediaElementSource saca el sonido del reproductor nativo y lo pasa
+    // por un "tap" hacia el AudioContext; con playbackRate != 1 (pitch de
+    // Farreo) ese puente se queda sin muestras periodicamente y se oyen
+    // microcortes cada uno o pocos segundos. Ademas la conexion es permanente
+    // para ese elemento. Sin datos, el visualizador simplemente queda plano.
+    // Se comprueba antes de crear el AudioContext, que ya altera la sesion de
+    // audio en iOS. Android/escritorio (Chromium) no tienen este problema.
+    if (isAppleMobileWebKit()) return null;
+
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
 
@@ -1893,8 +1923,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       activeIdRef.current = activeIdRef.current === "a" ? "b" : "a";
       audioRef.current = preEl;
       const pitch = preloadedPitchRef.current;
-      preEl.preservesPitch = false;
-      preEl.playbackRate = pitch;
+      applyPlaybackPitch(preEl, pitch);
       preEl.volume = volumeRef.current;
       try { preEl.currentTime = 0; } catch { /* puede fallar antes de tener datos */ }
       preloadedTrackRef.current = null;
@@ -1998,12 +2027,13 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       const el = e.currentTarget;
       setDuration(el.duration);
       el.volume = volumeRef.current;
-      el.preservesPitch = false;
+      // Mantiene el rate ya elegido; solo fija preservesPitch (y su prefijo).
+      applyPlaybackPitch(el, el.playbackRate);
       // Local track start/gapless swap already assigned its chosen pitch.
       // Reapplying an older render's playbackPitch during loadedmetadata can
       // overwrite the incoming song's fixed/custom pitch.
       if (playerModeRef.current === "radio" && radioStateRef.current) {
-        el.playbackRate = radioStateRef.current.currentItem?.pitch ?? playbackPitch;
+        applyPlaybackPitch(el, radioStateRef.current.currentItem?.pitch ?? playbackPitch);
         const livePosition = getLiveRadioPosition(radioStateRef.current);
         if (Math.abs(el.currentTime - livePosition) > 0.5) {
           el.currentTime = livePosition;
@@ -2228,8 +2258,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     }
 
     if (audioRef.current) {
-      audioRef.current.preservesPitch = false;
-      audioRef.current.playbackRate = val;
+      applyPlaybackPitch(audioRef.current, val);
     }
   };
 
