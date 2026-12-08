@@ -1145,9 +1145,10 @@ export class RhythmEngine {
   /**
    * Carriles que cubre un dedo de radio `radius` (px CSS) centrado en (x, y):
    * pisando la raya entre dos carriles se pulsan los dos. Vacio fuera de la pista.
-   * `radius` se acota entre el 15 % y el 40 % del ancho de un carril (0: sin dato).
+   * `radius` se acota entre el 15 % y el 40 % del ancho de un carril (0: sin dato);
+   * `slack` lo amplia (fraccion del carril) para decidir que carriles se mantienen.
    */
-  lanesAt(x: number, y: number, radius: number): number[] {
+  lanesAt(x: number, y: number, radius: number, slack = 0): number[] {
     const center = this.laneAt(x, y);
     if (center < 0) return [];
     const L = this.layout();
@@ -1156,8 +1157,10 @@ export class RhythmEngine {
     const left = T ? T.x0 : L.x - L.gap / 2;
     // Sin tamaño de dedo (la pantalla no lo da): uno tipico, ~22 % del carril.
     const r = radius > 0 ? Math.max(width * 0.15, Math.min(width * 0.4, radius)) : width * 0.22;
-    const from = Math.max(0, Math.min(3, Math.floor((x - r - left) / width)));
-    const to = Math.max(0, Math.min(3, Math.floor((x + r - left) / width)));
+    // slack: margen extra (fraccion del carril) para no soltar al deslizar por la raya.
+    const reach = r + width * slack;
+    const from = Math.max(0, Math.min(3, Math.floor((x - reach - left) / width)));
+    const to = Math.max(0, Math.min(3, Math.floor((x + reach - left) / width)));
     const lanes: number[] = [];
     for (let lane = Math.min(from, center); lane <= Math.max(to, center); lane++) lanes.push(lane);
     return lanes;

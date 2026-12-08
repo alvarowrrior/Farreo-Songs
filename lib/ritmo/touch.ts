@@ -76,11 +76,15 @@ function fingerRadius(event: PointerEvent) {
 export const useRitmoTouch = () => useMedia(RITMO_TOUCH_QUERY);
 export const useRitmoPhone = () => useMedia(RITMO_PHONE_QUERY);
 
+/** Margen (fraccion del carril) antes de soltar un carril al deslizar: el temblor en la raya no corta notas largas. */
+const SLIDE_SLACK = 0.12;
+
 /**
- * Toques sobre el canvas del juego. Cada dedo queda fijado a los carriles donde
- * empezo (si se desliza no suelta la nota larga) y el momento del toque se toma
- * de event.timeStamp, no del fotograma en que se procesa. Con la opcion de
- * varios carriles, un dedo entre dos carriles pulsa los dos.
+ * Toques sobre el canvas del juego. El momento del toque se toma de
+ * event.timeStamp, no del fotograma en que se procesa. Con la opcion de varios
+ * carriles, un dedo entre dos carriles pulsa los dos. Al deslizar, el dedo
+ * pulsa los carriles a los que llega y suelta los que deja atras (con margen);
+ * subir o bajar por la pantalla no suelta nada.
  */
 export function useRitmoLaneTouch(
   canvasRef: RefObject<HTMLCanvasElement | null>,
@@ -95,6 +99,24 @@ export function useRitmoLaneTouch(
     const fingers = new Map<number, number[]>();
     const held = [0, 0, 0, 0];
 
+    /** Carriles bajo el dedo; con `slack`, los que aun cuentan como pulsados. */
+    const lanesUnder = (engine: RhythmEngine, event: PointerEvent, y: number, slack = 0) => {
+      const x = event.clientX - canvas.getBoundingClientRect().left;
+      if (event.pointerType !== "mouse" && getRitmoMultiLane()) return engine.lanesAt(x, y, fingerRadius(event), slack);
+      if (slack) return engine.lanesAt(x, y, Number.MIN_VALUE, 0); // su carril y un 15 % de margen
+      const lane = engine.laneAt(x, y);
+      return lane < 0 ? [] : [lane];
+    };
+    const pressLane = (engine: RhythmEngine, lane: number, event: PointerEvent) => {
+      held[lane]++;
+      engine.press(lane, Math.max(0, performance.now() - event.timeStamp));
+    };
+    const releaseLane = (lane: number) => {
+      held[lane] = Math.max(0, held[lane] - 1);
+      // Dos dedos en el mismo carril: se suelta al levantar el ultimo.
+      if (held[lane] === 0) engines.current?.release(lane);
+    };
+
     const down = (event: PointerEvent) => {
       const engine = engines.current;
       if (!engine || (event.pointerType === "mouse" && event.button !== 0)) return;
@@ -102,10 +124,7 @@ export function useRitmoLaneTouch(
       engine.unlockAudio();
       const state = engine.state;
       if (state !== "playing" && state !== "countdown") return;
-      const rect = canvas.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const y = event.clientY - rect.top;
-      const lanes = event.pointerType !== "mouse" && getRitmoMultiLane() ? engine.lanesAt(x, y, fingerRadius(event)) : [engine.laneAt(x, y)].filter((lane) => lane >= 0);
+      const lanes = lanesUnder(engine, event, event.clientY - canvas.getBoundingClientRect().top);
       if (!lanes.length) return;
       event.preventDefault();
       try {
@@ -114,31 +133,40 @@ export function useRitmoLaneTouch(
         /* sin captura */
       }
       fingers.set(event.pointerId, lanes);
-      const lag = Math.max(0, performance.now() - event.timeStamp);
-      for (const lane of lanes) {
-        held[lane]++;
-        engine.press(lane, lag);
-      }
+      for (const lane of lanes) pressLane(engine, lane, event);
+    };
+    const move = (event: PointerEvent) => {
+      const current = fingers.get(event.pointerId);
+      const engine = engines.current;
+      if (!current || !engine) return;
+      // Solo cuenta el movimiento lateral: la altura se fija dentro de la zona de toque.
+      const y = canvas.getBoundingClientRect().height - 1;
+      const reach = new Set(lanesUnder(engine, event, y, SLIDE_SLACK));
+      const under = lanesUnder(engine, event, y);
+      const kept = current.filter((lane) => reach.has(lane));
+      const added = under.filter((lane) => !kept.includes(lane));
+      if (kept.length === current.length && !added.length) return;
+      for (const lane of current) if (!reach.has(lane)) releaseLane(lane);
+      for (const lane of added) pressLane(engine, lane, event);
+      fingers.set(event.pointerId, [...kept, ...added]);
     };
     const up = (event: PointerEvent) => {
       const lanes = fingers.get(event.pointerId);
       if (!lanes) return;
       fingers.delete(event.pointerId);
-      for (const lane of lanes) {
-        held[lane] = Math.max(0, held[lane] - 1);
-        // Dos dedos en el mismo carril: se suelta al levantar el ultimo.
-        if (held[lane] === 0) engines.current?.release(lane);
-      }
+      lanes.forEach(releaseLane);
     };
     const block = (event: Event) => event.preventDefault();
 
     canvas.addEventListener("pointerdown", down);
+    canvas.addEventListener("pointermove", move);
     canvas.addEventListener("pointerup", up);
     canvas.addEventListener("pointercancel", up);
     canvas.addEventListener("lostpointercapture", up);
     canvas.addEventListener("contextmenu", block);
     return () => {
       canvas.removeEventListener("pointerdown", down);
+      canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointercancel", up);
       canvas.removeEventListener("lostpointercapture", up);
