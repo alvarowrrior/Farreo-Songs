@@ -1142,6 +1142,27 @@ export class RhythmEngine {
     return Math.max(0, Math.min(3, Math.floor((x - L.x + L.gap / 2) / (L.lane + L.gap))));
   }
 
+  /**
+   * Carriles que cubre un dedo de radio `radius` (px CSS) centrado en (x, y):
+   * pisando la raya entre dos carriles se pulsan los dos. Vacio fuera de la pista.
+   * `radius` se acota entre el 15 % y el 40 % del ancho de un carril (0: sin dato).
+   */
+  lanesAt(x: number, y: number, radius: number): number[] {
+    const center = this.laneAt(x, y);
+    if (center < 0) return [];
+    const L = this.layout();
+    const T = L.track;
+    const width = T ? T.bw / 4 : L.lane + L.gap;
+    const left = T ? T.x0 : L.x - L.gap / 2;
+    // Sin tamaño de dedo (la pantalla no lo da): uno tipico, ~22 % del carril.
+    const r = radius > 0 ? Math.max(width * 0.15, Math.min(width * 0.4, radius)) : width * 0.22;
+    const from = Math.max(0, Math.min(3, Math.floor((x - r - left) / width)));
+    const to = Math.max(0, Math.min(3, Math.floor((x + r - left) / width)));
+    const lanes: number[] = [];
+    for (let lane = Math.min(from, center); lane <= Math.max(to, center); lane++) lanes.push(lane);
+    return lanes;
+  }
+
   private layout(): Layout {
     const key = `${this.width}x${this.height}:${this.options.speed}:${this.view}`;
     if (this.layoutCache && this.layoutCache.key === key) return this.layoutCache;

@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Volume1Icon, Volume2Icon, VolumeXIcon } from "lucide-react";
-import { setRitmoVolume, useRitmoVolume } from "@/lib/ritmo/volume";
+import { DEFAULT_RITMO_VOLUME, setRitmoVolume, useRitmoVolume } from "@/lib/ritmo/volume";
 import styles from "./RitmoVolume.module.scss";
 
 export default function RitmoVolume({ className = "", inline = false }: { className?: string; inline?: boolean }) {
@@ -14,7 +14,7 @@ export default function RitmoVolume({ className = "", inline = false }: { classN
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   // Volumen antes de silenciar, para recuperarlo.
-  const lastRef = useRef(volume > 0 ? volume : 1);
+  const lastRef = useRef(volume > 0 ? volume : DEFAULT_RITMO_VOLUME);
 
   useEffect(() => {
     if (!open) return;
@@ -33,7 +33,7 @@ export default function RitmoVolume({ className = "", inline = false }: { classN
       lastRef.current = volume;
       setRitmoVolume(0);
     } else {
-      setRitmoVolume(lastRef.current || 1);
+      setRitmoVolume(lastRef.current || DEFAULT_RITMO_VOLUME);
     }
   };
 

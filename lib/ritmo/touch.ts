@@ -27,13 +27,60 @@ function useMedia(query: string) {
   );
 }
 
+// Un dedo sobre la raya entre dos carriles pulsa los dos (por defecto). Si se
+// desactiva, cada dedo pulsa solo el carril bajo su centro.
+const MULTI_LANE_KEY = "farreo-ritmo-touch-multilane";
+const multiLaneListeners = new Set<() => void>();
+let multiLane: boolean | null = null;
+
+export function getRitmoMultiLane() {
+  if (typeof window === "undefined") return true;
+  if (multiLane === null) {
+    try {
+      multiLane = localStorage.getItem(MULTI_LANE_KEY) !== "0";
+    } catch {
+      multiLane = true;
+    }
+  }
+  return multiLane;
+}
+
+export function setRitmoMultiLane(value: boolean) {
+  multiLane = value;
+  try {
+    localStorage.setItem(MULTI_LANE_KEY, value ? "1" : "0");
+  } catch {
+    /* sin almacenamiento */
+  }
+  multiLaneListeners.forEach((listener) => listener());
+}
+
+export function useRitmoMultiLane() {
+  return useSyncExternalStore(
+    (onChange) => {
+      multiLaneListeners.add(onChange);
+      return () => {
+        multiLaneListeners.delete(onChange);
+      };
+    },
+    getRitmoMultiLane,
+    () => true,
+  );
+}
+
+/** Radio del dedo en px CSS: el que da la pantalla, o uno tipico si no lo da. */
+function fingerRadius(event: PointerEvent) {
+  return event.pointerType === "touch" && event.width > 2 ? event.width / 2 : 0;
+}
+
 export const useRitmoTouch = () => useMedia(RITMO_TOUCH_QUERY);
 export const useRitmoPhone = () => useMedia(RITMO_PHONE_QUERY);
 
 /**
- * Toques sobre el canvas del juego. Cada dedo queda fijado al carril donde
+ * Toques sobre el canvas del juego. Cada dedo queda fijado a los carriles donde
  * empezo (si se desliza no suelta la nota larga) y el momento del toque se toma
- * de event.timeStamp, no del fotograma en que se procesa.
+ * de event.timeStamp, no del fotograma en que se procesa. Con la opcion de
+ * varios carriles, un dedo entre dos carriles pulsa los dos.
  */
 export function useRitmoLaneTouch(
   canvasRef: RefObject<HTMLCanvasElement | null>,
@@ -45,7 +92,7 @@ export function useRitmoLaneTouch(
     if (!canvas || !enabled) return;
     // El motor puede recrearse: se lee siempre el actual, tambien al limpiar.
     const engines = engineRef;
-    const fingers = new Map<number, number>();
+    const fingers = new Map<number, number[]>();
     const held = [0, 0, 0, 0];
 
     const down = (event: PointerEvent) => {
@@ -56,25 +103,32 @@ export function useRitmoLaneTouch(
       const state = engine.state;
       if (state !== "playing" && state !== "countdown") return;
       const rect = canvas.getBoundingClientRect();
-      const lane = engine.laneAt(event.clientX - rect.left, event.clientY - rect.top);
-      if (lane < 0) return;
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      const lanes = event.pointerType !== "mouse" && getRitmoMultiLane() ? engine.lanesAt(x, y, fingerRadius(event)) : [engine.laneAt(x, y)].filter((lane) => lane >= 0);
+      if (!lanes.length) return;
       event.preventDefault();
       try {
         canvas.setPointerCapture(event.pointerId);
       } catch {
         /* sin captura */
       }
-      fingers.set(event.pointerId, lane);
-      held[lane]++;
-      engine.press(lane, Math.max(0, performance.now() - event.timeStamp));
+      fingers.set(event.pointerId, lanes);
+      const lag = Math.max(0, performance.now() - event.timeStamp);
+      for (const lane of lanes) {
+        held[lane]++;
+        engine.press(lane, lag);
+      }
     };
     const up = (event: PointerEvent) => {
-      const lane = fingers.get(event.pointerId);
-      if (lane === undefined) return;
+      const lanes = fingers.get(event.pointerId);
+      if (!lanes) return;
       fingers.delete(event.pointerId);
-      held[lane] = Math.max(0, held[lane] - 1);
-      // Dos dedos en el mismo carril: se suelta al levantar el ultimo.
-      if (held[lane] === 0) engines.current?.release(lane);
+      for (const lane of lanes) {
+        held[lane] = Math.max(0, held[lane] - 1);
+        // Dos dedos en el mismo carril: se suelta al levantar el ultimo.
+        if (held[lane] === 0) engines.current?.release(lane);
+      }
     };
     const block = (event: Event) => event.preventDefault();
 
@@ -89,7 +143,7 @@ export function useRitmoLaneTouch(
       canvas.removeEventListener("pointercancel", up);
       canvas.removeEventListener("lostpointercapture", up);
       canvas.removeEventListener("contextmenu", block);
-      fingers.forEach((lane) => engines.current?.release(lane));
+      fingers.forEach((lanes) => lanes.forEach((lane) => engines.current?.release(lane)));
     };
   }, [canvasRef, engineRef, enabled]);
 }

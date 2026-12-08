@@ -121,3 +121,33 @@
   text-align: right;
   opacity: 0.8;
 }
+
+// Opcion tactil (RitmoTouchOption): misma tarjeta que el volumen.
+.toggle {
+  justify-content: space-between;
+  margin-top: -6px;
+  cursor: pointer;
+  text-align: left;
+
+  input[type="checkbox"] {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    accent-color: #fff;
+    cursor: pointer;
+  }
+}
+
+.toggleText {
+  display: grid;
+  gap: 2px;
+
+  strong {
+    font-size: 0.85rem;
+  }
+
+  small {
+    font-size: 0.74rem;
+    opacity: 0.65;
+  }
+}

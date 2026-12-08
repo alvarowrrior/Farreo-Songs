@@ -35,6 +35,7 @@ import RitmoScoreReveal, { completeSteps, type RevealEntry } from "./RitmoScoreR
 import RitmoDisc from "./RitmoDisc";
 import RitmoMiniLane, { type RitmoMarks } from "./RitmoMiniLane";
 import game from "./RitmoGame.module.scss";
+import RitmoTouchOption from "./RitmoTouchOption";
 import RitmoVolume from "./RitmoVolume";
 import styles from "./RitmoOnline.module.scss";
 
@@ -775,6 +776,7 @@ export default function RitmoOnlineGame({
             <h2 className={game.heading}>SALA {room.code}</h2>
             <p className={styles.small}>La partida sigue mientras miras este menú.</p>
             <RitmoVolume inline />
+            <RitmoTouchOption />
             <div className={game.actions}>
               <button type="button" className={`${game.btn} ${game.btnPrimary}`} onClick={() => setMenuOpen(false)}>Seguir</button>
               <button type="button" className={`${game.btn} ${game.btnGhost}`} onClick={onLeave}>Abandonar sala</button>

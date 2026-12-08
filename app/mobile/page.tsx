@@ -13,6 +13,7 @@ import {
   DicesIcon,
   Disc3Icon,
   Gamepad2Icon,
+  SlidersHorizontalIcon,
   Globe2Icon,
   GripVerticalIcon,
   HeartIcon,
@@ -45,6 +46,8 @@ import {
   XIcon,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { playRitmoSong, ritmoAdvancedHref } from "@/lib/ritmo/launch";
 import SongArtwork from "@/components/SongArtwork";
 import YouTubeSongImport from "@/components/YouTubeSongImport";
 import { lookupYoutubeTracks } from "@/lib/youtubeTracks";
@@ -421,6 +424,7 @@ export default function MobilePage() {
   const [tab, setTab] = useState<MobileTab>("home");
   const [user, setUser] = useState<User | null>(null);
   const noRecommendIds = useNoRecommendIds();
+  const router = useRouter();
   const [authReady, setAuthReady] = useState(false);
   const [authWaitVisible, setAuthWaitVisible] = useState(false);
   const [loadedSessionUserId, setLoadedSessionUserId] = useState<string | null>(null);
@@ -2149,6 +2153,24 @@ export default function MobilePage() {
     });
   };
 
+  const openRitmoActions = (song: Pick<ApiSong, "id" | "name"> & { url?: string }, track?: MusicTrack) => {
+    const known = songs.find((entry) => entry.id === song.id);
+    const ritmoSong = {
+      id: song.id,
+      name: song.name,
+      url: song.url || known?.url || track?.url || null,
+      iconUrl: known?.iconUrl ?? track?.iconUrl ?? null,
+    };
+    setActionSheet({
+      title: song.name,
+      subtitle: "Jugar en Ritmo",
+      items: [
+        { label: "Partida rápida", detail: "Empieza ya con tus ajustes", icon: <Gamepad2Icon size={18} />, onSelect: () => playRitmoSong(ritmoSong) },
+        { label: "Modo avanzado", detail: "Elige dificultad, velocidad y más", icon: <SlidersHorizontalIcon size={18} />, onSelect: () => router.push(ritmoAdvancedHref(song.id)) },
+      ],
+    });
+  };
+
   const openSongActions = (song: Pick<ApiSong, "id" | "name"> & { url?: string }, options?: { fromPlaylist?: boolean; track?: MusicTrack }) => {
     const items: MobileActionItem[] = [
       { label: "Reproducir", icon: <PlayIcon size={18} />, onSelect: () => {
@@ -2175,6 +2197,14 @@ export default function MobilePage() {
         if (apiSong) void addSongToRadio(apiSong);
       } });
     }
+
+    // Como «Jugar en Ritmo…» del PC: partida rapida o modo avanzado.
+    items.push({
+      label: "Jugar en Ritmo",
+      detail: "Partida rápida o modo avanzado",
+      icon: <Gamepad2Icon size={18} />,
+      onSelect: () => openRitmoActions(song, options?.track),
+    });
 
     if (user) {
       items.push({

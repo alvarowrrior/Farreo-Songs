@@ -72,6 +72,16 @@ export async function requestRitmoChart(songId: string, signal?: AbortSignal): P
   return readJson<RitmoChartState>(response);
 }
 
+const NETWORK_GIVE_UP_MS = 5 * 60_000;
+/** Sin respuesta nunca: el servidor no esta, no se espera tanto. */
+const FIRST_CONTACT_GIVE_UP_MS = 20_000;
+
+/** Fallo de red (fetch no llego al servidor) o servidor caido un momento. */
+function isNetworkError(error: unknown) {
+  if (error instanceof TypeError) return true; // "Failed to fetch", "Load failed", "NetworkError..."
+  return error instanceof Error && /^Error 5\d\d$/.test(error.message);
+}
+
 /**
  * Devuelve el chart de una cancion, pidiendo que se genere si aun no existe y
  * esperando a que termine. `onState` informa de la cola y del progreso.
@@ -93,21 +103,51 @@ export async function loadRitmoChart(
     room?: RitmoChartRoom;
   } = {}
 ): Promise<RitmoChart> {
-  let state = await getRitmoChart(songId, signal, room);
-  if (state.status === "missing" && request) state = await requestRitmoChart(songId, signal);
-
-  while (state.status === "queued" || state.status === "processing" || (state.status === "missing" && !request)) {
-    onState?.(state);
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(resolve, pollMs);
+  const wait = (ms: number) =>
+    new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) return reject(signal.reason ?? new DOMException("Cancelado", "AbortError"));
+      const timer = setTimeout(resolve, ms);
       signal?.addEventListener("abort", () => {
         clearTimeout(timer);
         reject(signal.reason ?? new DOMException("Cancelado", "AbortError"));
       }, { once: true });
     });
-    state = await getRitmoChart(songId, signal, room);
+
+  // Un corte de red (pantalla bloqueada, cambio de wifi a datos...) no corta la
+  // espera: el servidor sigue preparando la cancion. Se reintenta con pausas
+  // crecientes y solo se rinde tras varios minutos seguidos sin conexion.
+  let failingSince = 0;
+  const step = async (action: () => Promise<RitmoChartState>, fallback: RitmoChartState | null): Promise<RitmoChartState> => {
+    for (;;) {
+      try {
+        const next = await action();
+        failingSince = 0;
+        return next;
+      } catch (error) {
+        if (signal?.aborted || !isNetworkError(error)) throw error;
+        failingSince ||= Date.now();
+        if (!fallback && Date.now() - failingSince > FIRST_CONTACT_GIVE_UP_MS) {
+          throw new Error("No se ha podido conectar con el servidor. Comprueba la conexion y vuelve a intentarlo.");
+        }
+        if (Date.now() - failingSince > NETWORK_GIVE_UP_MS) {
+          throw new Error("Se ha perdido la conexion con el servidor. La cancion se sigue preparando: vuelve a intentarlo en un rato.");
+        }
+        if (fallback) onState?.(fallback);
+        await wait(Math.min(15_000, pollMs * 2));
+      }
+    }
+  };
+
+  let state = await step(() => getRitmoChart(songId, signal, room), null);
+  if (state.status === "missing" && request) state = await step(() => requestRitmoChart(songId, signal), null);
+
+  while (state.status === "queued" || state.status === "processing" || (state.status === "missing" && !request)) {
+    onState?.(state);
+    await wait(pollMs);
+    const last: RitmoChartState = state;
+    state = await step(() => getRitmoChart(songId, signal, room), last);
     // Si el servidor se reinicio a mitad, el trabajo se perdio: se vuelve a pedir.
-    if (state.status === "missing" && request) state = await requestRitmoChart(songId, signal);
+    if (state.status === "missing" && request) state = await step(() => requestRitmoChart(songId, signal), last);
   }
 
   onState?.(state);

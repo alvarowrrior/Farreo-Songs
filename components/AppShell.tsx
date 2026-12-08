@@ -51,7 +51,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       {!isSimplePage && <DesktopSongRadioContextEnhancer />}
       {!isSimplePage && <DesktopRadioClientLayer />}
       {!isSimplePage && <DesktopDiscVisualController />}
-      {(!isSimplePage || isRitmoPhone) && <RitmoHost />}
+      {/* En /mobile, la partida rapida del menu de cancion. */}
+      {(!isSimplePage || isRitmoPhone || isMobilePage) && <RitmoHost />}
       {isMobilePage && <MobileCurrentTrackClickFix />}
       {isMobilePage && <MobileAppUpdateLegacyFeedback />}
       {isMobilePage && <MobileThemeSearchEnhancer />}
