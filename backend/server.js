@@ -2037,7 +2037,7 @@ const songAnalysis = getSongAnalysis();
 const genreOf = style => String(style).split('---')[0];
 
 app.get('/admin/song-analysis/status', albumApi.requireAdmin, (req, res) => {
-    res.json(songAnalysis.status());
+    res.json({ ...songAnalysis.status(), lyrics: require('./lyricsAnalysis').getLyricsAnalysis().status() });
 });
 
 app.post('/admin/song-analysis/rescan', albumApi.requireAdmin, (req, res) => {
@@ -2176,6 +2176,8 @@ const ritmoCharts = createRitmoCharts({
 });
 ritmoCharts.registerRoutes(app);
 songAnalysis.start({ isBusy: ritmoCharts.isBusy });
+// Huella de significado de las letras (backend/lyricsAnalysis.js; opcional).
+require('./lyricsAnalysis').getLyricsAnalysis().start({ isBusy: ritmoCharts.isBusy });
 
 // Clasificaciones y salas multijugador (backend/ritmoPlay.js).
 const { createRitmoPlay } = require('./ritmoPlay');

@@ -1,0 +1,23 @@
+# Huella de significado de las letras (analysis/embed_lyrics.py + lyricsAnalysis.js).
+#
+# Va en OTRO entorno distinto del de Essentia (PyTorch y TensorFlow no se
+# llevan bien en el mismo). Es opcional: sin el, las recomendaciones usan
+# temas y audio como antes.
+#
+# En el servidor (carpeta del backend: /home/wachi/server_musica):
+#   cd /home/wachi/server_musica
+#   python3 -m venv analysis/.venv-lyrics
+#   analysis/.venv-lyrics/bin/pip install --upgrade pip
+#   analysis/.venv-lyrics/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   analysis/.venv-lyrics/bin/pip install -r analysis/requirements-lyrics.txt
+#
+# El modelo (intfloat/multilingual-e5-small, ~470 MB, licencia MIT) se
+# descarga solo la primera vez en analysis/hf-cache.
+#
+# Y en .env:
+#   LYRICS_ANALYSIS_PYTHON=/home/wachi/server_musica/analysis/.venv-lyrics/bin/python
+#   # opcional: LYRICS_ANALYSIS_MODEL=intfloat/multilingual-e5-small
+#
+# Al reiniciar, las letras se procesan solas en segundo plano (unos 40 s para
+# todo el catalogo) y se rehacen cuando cambia una letra.
+sentence-transformers

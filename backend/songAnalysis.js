@@ -19,7 +19,10 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 
 // Debe coincidir con ANALYSIS_VERSION de analysis/analyze_songs.py.
-const ANALYSIS_VERSION = 1;
+const ANALYSIS_VERSION = 2;
+// Fichas de versiones anteriores: siguen valiendo (misma huella) mientras se
+// rehacen en segundo plano; asi subir de version no deja sin recomendaciones.
+const MIN_USABLE_VERSION = 1;
 const AUDIO_FILE = /\.(mp3|mpeg|wav)$/i;
 const BATCH_SIZE = 8;
 const SCAN_EVERY_MS = 5 * 60_000;
@@ -75,7 +78,8 @@ function createSongAnalysis({ storageDir }) {
     const sameSource = (a, b) => Boolean(a && b && a.size === b.size && a.mtimeMs === b.mtimeMs);
 
     function toEntry(raw) {
-        if (!raw || raw.version !== ANALYSIS_VERSION || !Array.isArray(raw.embedding) || !raw.songId) return null;
+        const version = Number(raw && raw.version);
+        if (!raw || !(version >= MIN_USABLE_VERSION && version <= ANALYSIS_VERSION) || !Array.isArray(raw.embedding) || !raw.songId) return null;
         return {
             songId: raw.songId,
             source: raw.source || null,
@@ -85,6 +89,8 @@ function createSongAnalysis({ storageDir }) {
             danceability: raw.danceability,
             voice: raw.voice,
             features: raw.features || {},
+            temporal: raw.temporal || {},
+            version,
             duration: raw.duration,
             analyzedAt: raw.analyzedAt || null,
         };
@@ -115,7 +121,7 @@ function createSongAnalysis({ storageDir }) {
         const source = sourceOf(songId);
         if (!source) return false;
         const entry = entries.get(songId);
-        if (entry && sameSource(entry.source, source)) return false;
+        if (entry && sameSource(entry.source, source) && entry.version >= ANALYSIS_VERSION) return false;
         const failure = failures.get(songId);
         return !(failure && sameSource(failure.source, source) && Date.now() - failure.at < FAILURE_RETRY_MS);
     }
@@ -339,6 +345,15 @@ function createSongAnalysis({ storageDir }) {
         return entries.get(songId) || null;
     }
 
+    let soundCache = { base: null, groups: null, value: null };
+    /** Rasgos de sonido tipificados de todo el catalogo analizado (ver soundDescriptorMap). */
+    function soundDescriptors(groups = 'all') {
+        // centeredVectors() devuelve un Map nuevo cada vez que cambia una ficha.
+        const base = centeredVectors();
+        if (soundCache.base !== base || soundCache.groups !== groups) soundCache = { base, groups, value: soundDescriptorMap(entries, groups) };
+        return soundCache.value;
+    }
+
     /**
      * Estilos de Farreo aprendidos por ejemplos: para cada estilo (nombre ->
      * canciones de ejemplo) con al menos MIN_EXAMPLES analizadas, se hace el
@@ -458,7 +473,77 @@ function createSongAnalysis({ storageDir }) {
         return status();
     }
 
-    return { start, scan, rescan, status, get, similarity, nearest, learnedStyles, styleTags, centeredVectors, yieldToCharts, isEnabled: () => enabled, hasEntries: () => entries.size > 0 };
+    return { start, scan, rescan, status, get, soundDescriptors, similarity, nearest, learnedStyles, styleTags, centeredVectors, yieldToCharts, isEnabled: () => enabled, hasEntries: () => entries.size > 0 };
+}
+
+// Rasgos de sonido que no dependen del estilo: dos canciones de generos
+// distintos pueden coincidir (lentas, sin altibajos, muy cantadas...).
+const SOUND_GLOBAL = {
+    relaxed: (e) => e.moods.relaxed,
+    aggressive: (e) => e.moods.aggressive,
+    sad: (e) => e.moods.sad,
+    happy: (e) => e.moods.happy,
+    party: (e) => e.moods.party,
+    danceability: (e) => e.danceability,
+    voice: (e) => e.voice,
+    tempo: (e) => (e.features.bpm > 0 ? Math.log(e.features.bpm) : null),
+    keyStrength: (e) => e.features.keyStrength,
+    dynamicComplexity: (e) => e.features.dynamicComplexity,
+    loudness: (e) => e.features.loudness,
+    onsetRate: (e) => e.features.onsetRate,
+    brightness: (e) => (e.features.brightness > 0 ? Math.log(e.features.brightness) : null),
+    minor: (e) => (e.features.scale ? (e.features.scale === 'minor' ? 1 : 0) : null),
+};
+const SOUND_TEMPORAL = [
+    'loudnessRange', 'loudnessStd', 'quietShare', 'loudnessFlux', 'buildUp', 'loudnessArc',
+    'tempoStability', 'onsetSpread', 'soundSpread', 'sectionContrast', 'repetition',
+    'aggressiveSpread', 'relaxedSpread', 'happySpread', 'sadSpread', 'partySpread', 'danceabilitySpread', 'voiceShare',
+];
+
+/**
+ * Rasgos de sonido tipificados (cada rasgo con media 0 y desviacion 1 en el
+ * catalogo; sin dato: 0) y normalizados, para comparar canciones por coseno.
+ * groups: 'global', 'temporal' o 'all'.
+ */
+function soundDescriptorMap(entries, groups = 'all') {
+    const getters = [];
+    if (groups !== 'temporal') for (const get of Object.values(SOUND_GLOBAL)) getters.push(get);
+    if (groups !== 'global') for (const key of SOUND_TEMPORAL) getters.push((e) => (e.temporal ? e.temporal[key] : null));
+    const list = [...entries.values()];
+    const raw = list.map((entry) => getters.map((get) => {
+        try {
+            const value = get(entry);
+            return typeof value === 'number' && Number.isFinite(value) ? value : null;
+        } catch {
+            return null;
+        }
+    }));
+    const stats = getters.map((_, i) => {
+        const values = raw.map((row) => row[i]).filter((value) => value !== null);
+        if (values.length < 5) return null;
+        const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+        const sd = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
+        return sd > 0 ? { mean, sd } : null;
+    });
+    const map = new Map();
+    list.forEach((entry, index) => {
+        const v = new Float32Array(getters.length);
+        let norm = 0;
+        let known = 0;
+        getters.forEach((_, i) => {
+            const value = raw[index][i];
+            if (value === null || !stats[i]) return;
+            // Recortado a ±3 para que un valor raro no lo domine todo.
+            v[i] = Math.max(-3, Math.min(3, (value - stats[i].mean) / stats[i].sd));
+            norm += v[i] * v[i];
+            known += 1;
+        });
+        if (!known) return;
+        norm = Math.sqrt(norm) || 1;
+        for (let i = 0; i < v.length; i += 1) v[i] /= norm;
+        map.set(entry.songId, v);
+    });
+    return map;
 }
 
 /** Estilos que de verdad describen una cancion: los fuertes respecto a su mejor estilo. */
@@ -525,4 +610,4 @@ function getSongAnalysis() {
     return instance;
 }
 
-module.exports = { getSongAnalysis, createSongAnalysis, isDiscogsStyle, mainStyles, learnedStyleGroups, ANALYSIS_VERSION };
+module.exports = { getSongAnalysis, createSongAnalysis, isDiscogsStyle, mainStyles, learnedStyleGroups, soundDescriptorMap, ANALYSIS_VERSION };
