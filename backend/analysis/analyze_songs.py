@@ -8,6 +8,10 @@ modelos una sola vez y escribe por cancion un JSON con:
 - styles: estilos de la taxonomia de Discogs ("Rock---Thrash") con su peso;
 - moods / danceability / voice: cabezas de clasificacion sobre la huella;
 - features: BPM, tonalidad, energia, brillo, densidad de golpes...
+- temporal (version 2): como cambia la cancion a lo largo del tiempo (si el
+  volumen sube y baja, si el tempo es estable, cuanto tiene voz, si cambia de
+  ambiente o de seccion). Dos canciones de estilos distintos pueden coincidir
+  aqui (lentas, sin altibajos...).
 
 Por stdout escribe una linea por cancion: "OK <id>" o "ERR <id> <motivo>".
 Los modelos (essentia.upf.edu/models, licencia CC BY-NC-SA 4.0) van en
@@ -22,7 +26,7 @@ import sys
 import time
 from pathlib import Path
 
-ANALYSIS_VERSION = 1
+ANALYSIS_VERSION = 2
 SAMPLE_RATE = 44100
 MODEL_RATE = 16000
 EMBEDDING_MODEL = "discogs-effnet-bs64-1"
@@ -131,10 +135,13 @@ class Analyzer:
         ]
 
         heads = {}
+        curves = {}
         for key, (model, index) in self.heads.items():
             values = model(patches)
             heads[key] = round(float(values.mean(axis=0)[index]), 4)
+            curves[key] = values[:, index]
 
+        features, rhythm = self.features(audio)
         return {
             "duration": round(duration, 2),
             "embedding": [round(float(v), 5) for v in embedding],
@@ -142,18 +149,93 @@ class Analyzer:
             "moods": {k: heads[k] for k in ("happy", "sad", "aggressive", "relaxed", "party")},
             "danceability": heads["danceability"],
             "voice": heads["voice"],
-            "features": self.features(audio),
+            "features": features,
+            "temporal": self.temporal(audio, patches, curves, rhythm),
         }
+
+    def temporal(self, audio, patches, curves, rhythm):
+        """Rasgos de como evoluciona la cancion (todos escalares)."""
+        import numpy as np
+
+        es = self.es
+        out = {}
+        # Volumen segundo a segundo (dB). Se ignoran silencios del principio y del final.
+        try:
+            hop = SAMPLE_RATE // 2
+            frames = es.FrameGenerator(audio, frameSize=SAMPLE_RATE, hopSize=hop, startFromZero=True)
+            db = np.array([20 * math.log10(max(float(np.sqrt(np.mean(np.square(f)))), 1e-9)) for f in frames])
+            peak = float(np.max(db)) if len(db) else -90.0
+            active = np.where(db > peak - 40)[0]
+            if len(active) >= 8:
+                db = db[active[0]:active[-1] + 1]
+                p10, p50, p90 = np.percentile(db, [10, 50, 90])
+                out["loudnessRange"] = round(float(p90 - p10), 2)  # altibajos de volumen
+                out["loudnessStd"] = round(float(np.std(db)), 2)
+                out["quietShare"] = round(float(np.mean(db < p90 - 10)), 3)  # parte en «calma»
+                # Cambio tipico de un segundo al siguiente (0,5 s de paso -> diferencia a 1 s).
+                out["loudnessFlux"] = round(float(np.mean(np.abs(db[2:] - db[:-2]))), 2)
+                # Mayor subida en ~8 s (crescendos, «drops»).
+                window = 16
+                rises = [float(np.max(db[i:i + window]) - db[i]) for i in range(0, max(1, len(db) - window))]
+                out["buildUp"] = round(max(rises), 2) if rises else 0.0
+                # Como evoluciona: final respecto al principio (tercios).
+                third = len(db) // 3
+                out["loudnessArc"] = round(float(np.mean(db[-third:]) - np.mean(db[:third])), 2)
+        except Exception:
+            pass
+        # Tempo: estabilidad de los intervalos entre pulsos.
+        try:
+            intervals = rhythm.get("intervals")
+            if intervals is not None and len(intervals) > 8:
+                intervals = np.asarray(intervals, dtype=float)
+                intervals = intervals[(intervals > 0.2) & (intervals < 2.0)]
+                if len(intervals) > 8:
+                    out["tempoStability"] = round(float(1 - min(1.0, np.std(intervals) / np.mean(intervals))), 3)
+        except Exception:
+            pass
+        # Densidad de golpes por tramos de 5 s: ¿hay partes tranquilas y partes cargadas?
+        try:
+            onsets = rhythm.get("onsets")
+            if onsets is not None and len(onsets) > 4:
+                length = len(audio) / SAMPLE_RATE
+                bins = np.histogram(onsets, bins=max(2, int(length // 5)), range=(0, length))[0] / 5.0
+                out["onsetSpread"] = round(float(np.std(bins) / (np.mean(bins) + 1e-6)), 3)
+        except Exception:
+            pass
+        # Huella y ambiente a lo largo del tiempo (cada parche ~1 s).
+        try:
+            unit = patches / (np.linalg.norm(patches, axis=1, keepdims=True) + 1e-9)
+            center = unit.mean(axis=0)
+            center = center / (np.linalg.norm(center) + 1e-9)
+            out["soundSpread"] = round(float(1 - np.mean(unit @ center)), 4)  # cuanto cambia el sonido
+            # Secciones: tramos de ~6 s comparados con el anterior.
+            size = 6
+            blocks = [unit[i:i + size].mean(axis=0) for i in range(0, len(unit) - size + 1, size)]
+            if len(blocks) >= 3:
+                blocks = [b / (np.linalg.norm(b) + 1e-9) for b in blocks]
+                sims = np.array([float(blocks[i] @ blocks[i - 1]) for i in range(1, len(blocks))])
+                out["sectionContrast"] = round(float(1 - np.min(sims)), 4)  # el cambio mas brusco
+                out["repetition"] = round(float(np.mean(sims)), 4)  # lo parecido que sigue cada tramo
+            for key in ("aggressive", "relaxed", "happy", "sad", "party", "danceability"):
+                if key in curves and len(curves[key]) > 4:
+                    out[f"{key}Spread"] = round(float(np.std(curves[key])), 4)
+            if "voice" in curves and len(curves["voice"]) > 4:
+                out["voiceShare"] = round(float(np.mean(curves["voice"] > 0.5)), 3)
+        except Exception:
+            pass
+        return out
 
     def features(self, audio):
         import numpy as np
 
         es = self.es
         out = {}
+        rhythm = {}
         try:
-            bpm, _, confidence, _, _ = es.RhythmExtractor2013(method="multifeature")(audio)
+            bpm, _, confidence, _, intervals = es.RhythmExtractor2013(method="multifeature")(audio)
             out["bpm"] = round(float(bpm), 1)
             out["bpmConfidence"] = round(float(confidence), 3)
+            rhythm["intervals"] = intervals
         except Exception:
             pass
         try:
@@ -170,7 +252,9 @@ class Analyzer:
         except Exception:
             pass
         try:
-            out["onsetRate"] = round(float(es.OnsetRate()(audio)[1]), 3)
+            onsets, rate = es.OnsetRate()(audio)
+            out["onsetRate"] = round(float(rate), 3)
+            rhythm["onsets"] = onsets
         except Exception:
             pass
         try:
@@ -187,7 +271,7 @@ class Analyzer:
             out["energy"] = round(20 * math.log10(max(rms, 1e-9)), 2)
         except Exception:
             pass
-        return out
+        return out, rhythm
 
 
 def write_json(path, data):

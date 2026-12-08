@@ -57,6 +57,8 @@ yarn-error.log*
 /backend/ritmo/.venv/
 /backend/analysis/.venv/
 /backend/analysis/models/
+/backend/analysis/.venv-lyrics/
+/backend/analysis/hf-cache/
 
 # typescript
 *.tsbuildinfo

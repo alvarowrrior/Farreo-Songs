@@ -1048,6 +1048,15 @@ function analysisVectors() {
 
 const tasteTagLabel = (tag) => (tag.kind === 'tema' ? tag.name : String(tag.name).split('---').pop());
 
+function lyricsVectors() {
+  try {
+    const lyrics = require('./lyricsAnalysis').getLyricsAnalysis();
+    return lyrics.hasEntries() ? lyrics.vectors() : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Recomendadas para una playlist propia (con ocultas si es admin). */
 async function playlistSuggestions(uid, playlistId, songIds, limit, { includeHidden = false } = {}) {
   const taste = require('./tasteProfiles').getTasteProfiles();
@@ -1062,6 +1071,8 @@ async function playlistSuggestions(uid, playlistId, songIds, limit, { includeHid
     candidates: [...byId.keys()],
     tagsOf: profileValue.tagsOf,
     vectors: analysisVectors(),
+    // Significado de las letras (lyricsAnalysis.js); sin el, temas y audio.
+    lyrics: lyricsVectors(),
     profile: profileValue.stats.positiveSongs > 0 ? profileValue : null,
     exclude,
     limit,
