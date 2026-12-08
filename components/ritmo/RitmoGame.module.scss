@@ -1119,7 +1119,9 @@
 // Movil en horizontal: poca altura, la vida a la izquierda bajo el HUD.
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
   .root[data-view="track"] {
+    // Centro del disco sobre el final de la pista (yFar ~13 % de la altura).
     .disc {
+      top: -10%;
       height: 46%;
     }
 

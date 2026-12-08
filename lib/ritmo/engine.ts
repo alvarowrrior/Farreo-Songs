@@ -1747,7 +1747,10 @@ export class RhythmEngine {
     const ctx = this.ctx;
     const j = this.judgement;
     const cx = L.W / 2;
-    const cy = L.track ? L.track.hitY - Math.max(150, L.H * 0.22) : L.receptorY + L.lane * 2.4;
+    // En la pista, por encima de la linea de toque pero sin llegar al disco (en horizontal hay poca altura).
+    const cy = L.track
+      ? L.track.hitY - Math.min(Math.max(150, L.H * 0.22), (L.track.hitY - L.track.yFar) * 0.45)
+      : L.receptorY + L.lane * 2.4;
 
     if (j.timer > 0 && j.key) {
       const info = JUDGEMENTS[j.key];
