@@ -81,13 +81,40 @@ async function parse<T>(response: Response): Promise<T> {
 
 async function request<T>(path: string, init: RequestInit = {}, options: { admin?: boolean; json?: boolean } = {}) {
   const headers = await albumHeaders(options);
-  return parse<T>(await fetch(`${MUSIC_API_URL}${path}`, {
+  const result = parse<T>(await fetch(`${MUSIC_API_URL}${path}`, {
     ...init,
     headers: { ...headers, ...(init.headers || {}) },
   }));
+  // Seguir, dejar de seguir o editar cambia la lista: la siguiente se pide de nuevo.
+  if (init.method && init.method !== "GET") albumList = null;
+  return result;
 }
 
-export const listAlbums = () => request<AlbumCard[]>("/albums");
+// La lista de albumes la piden a la vez la barra lateral, la biblioteca, la
+// radio... Se comparte una sola peticion y se reutiliza unos segundos. Si el
+// servidor falla (p. ej. 429 por muchas peticiones) se devuelve la ultima
+// lista buena en vez de dejar la pagina sin albumes.
+const ALBUM_LIST_TTL_MS = 15_000;
+let albumList: { viewer: string; at: number; value: Promise<AlbumCard[]> } | null = null;
+let lastGoodAlbums: { viewer: string; value: AlbumCard[] } | null = null;
+
+export function listAlbums(): Promise<AlbumCard[]> {
+  const viewer = auth?.currentUser?.uid ?? "guest";
+  if (albumList && albumList.viewer === viewer && Date.now() - albumList.at < ALBUM_LIST_TTL_MS) return albumList.value;
+  const value = request<AlbumCard[]>("/albums").then(
+    (albums) => {
+      lastGoodAlbums = { viewer, value: albums };
+      return albums;
+    },
+    (error: unknown) => {
+      if (albumList?.value === value) albumList = null;
+      if (lastGoodAlbums?.viewer === viewer) return lastGoodAlbums.value;
+      throw error;
+    },
+  );
+  albumList = { viewer, at: Date.now(), value };
+  return value;
+}
 export const listSongAlbums = (songId: string) => request<AlbumCard[]>(`/songs/${encodeURIComponent(songId)}/albums`);
 export const getAlbum = (albumId: string) => request<AlbumDetail>(`/albums/${encodeURIComponent(albumId)}`);
 export const getAdminAlbum = (albumId: string) => request<AlbumDetail>(`/admin/albums/${encodeURIComponent(albumId)}`, {}, { admin: true });

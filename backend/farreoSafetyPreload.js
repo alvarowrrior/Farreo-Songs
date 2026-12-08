@@ -510,7 +510,11 @@ function ratePolicy(req) {
   if (req.method === 'POST' && value === '/recommendations') return { bucket: 'recommendations', max: 20, windowMs: 5 * 60_000 };
   if (value.startsWith('/recommendations/shared/')) return { bucket: 'shared-rec', max: 30, windowMs: 60_000 };
   if (/^\/songs\/[^/]+\/(albums|similar)$/.test(value)) return { bucket: 'song-discovery', max: 60, windowMs: 5 * 60_000 };
-  if (req.method === 'GET' && (value === '/albums' || /^\/albums\/[^/]+$/.test(value))) return { bucket: 'albums', max: 30, windowMs: 5 * 60_000 };
+  // Navegar mucho pide la lista y los detalles una y otra vez (barra lateral,
+  // biblioteca, cada album): 30 cada 5 min se quedaba corto y los albumes
+  // desaparecian. La lista sale de cache (albumDocs y follows), es barata.
+  if (req.method === 'GET' && value === '/albums') return { bucket: 'albums', max: 300, windowMs: 5 * 60_000 };
+  if (req.method === 'GET' && /^\/albums\/[^/]+$/.test(value)) return { bucket: 'album-detail', max: 150, windowMs: 5 * 60_000 };
   if (req.method === 'POST' && /^\/albums\/[^/]+\/tracks\/[^/]+\/(reveal|first-play)$/.test(value)) return { bucket: 'album-progress', max: 30, windowMs: 5 * 60_000 };
   if (value.includes('user-playlist-url')) return { bucket: 'user-playlist-url', max: 30, windowMs: 60_000 };
   if (value === '/me/listening') return { bucket: 'listening', max: 60, windowMs: 60_000 };
