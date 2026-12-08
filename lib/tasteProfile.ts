@@ -19,7 +19,9 @@ export interface TasteTag {
 }
 
 export interface TasteProfile {
-  stats: {
+  /** false: el usuario ha quitado las recomendaciones personalizadas (sin stats ni etiquetas). */
+  personalized?: boolean;
+  stats: null | {
     songsListened: number;
     listens: { full: number; partial: number; skip: number };
     playlistSongs: number;
@@ -40,4 +42,26 @@ export async function getMyTaste(): Promise<TasteProfile> {
   const data = (await response.json().catch(() => ({}))) as TasteProfile & { error?: string };
   if (!response.ok) throw new Error(data.error || "No se pudieron cargar tus gustos.");
   return data;
+}
+
+async function authHeaders(): Promise<Record<string, string>> {
+  const user = auth?.currentUser;
+  if (!user) throw new Error("Inicia sesión para cambiar tus recomendaciones.");
+  return { Authorization: `Bearer ${await user.getIdToken()}` };
+}
+
+/**
+ * Opcion del perfil «Recomendaciones personalizadas» (activada por defecto).
+ * Desactivada: no se guarda lo que escucha, no hay sugerencias en sus playlists
+ * y sus semanales son las de temas al azar.
+ */
+export async function setPersonalizedRecommendations(personalized: boolean): Promise<boolean> {
+  const response = await fetch(`${MUSIC_API_URL}/me/recommendation-settings`, {
+    method: "PUT",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ personalized }),
+  });
+  const data = (await response.json().catch(() => ({}))) as { personalized?: boolean; error?: string };
+  if (!response.ok || typeof data.personalized !== "boolean") throw new Error(data.error || "No se pudo guardar la opción.");
+  return data.personalized;
 }

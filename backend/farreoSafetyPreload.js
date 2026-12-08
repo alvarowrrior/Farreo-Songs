@@ -1125,6 +1125,8 @@ function weeklyResponse(list, byId) {
 async function personalWeekly(uid, weekKey, count, { includeHidden = false } = {}) {
   const taste = require('./tasteProfiles').getTasteProfiles();
   const engine = require('./recommendationEngine');
+  // Sin recomendaciones personalizadas: se quedan las semanales de temas al azar.
+  if (!taste.isPersonalized(uid)) return null;
   const profileValue = await tasteProfileFor(uid, includeHidden);
   if (profileValue.stats.positiveSongs < 5) return null;
   // Admin: tambien ocultas. Si deja de serlo, las ocultas que tuviera salen
@@ -1819,6 +1821,8 @@ function installSafety(app) {
     try {
       const user = await optionalUser(req);
       if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
+      // Sin recomendaciones personalizadas no se guarda lo que escucha.
+      if (!taste.isPersonalized(user.uid)) return res.json({ accepted: 0, personalized: false });
       const known = new Set((await localSongEntries()).map((entry) => entry.song.id));
       const result = taste.recordListens(user.uid, req.body?.events, (songId) => known.has(songId) || /^youtube:[\w-]{6,20}$/.test(songId));
       res.json(result);
@@ -1853,13 +1857,40 @@ function installSafety(app) {
   app.put('/me/no-recommend/:songId', setNoRecommend(true));
   app.delete('/me/no-recommend/:songId', setNoRecommend(false));
 
+  // Opcion del perfil «Recomendaciones personalizadas» (activada por defecto).
+  const recommendationSettings = (uid) => ({ personalized: taste.isPersonalized(uid) });
+  app.get('/me/recommendation-settings', async (req, res, next) => {
+    try {
+      const user = await optionalUser(req);
+      if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(recommendationSettings(user.uid));
+    } catch (error) {
+      next(error);
+    }
+  });
+  app.put('/me/recommendation-settings', originalExpress.json({ limit: '4kb' }), async (req, res, next) => {
+    try {
+      const user = await optionalUser(req);
+      if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
+      if (typeof req.body?.personalized !== 'boolean') return res.status(400).json({ error: 'Falta personalized (true o false).' });
+      taste.setPersonalized(user.uid, req.body.personalized);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(recommendationSettings(user.uid));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get('/me/taste', async (req, res, next) => {
     try {
       const user = await optionalUser(req);
       if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
-      const value = await tasteProfileFor(user.uid, Boolean(await adminUser(req)));
       res.setHeader('Cache-Control', 'no-store');
+      if (!taste.isPersonalized(user.uid)) return res.json({ personalized: false, stats: null, tags: [], audio: null });
+      const value = await tasteProfileFor(user.uid, Boolean(await adminUser(req)));
       res.json({
+        personalized: true,
         stats: value.stats,
         tags: value.tags.filter((tag) => tag.weight > 0).slice(0, 30),
         audio: value.audio ? {
@@ -1890,9 +1921,10 @@ function installSafety(app) {
       if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
       const playlist = await ownPlaylistDoc(user.uid, req.params.playlistId);
       if (playlist.error) return res.status(playlist.status).json({ error: playlist.error });
+      res.setHeader('Cache-Control', 'no-store');
+      if (!taste.isPersonalized(user.uid)) return res.json({ songs: [], personalized: false });
       const limit = Math.min(10, Math.max(1, Number(req.query.limit) || 5));
       const includeHidden = Boolean(await adminUser(req));
-      res.setHeader('Cache-Control', 'no-store');
       res.json({ songs: await playlistSuggestions(user.uid, String(req.params.playlistId), playlist.songIds, limit, { includeHidden }) });
     } catch (error) {
       next(error);
@@ -1906,9 +1938,10 @@ function installSafety(app) {
       const playlist = await ownPlaylistDoc(user.uid, req.params.playlistId);
       if (playlist.error) return res.status(playlist.status).json({ error: playlist.error });
       taste.dismissForPlaylist(user.uid, String(req.params.playlistId), req.body?.songId);
+      res.setHeader('Cache-Control', 'no-store');
+      if (!taste.isPersonalized(user.uid)) return res.json({ songs: [], personalized: false });
       const limit = Math.min(10, Math.max(1, Number(req.query.limit) || 5));
       const includeHidden = Boolean(await adminUser(req));
-      res.setHeader('Cache-Control', 'no-store');
       res.json({ songs: await playlistSuggestions(user.uid, String(req.params.playlistId), playlist.songIds, limit, { includeHidden }) });
     } catch (error) {
       if (!error.statusCode && /no valida/.test(error.message)) error.statusCode = 400;

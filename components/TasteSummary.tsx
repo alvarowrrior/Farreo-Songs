@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { HeartPulseIcon, LoaderCircleIcon, RotateCcwIcon, ThumbsDownIcon } from "lucide-react";
 import SongArtwork from "@/components/SongArtwork";
 import { styleLabel } from "@/lib/songAnalysis";
-import { getMyTaste, type TasteProfile, type TasteTag } from "@/lib/tasteProfile";
+import { getMyTaste, setPersonalizedRecommendations, type TasteProfile, type TasteTag } from "@/lib/tasteProfile";
 import { loadNoRecommend, setNoRecommend, useNoRecommendEntries } from "@/lib/noRecommend";
 import { lookupYoutubeTracks } from "@/lib/youtubeTracks";
 import styles from "./TasteSummary.module.scss";
@@ -54,6 +54,21 @@ export default function TasteSummary({ userId }: { userId: string }) {
     };
   }, [missingYoutube]);
 
+  const personalized = taste ? taste.personalized !== false : null;
+  const togglePersonalized = async (next: boolean) => {
+    if (!next && !window.confirm("¿Quitar las recomendaciones personalizadas? Farreo dejará de usar lo que escuchas: sin sugerencias en tus playlists y con semanales de temas al azar. Puedes volver a activarlas cuando quieras.")) return;
+    setBusy("personalized");
+    setError("");
+    try {
+      await setPersonalizedRecommendations(next);
+      setTaste(await getMyTaste());
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "No se pudo guardar la opción.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const restore = async (songId: string) => {
     setBusy(songId);
     try {
@@ -67,8 +82,8 @@ export default function TasteSummary({ userId }: { userId: string }) {
 
   const themes = (taste?.tags ?? []).filter((tag) => tag.kind === "tema").slice(0, 6);
   const genres = (taste?.tags ?? []).filter((tag) => tag.kind === "estilo").slice(0, 6);
-  const listened = taste ? taste.stats.songsListened : 0;
-  const learning = taste && taste.stats.positiveSongs < 5;
+  const listened = taste?.stats ? taste.stats.songsListened : 0;
+  const learning = taste?.stats && taste.stats.positiveSongs < 5;
 
   const bars = (tags: TasteTag[]) => (
     <ul className={styles.bars}>
@@ -87,13 +102,32 @@ export default function TasteSummary({ userId }: { userId: string }) {
       <h2>
         <HeartPulseIcon size={18} /> Tus gustos
       </h2>
+      {personalized !== null ? (
+        <label className={styles.toggle}>
+          <span>
+            <strong>Recomendaciones personalizadas</strong>
+            <small>
+              {personalized
+                ? "Farreo aprende de lo que escuchas para tus semanales y las sugerencias de tus playlists."
+                : "Desactivadas: tus semanales son por temas, al azar, y no se guarda lo que escuchas."}
+            </small>
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={personalized}
+            disabled={busy === "personalized"}
+            onChange={(event) => void togglePersonalized(event.target.checked)}
+          />
+        </label>
+      ) : null}
       {error ? <p className={styles.error}>{error}</p> : null}
       {!taste && !error ? (
         <p className={styles.muted}>
           <LoaderCircleIcon size={15} className={styles.spin} /> Calculando…
         </p>
       ) : null}
-      {taste ? (
+      {taste?.stats ? (
         <>
           <p className={styles.muted}>
             {listened} {listened === 1 ? "canción escuchada" : "canciones escuchadas"} · {taste.stats.playlistSongs} en tus playlists

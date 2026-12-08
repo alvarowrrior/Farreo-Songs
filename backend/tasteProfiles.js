@@ -74,7 +74,7 @@ function createTasteProfiles({ storageDir, now = () => Date.now() }) {
     const fileFor = (uid) => path.join(directory, `${sha1(`taste:${uid}`)}.json`);
 
     function empty(uid) {
-        return { version: PROFILE_VERSION, uid, revision: 0, songs: {}, noRecommend: {}, playlistDismissed: {}, weekly: null, seen: [] };
+        return { version: PROFILE_VERSION, uid, revision: 0, songs: {}, noRecommend: {}, playlistDismissed: {}, weekly: null, personalized: true, seen: [] };
     }
 
     function load(uid) {
@@ -92,6 +92,8 @@ function createTasteProfiles({ storageDir, now = () => Date.now() }) {
                     noRecommend: parsed.noRecommend && typeof parsed.noRecommend === 'object' ? parsed.noRecommend : {},
                     playlistDismissed: parsed.playlistDismissed && typeof parsed.playlistDismissed === 'object' ? parsed.playlistDismissed : {},
                     weekly: parsed.weekly && typeof parsed.weekly === 'object' ? parsed.weekly : null,
+                    // Recomendaciones personalizadas: activadas salvo que el usuario las quite.
+                    personalized: parsed.personalized !== false,
                     seen: Array.isArray(parsed.seen) ? parsed.seen.slice(-MAX_SEEN_EVENT_IDS) : [],
                 };
             }
@@ -363,9 +365,22 @@ function createTasteProfiles({ storageDir, now = () => Date.now() }) {
         touch(record);
     }
 
+    // Opcion del perfil: sin personalizar no se recogen escuchas ni se usan
+    // gustos; las semanales son las de temas al azar de todo el mundo.
+    const isPersonalized = (uid) => load(uid).personalized !== false;
+    function setPersonalized(uid, on) {
+        const record = load(uid);
+        const next = Boolean(on);
+        if (record.personalized !== next) {
+            record.personalized = next;
+            touch(record);
+        }
+        return next;
+    }
+
     return {
         recordListens, setNoRecommend, noRecommendList, excludedSet, profile, audioAffinity, flush,
-        dismissForPlaylist, dismissedForPlaylist, heardSince, getWeekly, setWeekly,
+        dismissForPlaylist, dismissedForPlaylist, heardSince, getWeekly, setWeekly, isPersonalized, setPersonalized,
         revisionOf: (uid) => load(uid).revision,
     };
 }
