@@ -9,10 +9,11 @@ import type { RhythmEngine } from "@/lib/ritmo/engine";
 /** Dispositivo tactil: se juega con la pista en perspectiva. */
 export const RITMO_TOUCH_QUERY = "(pointer: coarse)";
 /**
- * Movil o tablet (cualquier pantalla tactil) o ventana estrecha: Ritmo a pantalla
- * completa, sin las barras de escritorio y con vuelta a Farreo.
+ * Movil o tablet: Ritmo a pantalla completa, sin las barras de escritorio y con
+ * vuelta a Farreo. Cuenta cualquier pantalla tactil, una ventana estrecha o una
+ * pantalla vertical de tablet (un PC casi nunca esta en vertical).
  */
-export const RITMO_PHONE_QUERY = "(max-width: 767px), (pointer: coarse)";
+export const RITMO_PHONE_QUERY = "(max-width: 767px), (pointer: coarse), (max-width: 1024px) and (orientation: portrait)";
 
 function useMedia(query: string) {
   return useSyncExternalStore(

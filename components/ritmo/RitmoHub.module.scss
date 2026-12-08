@@ -814,7 +814,7 @@ a.card:hover .foot svg {
 
 // Movil y tablet (mismo criterio que RITMO_PHONE_QUERY): Ritmo sin barras de
 // escritorio, con flecha de vuelta a Farreo.
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px), (pointer: coarse), (max-width: 1024px) and (orientation: portrait) {
   .head {
     gap: 12px;
   }
