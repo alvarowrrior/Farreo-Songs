@@ -87,7 +87,7 @@ function userName(user) {
     return cleanName(user.name) || 'Jugador';
 }
 
-function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, songsByIds, userProfiles }) {
+function createRitmoPlay({ storageDir, charts, optionalUser, isAdminRequest, hiddenSongIds, songsByIds, userProfiles }) {
     // ==================================================================
     // PERFILES: nombre y foto actuales de cada cuenta en las tablas
     // ==================================================================
@@ -95,18 +95,21 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
     // uid -> { name, avatar, at }. Las tablas guardan el nombre de cuando se
     // jugo; al ensenarlas se usa el del perfil de Farreo de ahora.
     const profiles = new Map();
-    const PROFILE_TTL_MS = 5 * 60_000;
+    // Corto: al cambiar la foto o el nombre se debe ver enseguida.
+    const PROFILE_TTL_MS = 60_000;
+    // El perfil de quien pregunta se vuelve a leer casi siempre (acaba de cambiarlo).
+    const OWN_PROFILE_TTL_MS = 10_000;
     let profilesBlockedUntil = 0;
 
     const safeAvatar = url => (typeof url === 'string' && /^https:\/\/[^\s"'<>]{1,500}$/.test(url) ? url : null);
 
     /** Rellena la cache de perfiles (en lotes, sin fallar nunca). */
-    async function resolveProfiles(uids) {
+    async function resolveProfiles(uids, ownUid = null) {
         if (typeof userProfiles !== 'function' || Date.now() < profilesBlockedUntil) return;
         const now = Date.now();
-        const missing = [...new Set(uids.filter(Boolean))].filter(uid => {
+        const missing = [...new Set([...uids, ownUid].filter(Boolean))].filter(uid => {
             const cached = profiles.get(uid);
-            return !cached || now - cached.at > PROFILE_TTL_MS;
+            return !cached || now - cached.at > (uid === ownUid ? OWN_PROFILE_TTL_MS : PROFILE_TTL_MS);
         });
         for (let i = 0; i < missing.length; i += 100) {
             const batch = missing.slice(i, i + 100);
@@ -274,7 +277,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
                 }),
             };
         });
-        const chart = song && (room.phase === 'loading' || room.phase === 'lobby') ? charts.ensureChart(song.id, room.hostUid) : null;
+        const chart = song && (room.phase === 'loading' || room.phase === 'lobby') ? charts.ensureChart(song.id, room.hostUid, { urgent: room.phase === 'loading' }) : null;
         return {
             code: room.code,
             title: room.title,
@@ -333,7 +336,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
         };
         room.players.set(player.id, player);
         // Foto del perfil para las tablas de la sala (se busca aparte).
-        if (player.uid) void resolveProfiles([player.uid]);
+        if (player.uid) void resolveProfiles([], player.uid);
         return player;
     }
 
@@ -418,7 +421,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             p.eliminatedBefore = p.eliminated;
         }
         // Se van preparando esta y la siguiente.
-        charts.ensureChart(room.songs[index].id, room.hostUid);
+        charts.ensureChart(room.songs[index].id, room.hostUid, { urgent: true });
         if (room.songs[index + 1]) charts.ensureChart(room.songs[index + 1].id, room.hostUid);
         touch(room);
     }
@@ -433,8 +436,12 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
         }
     }, 60_000).unref();
 
-    /** Entradas {id, rate} (o ids sueltos) a canciones jugables, sin repetir y en orden. */
-    async function visibleSongs(entries) {
+    /**
+     * Entradas {id, rate} (o ids sueltos) a canciones jugables, sin repetir y
+     * en orden. includeHidden: las pone un admin (los demas jugadores de la
+     * sala las veran; el propietario lo acepta).
+     */
+    async function visibleSongs(entries, { includeHidden = false } = {}) {
         const rates = new Map();
         for (const entry of entries) {
             const isObject = entry && typeof entry === 'object';
@@ -442,9 +449,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             if (id && !rates.has(id)) rates.set(id, rateOf(isObject ? entry.rate : 1));
         }
         const unique = [...rates.keys()].slice(0, MAX_SONGS);
-        const hidden = await hiddenSongIds();
-        // Las ocultas nunca entran en una sala: los invitados no deben verlas
-        // aunque el anfitrion sea admin.
+        const hidden = includeHidden ? new Set() : await hiddenSongIds();
         const found = await songsByIds(unique.filter(id => !hidden.has(id)));
         return found.map(song => ({
             id: song.id,
@@ -453,6 +458,23 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             url: song.url,
             rate: rates.get(song.id) || 1,
         })).filter(song => song.url);
+    }
+
+    const isAdmin = async (req) => Boolean(isAdminRequest && await isAdminRequest(req).catch(() => false));
+
+    // Chart de una cancion oculta: lo puede leer quien juega en una sala que
+    // la tiene (?sala=CODIGO y su x-ritmo-player).
+    if (charts.setRoomAccess) {
+        charts.setRoomAccess((req, songId) => {
+            const room = rooms.get(String((req.query && req.query.sala) || '').toUpperCase());
+            if (!room || !room.songs.some(song => song.id === songId)) return false;
+            try {
+                playerFrom(req, room);
+                return true;
+            } catch {
+                return false;
+            }
+        });
     }
 
     // ==================================================================
@@ -480,7 +502,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             if (!chart) return res.json({ chartId: null, top: [], me: null, total: 0 });
             const board = boards[song.id]?.[difficulty];
             const valid = board && board.chartId === chart.chartId;
-            if (valid) await resolveProfiles(Object.keys(board.entries));
+            if (valid) await resolveProfiles(Object.keys(board.entries), user?.uid);
             const data = valid ? ranking(board, user?.uid) : { top: [], me: null, total: 0 };
             res.set('Cache-Control', 'no-cache');
             res.json({ chartId: chart.chartId, ...data });
@@ -524,7 +546,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             const sorted = globalRanking();
             const limit = int(req.query.limit, 1, 100) || 50;
             const mine = user ? sorted.findIndex(p => p.uid === user.uid) : -1;
-            await resolveProfiles([...sorted.slice(0, limit).map(p => p.uid), ...(mine >= 0 ? [user.uid] : [])]);
+            await resolveProfiles(sorted.slice(0, limit).map(p => p.uid), mine >= 0 ? user.uid : null);
             const row = (p, i) => ({
                 rank: i + 1, name: profileName(p.uid, p.name), avatar: profileAvatar(p.uid),
                 points: p.points, plays: p.plays, firsts: p.top, s: p.s,
@@ -573,7 +595,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
                 previous.name = userName(user);
                 saveBoards();
             }
-            await resolveProfiles(Object.keys(board.entries));
+            await resolveProfiles(Object.keys(board.entries), user.uid);
             res.json({ improved, score, rate, chartId: chart.chartId, ...ranking(board, user.uid) });
         }));
 
@@ -618,7 +640,10 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             const lives = int(body.lives, 0, MAX_LIVES);
             if (lives === null) throw httpError(400, 'Numero de vidas no valido.');
             // La sala puede nacer vacia: las canciones se anaden desde el lobby.
-            const songs = await visibleSongs(Array.isArray(body.songs) ? body.songs : Array.isArray(body.songIds) ? body.songIds : []);
+            const songs = await visibleSongs(
+                Array.isArray(body.songs) ? body.songs : Array.isArray(body.songIds) ? body.songIds : [],
+                { includeHidden: await isAdmin(req) },
+            );
             const room = {
                 code: newCode(),
                 title: cleanName(body.title) || cleanName('Sala de ' + userName(user)),
@@ -721,7 +746,8 @@ function createRitmoPlay({ storageDir, charts, optionalUser, hiddenSongIds, song
             const known = new Map(room.songs.map(song => [song.id, song]));
             const lockedIds = new Set(room.songs.slice(0, locked).map(song => song.id));
             const rest = wanted.slice(locked).filter(entry => idOf(entry) && !lockedIds.has(idOf(entry)));
-            const fresh = await visibleSongs(rest.filter(entry => !known.has(idOf(entry))));
+            const added = rest.filter(entry => !known.has(idOf(entry)));
+            const fresh = added.length ? await visibleSongs(added, { includeHidden: await isAdmin(req) }) : [];
             const freshById = new Map(fresh.map(song => [song.id, song]));
             const seen = new Set(lockedIds);
             const next = room.songs.slice(0, locked);

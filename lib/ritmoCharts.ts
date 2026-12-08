@@ -49,10 +49,18 @@ async function readJson<T>(response: Response): Promise<T> {
   return body as T;
 }
 
-export async function getRitmoChart(songId: string, signal?: AbortSignal): Promise<RitmoChartState> {
+/** Sala desde la que se juega: deja leer el chart de una oculta que puso un admin. */
+export interface RitmoChartRoom {
+  code: string;
+  token: string | null;
+}
+
+export async function getRitmoChart(songId: string, signal?: AbortSignal, room?: RitmoChartRoom): Promise<RitmoChartState> {
   const cached = readyCharts.get(songId);
   if (cached) return { status: "ready", chart: cached };
-  const state = await readJson<RitmoChartState>(await fetch(chartUrl(songId), { signal, cache: "no-store" }));
+  const url = room ? `${chartUrl(songId)}?sala=${encodeURIComponent(room.code)}` : chartUrl(songId);
+  const headers: Record<string, string> = room?.token ? { "x-ritmo-player": room.token } : {};
+  const state = await readJson<RitmoChartState>(await fetch(url, { signal, cache: "no-store", headers }));
   if (state.status === "ready") readyCharts.set(songId, state.chart);
   return state;
 }
@@ -75,15 +83,17 @@ export async function loadRitmoChart(
     onState,
     pollMs = 3000,
     request = true,
+    room,
   }: {
     signal?: AbortSignal;
     onState?: (state: RitmoChartState) => void;
     pollMs?: number;
     /** false: no pedir la generacion, solo esperar (salas online: la pide el servidor). */
     request?: boolean;
+    room?: RitmoChartRoom;
   } = {}
 ): Promise<RitmoChart> {
-  let state = await getRitmoChart(songId, signal);
+  let state = await getRitmoChart(songId, signal, room);
   if (state.status === "missing" && request) state = await requestRitmoChart(songId, signal);
 
   while (state.status === "queued" || state.status === "processing" || (state.status === "missing" && !request)) {
@@ -95,7 +105,7 @@ export async function loadRitmoChart(
         reject(signal.reason ?? new DOMException("Cancelado", "AbortError"));
       }, { once: true });
     });
-    state = await getRitmoChart(songId, signal);
+    state = await getRitmoChart(songId, signal, room);
     // Si el servidor se reinicio a mitad, el trabajo se perdio: se vuelve a pedir.
     if (state.status === "missing" && request) state = await requestRitmoChart(songId, signal);
   }

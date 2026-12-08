@@ -1,0 +1,194 @@
+// Panel de admin de la cola de charts de Ritmo (/admin/ritmo).
+
+$green: #1ed760;
+$muted: #9a9a9a;
+$line: #262626;
+
+.page {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 24px 20px 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: #f2f2f2;
+}
+
+.head {
+  h1 {
+    margin: 0 0 6px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 1.6rem;
+    font-weight: 900;
+    font-style: italic;
+
+    svg {
+      color: $green;
+    }
+  }
+
+  p {
+    margin: 0;
+    max-width: 720px;
+    color: $muted;
+    font-size: 0.88rem;
+    line-height: 1.5;
+  }
+}
+
+.muted {
+  margin: 0;
+  color: $muted;
+  font-size: 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.empty {
+  margin: 0;
+  padding: 18px;
+  border-radius: 14px;
+  border: 1px dashed #333;
+  color: $muted;
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+.error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 75, 75, 0.1);
+  color: #ff9a9a;
+  font-size: 0.85rem;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 26px 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid $line;
+  background: #141414;
+
+  &[data-processing] {
+    border-color: rgba(30, 215, 96, 0.45);
+    background: linear-gradient(90deg, rgba(30, 215, 96, 0.1), #141414 60%);
+
+    .position {
+      color: $green;
+    }
+  }
+}
+
+.position {
+  color: $muted;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.art {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  object-fit: cover;
+  overflow: hidden;
+}
+
+.info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+
+  strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 800;
+  }
+
+  small {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    color: $muted;
+    font-size: 0.78rem;
+  }
+}
+
+.actions {
+  display: flex;
+  gap: 6px;
+
+  button {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid #333;
+    background: #1b1b1b;
+    color: #f2f2f2;
+    cursor: pointer;
+    transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+
+    &:hover:not(:disabled) {
+      border-color: $green;
+      color: $green;
+    }
+
+    &:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+  }
+
+  .remove:hover:not(:disabled) {
+    border-color: #ff6b6b;
+    color: #ff8a8a;
+    background: rgba(255, 107, 107, 0.1);
+  }
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 560px) {
+  .row {
+    grid-template-columns: 22px 40px minmax(0, 1fr);
+  }
+
+  .art {
+    width: 40px;
+    height: 40px;
+  }
+
+  .actions {
+    grid-column: 2 / -1;
+    justify-content: flex-end;
+  }
+}

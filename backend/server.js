@@ -2156,6 +2156,23 @@ const ritmoCharts = createRitmoCharts({
     isAdminRequest: albumApi.isAdminRequest,
     hiddenSongIds: ritmoHiddenSongIds,
     onWork: () => songAnalysis.yieldToCharts(),
+    // Para el panel de admin de la cola (/admin/ritmo).
+    songInfo(songId) {
+        const id = String(songId || '');
+        if (id.startsWith('youtube:')) {
+            const song = youtubeSongCatalog.getSongById(id);
+            return song ? { name: song.name, iconUrl: song.iconUrl || null } : null;
+        }
+        const metadata = readSongMetadata(id);
+        const iconFile = metadata.manualIconFile || metadata.embeddedIconFile || null;
+        return { name: metadata.nombre, iconUrl: iconFile ? `/song-icons/${iconFile}` : null };
+    },
+    async userNames(uids) {
+        await getFirebaseAdminDb();
+        const admin = require('firebase-admin');
+        const result = await admin.auth().getUsers(uids.map(uid => ({ uid })));
+        return new Map(result.users.map(user => [user.uid, user.displayName || user.email || user.uid]));
+    },
 });
 ritmoCharts.registerRoutes(app);
 songAnalysis.start({ isBusy: ritmoCharts.isBusy });
@@ -2173,6 +2190,7 @@ createRitmoPlay({
         const result = await admin.auth().getUsers(uids.map(uid => ({ uid })));
         return result.users.map(user => ({ uid: user.uid, name: user.displayName || '', photo: user.photoURL || null }));
     },
+    isAdminRequest: albumApi.isAdminRequest,
     hiddenSongIds: ritmoHiddenSongIds,
     // Solo por id exacto (nada de buscar por nombre), en el orden pedido.
     async songsByIds(ids) {

@@ -26,7 +26,7 @@ function numberFromEnv(name, fallback, min, max) {
     return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
 
-function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudioFormat, optionalUser, isAdminRequest, hiddenSongIds, onWork }) {
+function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudioFormat, optionalUser, isAdminRequest, hiddenSongIds, onWork, songInfo, userNames }) {
     const chartsDir = path.join(storageDir, 'ritmo-charts');
     const workRoot = path.join(storageDir, 'ritmo-work');
     const scriptPath = path.join(__dirname, 'ritmo', 'generate_chart.py');
@@ -40,6 +40,16 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
     const queue = [];
     const failures = new Map();
     let current = null;
+    // Quitadas por un admin: las salas no las vuelven a pedir por adelantado
+    // (si una sala llega a jugarla, o alguien la pide a mano, si se prepara).
+    const dismissed = new Map();
+    const DISMISS_MS = 6 * 60 * 60_000;
+    const isDismissed = (songId) => {
+        const until = dismissed.get(songId);
+        if (until && until > Date.now()) return true;
+        dismissed.delete(songId);
+        return false;
+    };
 
     fs.mkdirSync(chartsDir, { recursive: true });
     // Un reinicio a mitad de un trabajo deja pistas separadas (~150 MB): fuera.
@@ -116,7 +126,7 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
         return { status: 'missing' };
     }
 
-    function enqueue(song, uid) {
+    function enqueue(song, uid, source = 'manual') {
         const state = statusFor(song);
         if (state.status !== 'missing') return state;
         if (queue.length >= MAX_QUEUE) {
@@ -131,7 +141,8 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
             throw error;
         }
         failures.delete(song.id);
-        queue.push({ songId: song.id, uid, enqueuedAt: Date.now() });
+        dismissed.delete(song.id);
+        queue.push({ songId: song.id, uid, source, enqueuedAt: Date.now() });
         // Otros trabajos pesados (analisis de canciones) ceden el sitio.
         if (typeof onWork === 'function') onWork();
         setImmediate(pump);
@@ -145,13 +156,15 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
         const job = queue.shift();
         const song = resolveSong(job.songId);
         if (!song) return setImmediate(pump);
-        current = { songId: song.id, startedAt: Date.now() };
+        current = { songId: song.id, uid: job.uid, source: job.source, enqueuedAt: job.enqueuedAt, startedAt: Date.now(), child: null, cancelled: false };
+        const running = current;
         generate(song)
             .then(chart => {
                 writeChart(chart);
                 console.log(`[ritmo] Chart listo: ${song.id} (${Math.round((Date.now() - current.startedAt) / 1000)} s)`);
             })
             .catch(error => {
+                if (running.cancelled) return console.log(`[ritmo] Chart cancelado por un admin: ${song.id}`);
                 failures.set(song.id, { error: error.publicMessage || 'No se pudo preparar la cancion.', at: Date.now() });
                 console.error(`[ritmo] Fallo al generar ${song.id}:`, error.message);
             })
@@ -163,7 +176,13 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
 
     function run(command, args, { timeout, env, lowPriority }) {
         return new Promise((resolve, reject) => {
+            if (current && current.cancelled) {
+                const error = new Error('Cancelado');
+                error.publicMessage = 'Cancelado por un admin.';
+                return reject(error);
+            }
             const child = spawn(command, args, { env, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+            if (current) current.child = child;
             if (lowPriority) {
                 try {
                     os.setPriority(child.pid, 15);
@@ -265,15 +284,120 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
     // --- Rutas -------------------------------------------------------
 
     // Una cancion oculta solo existe para los admins: a los demas se les
-    // responde igual que si no existiera, sin chart ni generacion.
+    // responde igual que si no existiera, sin chart ni generacion. Excepcion:
+    // un admin la puso en una sala y quien pregunta juega en esa sala.
+    let roomAccess = null;
+    const setRoomAccess = (fn) => { roomAccess = fn; };
     async function songOr404(req, res) {
         let song = resolveSong(req.params.songId);
-        if (song && (await hiddenSongIds()).has(song.id) && !(await isAdminRequest(req))) song = null;
+        if (song && (await hiddenSongIds()).has(song.id) && !(await isAdminRequest(req))
+            && !(roomAccess && roomAccess(req, song.id))) song = null;
         if (!song) res.status(404).json({ status: 'unknown', error: 'Cancion no encontrada.' });
         return song;
     }
 
+    // --- Cola (admin) ---------------------------------------------------
+
+    async function requireAdminRequest(req, res) {
+        if (await isAdminRequest(req)) return true;
+        res.status(403).json({ error: 'Solo para administradores.' });
+        return false;
+    }
+
+    async function queueView() {
+        const jobs = [
+            ...(current && !current.cancelled ? [{ ...current, state: 'processing' }] : []),
+            ...queue.map(job => ({ ...job, state: 'queued' })),
+        ];
+        const uids = [...new Set(jobs.map(job => job.uid).filter(Boolean))];
+        let names = new Map();
+        if (uids.length && typeof userNames === 'function') {
+            names = await Promise.resolve(userNames(uids)).catch(() => new Map());
+        }
+        return {
+            jobs: jobs.map((job, index) => {
+                const info = (typeof songInfo === 'function' && songInfo(job.songId)) || {};
+                return {
+                    songId: job.songId,
+                    name: info.name || job.songId,
+                    iconUrl: info.iconUrl || null,
+                    state: job.state,
+                    position: index + 1,
+                    source: job.source || 'manual',
+                    requestedBy: names.get(job.uid) || null,
+                    enqueuedAt: job.enqueuedAt || null,
+                    startedAt: job.state === 'processing' ? job.startedAt : null,
+                };
+            }),
+            serverNow: Date.now(),
+        };
+    }
+
+    /** Quita una cancion de la cola; si se esta generando, corta el proceso. */
+    function removeFromQueue(songId) {
+        let removed = false;
+        const index = queue.findIndex(job => job.songId === songId);
+        if (index >= 0) {
+            queue.splice(index, 1);
+            removed = true;
+        }
+        if (current && current.songId === songId && !current.cancelled) {
+            current.cancelled = true;
+            if (current.child) {
+                try { current.child.kill('SIGKILL'); } catch { /* ya habia terminado */ }
+            }
+            removed = true;
+        }
+        if (removed) dismissed.set(songId, Date.now() + DISMISS_MS);
+        return removed;
+    }
+
+    /** Mueve una cancion en espera a la posicion «to» (0 = la siguiente). */
+    function moveInQueue(songId, to) {
+        const from = queue.findIndex(job => job.songId === songId);
+        if (from < 0) return false;
+        const [job] = queue.splice(from, 1);
+        queue.splice(Math.max(0, Math.min(queue.length, to)), 0, job);
+        return true;
+    }
+
     function registerRoutes(app) {
+        app.get('/admin/ritmo/chart-queue', async (req, res, next) => {
+            try {
+                if (!(await requireAdminRequest(req, res))) return;
+                res.set('Cache-Control', 'no-store');
+                res.json(await queueView());
+            } catch (error) {
+                next(error);
+            }
+        });
+
+        app.delete('/admin/ritmo/chart-queue/:songId', async (req, res, next) => {
+            try {
+                if (!(await requireAdminRequest(req, res))) return;
+                if (!removeFromQueue(String(req.params.songId || ''))) {
+                    return res.status(404).json({ error: 'Esa cancion ya no esta en la cola.' });
+                }
+                res.json(await queueView());
+            } catch (error) {
+                next(error);
+            }
+        });
+
+        app.post('/admin/ritmo/chart-queue/:songId/move', async (req, res, next) => {
+            try {
+                if (!(await requireAdminRequest(req, res))) return;
+                const to = Number(req.body && req.body.to);
+                if (!Number.isInteger(to) || to < 0) return res.status(400).json({ error: 'Posicion no valida.' });
+                if (!moveInQueue(String(req.params.songId || ''), to)) {
+                    return res.status(404).json({ error: 'Esa cancion no esta esperando en la cola.' });
+                }
+                res.json(await queueView());
+            } catch (error) {
+                next(error);
+            }
+        });
+
         // Lectura publica: chart listo, o en que punto esta.
         app.get('/ritmo/charts/:songId', async (req, res, next) => {
             try {
@@ -310,12 +434,16 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
         return song ? readChart(song) : null;
     }
 
-    /** Estado del chart; si falta, lo pone a preparar en nombre de uid. */
-    function ensureChart(songId, uid) {
+    /**
+     * Estado del chart; si falta, lo pone a preparar en nombre de uid.
+     * urgent: la sala la va a jugar ya (se prepara aunque un admin la quitara).
+     */
+    function ensureChart(songId, uid, { urgent = false } = {}) {
         const song = resolveSong(songId);
         if (!song) return { status: 'unknown', error: 'Cancion no encontrada.' };
         try {
-            return uid ? enqueue(song, uid) : statusFor(song);
+            if (!urgent && isDismissed(song.id)) return statusFor(song);
+            return uid ? enqueue(song, uid, 'sala') : statusFor(song);
         } catch {
             // Cola llena o demasiadas del mismo usuario: se reintenta luego.
             return statusFor(song);
@@ -324,7 +452,7 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
 
     const isBusy = () => Boolean(current) || queue.length > 0;
 
-    return { registerRoutes, readyChart, ensureChart, songOr404, isBusy };
+    return { registerRoutes, readyChart, ensureChart, songOr404, setRoomAccess, isBusy };
 }
 
 module.exports = { createRitmoCharts, CHART_FORMAT };
