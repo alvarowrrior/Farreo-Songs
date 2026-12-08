@@ -18,7 +18,10 @@
   position: fixed;
   inset: 0;
   z-index: 2147483000;
+  // clip y no hidden: el fondo difuminado sobresale y con hidden el foco
+  // (abrir el volumen, por ejemplo) desplazaba toda la pantalla de lado.
   overflow: hidden;
+  overflow: clip;
   background: var(--rr-bg);
   color: var(--rr-text);
   -webkit-font-smoothing: antialiased;
