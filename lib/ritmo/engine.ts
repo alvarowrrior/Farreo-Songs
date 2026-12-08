@@ -457,6 +457,8 @@ export interface RitmoDiscMotion {
   /** 1 justo en un beat, cae a 0 enseguida. */
   pulse: number;
   low: boolean;
+  /** 1 justo al pulsar cualquier carril, cae a 0 en ~0,25 s. */
+  press: number;
 }
 
 // El detector de beats del servidor tiembla: en una cancion a ~123 BPM da
@@ -495,6 +497,7 @@ export class RhythmEngine {
   externalDisc = false;
   /** Vista de la pista: la cambia la pantalla segun el dispositivo (ver setView). */
   view: RitmoView = "flat";
+  private lastPressAt = -Infinity;
   chart: RitmoChart | null = null;
   stats: RitmoStats = freshStats();
   options: RitmoOptions = { difficulty: "hard", noFail: false, rate: 1, speed: 1, offset: readRitmoSync().input, visualOffset: readRitmoSync().visual, lives: 0 };
@@ -666,6 +669,7 @@ export class RhythmEngine {
       pulse: this.beatPulse,
       // Sin muerte no hay peligro: nada de tono rojo.
       low: (!this.options.noFail && this.stats.health < 25 && this.state === "playing") || this.state === "failing",
+      press: Math.max(0, 1 - (performance.now() - this.lastPressAt) / 250),
     };
   }
 
@@ -821,6 +825,7 @@ export class RhythmEngine {
   press(lane: number, lagMs = 0) {
     if (this.state === "failing") return;
     this.pressed[lane] = true;
+    this.lastPressAt = performance.now();
     this.laneFlash[lane] = Math.max(this.laneFlash[lane], 0.6);
     if (this.state !== "playing") return;
 
@@ -1706,42 +1711,33 @@ export class RhythmEngine {
       this.blit(sp.note[n.lane], x, p.y, v.alpha * fade, p.s);
     }
 
-    // Plataformas: marcan los carriles abajo; la zona de toque real es toda la columna.
-    const top = T.hitY + T.r0 * 0.62 + 12;
-    const h = L.H - top - 12;
+    // Zona de pulsacion: la pista sigue bajo la linea de toque; cada carril es
+    // una columna de luz que se enciende al pulsar (la zona real es toda la columna).
+    const top = T.hitY + T.r0 * 0.55 + 6;
+    const h = L.H - top;
     if (h > 18) {
       for (let lane = 0; lane < 4; lane++) {
         const f = Math.min(1, flash[lane] + (this.pressed[lane] ? 0.5 : 0));
         const color = LANE_COLORS[lane];
-        const x = T.x0 + q * lane + 4;
-        const w = q - 8;
-        // Cristal oscuro; se ilumina desde arriba al pulsar.
-        const grad = ctx.createLinearGradient(0, top, 0, top + h);
-        grad.addColorStop(0, f > 0.2 ? `${color}55` : "rgba(22,22,26,0.92)");
-        grad.addColorStop(0.5, f > 0.2 ? `${color}18` : "rgba(12,12,14,0.9)");
-        grad.addColorStop(1, "rgba(6,6,8,0.9)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.roundRect(x, top, w, h, 12);
+        const u0 = (lane - 2) * q;
+        const u1 = (lane - 1) * q;
+        const bottom = atY(L.H);
+        const zt = atY(top);
+        // Luz del carril: sube desde abajo, tenue en reposo.
+        const glow = ctx.createLinearGradient(0, L.H, 0, top);
+        glow.addColorStop(0, `${color}${f > 0.2 ? "60" : "14"}`);
+        glow.addColorStop(1, `${color}00`);
+        ctx.fillStyle = glow;
+        quad(u0, u1, zt.s, zt.y, bottom.s, bottom.y);
         ctx.fill();
-        ctx.strokeStyle = "rgba(255,255,255,0.09)";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        // Filo superior del color del carril, que se apaga hacia los lados.
-        const lipGrad = ctx.createLinearGradient(x, 0, x + w, 0);
-        lipGrad.addColorStop(0, `${color}00`);
-        lipGrad.addColorStop(0.5, color);
-        lipGrad.addColorStop(1, `${color}00`);
-        ctx.fillStyle = lipGrad;
-        ctx.globalAlpha = 0.55 + f * 0.45;
-        ctx.fillRect(x + 6, top, w - 12, 2);
-        // Estrias de agarre en el centro.
-        ctx.globalAlpha = 0.16 + f * 0.4;
-        ctx.fillStyle = f > 0.2 ? color : "#ffffff";
-        const gy = top + Math.min(h * 0.42, 40);
-        for (let k = -1; k <= 1; k++) {
-          ctx.fillRect(x + w / 2 - w * 0.16, gy + k * 6, w * 0.32, 1.5);
-        }
+        // Indicador fino abajo, centrado en la columna.
+        const cx = edge((u0 + u1) / 2, atY(L.H - 26).s);
+        const w = q * 0.34;
+        ctx.globalAlpha = 0.45 + f * 0.55;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.roundRect(cx - w / 2, L.H - 28, w, 3, 1.5);
+        ctx.fill();
         ctx.globalAlpha = 1;
       }
     }

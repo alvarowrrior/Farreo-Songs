@@ -192,6 +192,11 @@ export default function RitmoDisc({
     const tintLight = new THREE.PointLight(0x1ed760, 1.5, 15);
     tintLight.position.set(3.8, 1.8, 3.2);
     scene.add(tintLight);
+    // Destello blanco al pulsar (solo pista tactil): esta escena solo tiene el
+    // disco, asi que la luz no toca nada mas.
+    const pressLight = new THREE.PointLight(0xffffff, 0, 9, 1.6);
+    pressLight.position.set(0, 2.6, 1.2);
+    scene.add(pressLight);
     const green = new THREE.Color(0x1ed760);
     const red = new THREE.Color(0xff4b4b);
 
@@ -224,12 +229,14 @@ export default function RitmoDisc({
       }
       const dt = last ? Math.min(0.1, (time - last) / 1000) : 0;
       last = time;
-      const state = motionRef.current() ?? { speed: 0.35, pulse: 0, low: false };
+      const state = motionRef.current() ?? { speed: 0.35, pulse: 0, low: false, press: 0 };
       const beatsPerSecond = (bpmRef.current || FALLBACK_BPM) / 60;
       spinning.rotation.y -= dt * state.speed * ((Math.PI * 2 * beatsPerSecond) / BEATS_PER_TURN);
 
       // Luz fija (sin latido); solo cambia a rojo con poca vida.
       tintLight.color.copy(state.low ? red : green);
+      const press = flatRef.current ? state.press : 0;
+      pressLight.intensity = press * press * 9;
       // Camara segun la vista: en la pista tactil, mas baja (mismo angulo rasante
       // que los carriles) y sin ladeo, centrado con la pista.
       const flatView = flatRef.current;
