@@ -1638,55 +1638,57 @@ export class RhythmEngine {
       ctx.globalAlpha = 1;
     }
 
-    // Receptores: lentes de luz tumbadas sobre la linea de toque.
+    // Receptores: franja tumbada en cada carril, del tamano del vinilo al
+    // llegar (aterriza dentro), con esquinas de visor.
+    const atY = (y: number) => ({ y, s: (y - T.vy) / (T.hitY - T.vy) });
+    const zoneFar = atY(T.hitY - T.r0 * 0.7);
+    const zoneNear = atY(T.hitY + T.r0 * 0.55);
     for (let lane = 0; lane < 4; lane++) {
-      const x = this.laneX(L, lane);
-      const f = Math.min(1, flash[lane] + (this.pressed[lane] ? 0.5 : 0));
-      const r = T.r0 * 1.05;
       const color = LANE_COLORS[lane];
-      if (f > 0.05) this.blit(sp.glow[lane], x, T.hitY, f * 0.55, 1.05);
-      // Se dibuja como un circulo aplastado (mismo plano que la pista).
-      ctx.save();
-      ctx.translate(x, T.hitY);
-      ctx.scale(1, 0.6);
-      // Cuenco oscuro con un leve brillo del carril.
-      const bowl = ctx.createRadialGradient(0, 0, r * 0.15, 0, 0, r);
-      bowl.addColorStop(0, f > 0.3 ? `${color}66` : "rgba(18,18,20,0.95)");
-      bowl.addColorStop(0.75, f > 0.3 ? `${color}22` : "rgba(8,8,10,0.92)");
-      bowl.addColorStop(1, `${color}${f > 0.3 ? "55" : "18"}`);
-      ctx.fillStyle = bowl;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      const f = Math.min(1, flash[lane] + (this.pressed[lane] ? 0.5 : 0));
+      const pad = q * 0.07;
+      const u0 = (lane - 2) * q + pad;
+      const u1 = (lane - 1) * q - pad;
+      const x0f = edge(u0, zoneFar.s), x1f = edge(u1, zoneFar.s);
+      const x0n = edge(u0, zoneNear.s), x1n = edge(u1, zoneNear.s);
+      if (f > 0.05) this.blit(sp.glow[lane], this.laneX(L, lane), T.hitY, f * 0.5, 1.05);
+      // Relleno: cristal tenue del carril, intenso al pulsar.
+      const fill = ctx.createLinearGradient(0, zoneFar.y, 0, zoneNear.y);
+      fill.addColorStop(0, `${color}${f > 0.3 ? "40" : "08"}`);
+      fill.addColorStop(1, `${color}${f > 0.3 ? "90" : "1c"}`);
+      ctx.fillStyle = fill;
+      quad(u0, u1, zoneFar.s, zoneFar.y, zoneNear.s, zoneNear.y);
       ctx.fill();
-      // Aro exterior del carril.
+      // Filo cercano (la linea de toque) y filo lejano mas tenue.
       ctx.strokeStyle = color;
-      ctx.globalAlpha = 0.6 + f * 0.4;
-      ctx.lineWidth = 1.8 + f * 1.6;
-      ctx.stroke();
-      // Marcas como de dial alrededor del aro.
-      ctx.globalAlpha = 0.28 + f * 0.4;
-      ctx.lineWidth = 1.2;
+      ctx.globalAlpha = 0.8 + f * 0.2;
+      ctx.lineWidth = 2 + f * 1.5;
       ctx.beginPath();
-      for (let k = 0; k < 24; k++) {
-        const a = (k / 24) * Math.PI * 2;
-        const r1 = r * (k % 6 === 0 ? 0.8 : 0.87);
-        ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
-        ctx.lineTo(Math.cos(a) * r * 0.93, Math.sin(a) * r * 0.93);
-      }
+      ctx.moveTo(x0n, zoneNear.y);
+      ctx.lineTo(x1n, zoneNear.y);
       ctx.stroke();
-      // Aro interior fino y centro.
-      ctx.globalAlpha = 0.22 + f * 0.5;
-      ctx.strokeStyle = "#ffffff";
+      ctx.globalAlpha = 0.3 + f * 0.4;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.55, 0, Math.PI * 2);
+      ctx.moveTo(x0f, zoneFar.y);
+      ctx.lineTo(x1f, zoneFar.y);
       ctx.stroke();
-      ctx.globalAlpha = 0.5 + f * 0.5;
-      ctx.fillStyle = color;
+      // Esquinas de visor siguiendo la perspectiva.
+      ctx.globalAlpha = 0.55 + f * 0.45;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      const arm = 0.28;
+      const corner = (xa: number, ya: number, xb: number, yb: number, xc: number, yc: number) => {
+        ctx.moveTo(xa + (xb - xa) * arm, ya + (yb - ya) * arm);
+        ctx.lineTo(xa, ya);
+        ctx.lineTo(xa + (xc - xa) * arm, ya + (yc - ya) * arm);
+      };
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.08, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      corner(x0f, zoneFar.y, x1f, zoneFar.y, x0n, zoneNear.y);
+      corner(x1f, zoneFar.y, x0f, zoneFar.y, x1n, zoneNear.y);
+      corner(x0n, zoneNear.y, x1n, zoneNear.y, x0f, zoneFar.y);
+      corner(x1n, zoneNear.y, x0n, zoneNear.y, x1f, zoneFar.y);
+      ctx.stroke();
       ctx.globalAlpha = 1;
     }
 
