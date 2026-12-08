@@ -291,52 +291,78 @@ function makeGlowSprite(size: number, color: string, dpr: number): Sprite {
 
 /** Nota de la pista en perspectiva: un vinilo del color del carril, tumbado y con canto. */
 function makeVinylSprite(radius: number, color: string, dpr: number): Sprite {
+  // Vinilo negro tumbado: surcos finos, aro y etiqueta del color del carril.
   const dim = radius * 2.3;
   const { c, g } = makeCanvas(dim, dpr);
   const cx = dim / 2;
   const ry = radius * 0.58;
-  const th = radius * 0.22;
+  const th = radius * 0.16;
   const cy = dim / 2 - th / 2;
-  // Canto (cara lateral) mas oscuro.
-  g.fillStyle = shade(color, 0.5);
+  const ring = (k: number) => {
+    g.beginPath();
+    g.ellipse(cx, cy, radius * k, ry * k, 0, 0, Math.PI * 2);
+  };
+  // Canto: negro con un filo del color del carril.
+  g.fillStyle = "#050505";
   g.beginPath();
   g.ellipse(cx, cy + th, radius, ry, 0, 0, Math.PI);
   g.lineTo(cx - radius, cy);
   g.ellipse(cx, cy, radius, ry, 0, Math.PI, 0, true);
   g.fill();
-  const face = g.createLinearGradient(cx, cy - ry, cx, cy + ry);
-  face.addColorStop(0, shade(color, 1.28));
-  face.addColorStop(0.55, color);
-  face.addColorStop(1, shade(color, 0.8));
-  g.fillStyle = face;
+  g.strokeStyle = shade(color, 0.7);
+  g.globalAlpha = 0.9;
+  g.lineWidth = Math.max(1, radius * 0.045);
   g.beginPath();
-  g.ellipse(cx, cy, radius, ry, 0, 0, Math.PI * 2);
+  g.ellipse(cx, cy + th, radius, ry, 0, 0.08, Math.PI - 0.08);
+  g.stroke();
+  g.globalAlpha = 1;
+  // Cara: negro con un poco de volumen.
+  const face = g.createLinearGradient(cx, cy - ry, cx, cy + ry);
+  face.addColorStop(0, "#2a2a2e");
+  face.addColorStop(0.5, "#121214");
+  face.addColorStop(1, "#060607");
+  g.fillStyle = face;
+  ring(1);
   g.fill();
-  g.strokeStyle = "rgba(0,0,0,0.2)";
-  g.lineWidth = Math.max(1, radius * 0.04);
-  for (const k of [0.86, 0.72, 0.58]) {
-    g.beginPath();
-    g.ellipse(cx, cy, radius * k, ry * k, 0, 0, Math.PI * 2);
+  // Surcos.
+  g.lineWidth = Math.max(0.6, radius * 0.018);
+  for (let i = 0; i < 9; i++) {
+    g.strokeStyle = i % 3 === 0 ? "rgba(255,255,255,0.13)" : "rgba(255,255,255,0.06)";
+    ring(0.5 + i * 0.052);
     g.stroke();
   }
-  g.lineCap = "round";
-  g.strokeStyle = "rgba(255,255,255,0.8)";
-  g.lineWidth = Math.max(1.5, radius * 0.09);
-  g.beginPath();
-  g.ellipse(cx, cy, radius * 0.8, ry * 0.8, 0, Math.PI * 1.15, Math.PI * 1.55);
+  // Aro exterior del carril.
+  g.strokeStyle = color;
+  g.lineWidth = Math.max(1.5, radius * 0.08);
+  ring(0.955);
   g.stroke();
-  g.strokeStyle = "rgba(255,255,255,0.55)";
-  g.lineWidth = Math.max(1, radius * 0.05);
-  g.beginPath();
-  g.ellipse(cx, cy, radius * 0.985, ry * 0.985, 0, Math.PI * 1.08, Math.PI * 1.9);
-  g.stroke();
-  g.fillStyle = "#0b0b0b";
-  g.beginPath();
-  g.ellipse(cx, cy, radius * 0.3, ry * 0.3, 0, 0, Math.PI * 2);
+  // Brillo especular en diagonal sobre los surcos.
+  g.save();
+  ring(0.94);
+  g.clip();
+  const spec = g.createLinearGradient(cx - radius, cy - ry, cx + radius, cy + ry);
+  spec.addColorStop(0.25, "rgba(255,255,255,0)");
+  spec.addColorStop(0.42, "rgba(255,255,255,0.22)");
+  spec.addColorStop(0.5, "rgba(255,255,255,0.04)");
+  spec.addColorStop(0.62, "rgba(255,255,255,0.14)");
+  spec.addColorStop(0.75, "rgba(255,255,255,0)");
+  g.fillStyle = spec;
+  g.fillRect(cx - radius, cy - ry, radius * 2, ry * 2);
+  g.restore();
+  // Etiqueta del color del carril.
+  const label = g.createRadialGradient(cx - radius * 0.08, cy - ry * 0.12, 0, cx, cy, radius * 0.42);
+  label.addColorStop(0, shade(color, 1.25));
+  label.addColorStop(1, shade(color, 0.85));
+  g.fillStyle = label;
+  ring(0.42);
   g.fill();
-  g.fillStyle = "#ffffff";
-  g.beginPath();
-  g.ellipse(cx, cy, radius * 0.1, ry * 0.1, 0, 0, Math.PI * 2);
+  g.strokeStyle = "rgba(0,0,0,0.35)";
+  g.lineWidth = Math.max(0.8, radius * 0.02);
+  ring(0.3);
+  g.stroke();
+  // Agujero central.
+  g.fillStyle = "#050505";
+  ring(0.07);
   g.fill();
   return { canvas: c, dim };
 }
@@ -1374,6 +1400,13 @@ export class RhythmEngine {
   private renderTrack(L: Layout, T: TrackLayout, songMs: number) {
     const ctx = this.ctx;
     this.drawBackground(L);
+    // Vinyeta: oscurece los bordes y deja luz solo alrededor del disco.
+    const vig = ctx.createRadialGradient(T.cx, T.yFar, 0, T.cx, T.yFar, Math.hypot(L.W, L.H) * 0.85);
+    vig.addColorStop(0, "rgba(0,0,0,0.15)");
+    vig.addColorStop(0.45, "rgba(0,0,0,0.5)");
+    vig.addColorStop(1, "rgba(0,0,0,0.88)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, L.W, L.H);
     this.drawDisc(L);
     this.drawTrack(L, T, songMs);
 
@@ -1421,28 +1454,55 @@ export class RhythmEngine {
     const half = T.bw / 2;
     const q = T.bw / 4;
 
-    // Suelo de cristal oscuro: tapa la parte baja del disco (se pone tras el horizonte).
+    // Canto de la pista: un borde con grosor a cada lado (metal oscuro).
+    const lip = half * 0.045;
+    for (const side of [-1, 1]) {
+      const g = ctx.createLinearGradient(edge(side * half, near.s), 0, edge(side * (half + lip), near.s), 0);
+      g.addColorStop(0, "#26262a");
+      g.addColorStop(1, "#08080a");
+      ctx.fillStyle = g;
+      quad(side * half, side * (half + lip), far.s, far.y, near.s, near.y);
+      ctx.fill();
+    }
+    // Suelo: cristal casi negro, algo mas claro en el centro.
     const floor = ctx.createLinearGradient(0, far.y, 0, L.H);
-    floor.addColorStop(0, "rgba(8,8,10,0.82)");
-    floor.addColorStop(0.45, "rgba(5,5,6,0.92)");
-    floor.addColorStop(1, "rgba(3,3,3,0.97)");
+    floor.addColorStop(0, "rgba(10,10,12,0.96)");
+    floor.addColorStop(0.5, "rgba(6,6,8,0.97)");
+    floor.addColorStop(1, "rgba(2,2,3,0.99)");
     ctx.fillStyle = floor;
     quad(-half, half, far.s, far.y, near.s, near.y);
     ctx.fill();
-    // Reflejo verde del pulso en el centro del suelo.
-    const refl = ctx.createLinearGradient(0, far.y, 0, T.hitY);
-    refl.addColorStop(0, low ? `rgba(255,75,75,${0.16 + pulse * 0.12})` : `rgba(30,215,96,${0.14 + pulse * 0.12})`);
-    refl.addColorStop(1, "rgba(30,215,96,0)");
-    ctx.fillStyle = refl;
-    quad(-half * 0.6, half * 0.6, far.s, far.y, near.s, near.y);
+    const sheen = ctx.createLinearGradient(edge(-half, near.s), 0, edge(half, near.s), 0);
+    sheen.addColorStop(0, "rgba(255,255,255,0)");
+    sheen.addColorStop(0.5, "rgba(255,255,255,0.028)");
+    sheen.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = sheen;
+    quad(-half, half, far.s, far.y, near.s, near.y);
     ctx.fill();
+    // Reflejo del pulso al fondo (verde, rojo con poca vida), contenido.
+    const refl = ctx.createLinearGradient(0, far.y, 0, T.hitY);
+    refl.addColorStop(0, low ? `rgba(255,75,75,${0.12 + pulse * 0.1})` : `rgba(30,215,96,${0.09 + pulse * 0.09})`);
+    refl.addColorStop(0.6, low ? "rgba(255,75,75,0)" : "rgba(30,215,96,0)");
+    ctx.fillStyle = refl;
+    quad(-half * 0.7, half * 0.7, far.s, far.y, near.s, near.y);
+    ctx.fill();
+    // Marcas de profundidad fijas en el suelo (tramos de 1/8 del recorrido).
+    ctx.strokeStyle = "rgba(255,255,255,0.035)";
+    ctx.lineWidth = 1;
+    for (let k = 1; k < 8; k++) {
+      const p = this.project(T, (T.lead * k) / 8);
+      ctx.beginPath();
+      ctx.moveTo(edge(-half, p.s), p.y);
+      ctx.lineTo(edge(half, p.s), p.y);
+      ctx.stroke();
+    }
 
     // Haz de cada carril: tenue siempre, intenso al pulsar.
     for (let lane = 0; lane < 4; lane++) {
       const grad = ctx.createLinearGradient(0, far.y, 0, T.hitY);
       grad.addColorStop(0, "rgba(0,0,0,0)");
       grad.addColorStop(1, LANE_COLORS[lane]);
-      ctx.globalAlpha = 0.05 + flash[lane] * 0.32;
+      ctx.globalAlpha = 0.025 + flash[lane] * 0.3;
       ctx.fillStyle = grad;
       quad((lane - 2) * q, (lane - 1) * q, far.s, far.y, near.s, near.y);
       ctx.fill();
@@ -1478,7 +1538,11 @@ export class RhythmEngine {
     ctx.globalAlpha = 1;
 
     // Separadores y railes que laten con el ritmo (el mismo pulso del fondo de PC).
-    ctx.strokeStyle = "rgba(255,255,255,0.08)";
+    const sepGrad = ctx.createLinearGradient(0, far.y, 0, near.y);
+    sepGrad.addColorStop(0, "rgba(255,255,255,0)");
+    sepGrad.addColorStop(0.5, "rgba(255,255,255,0.07)");
+    sepGrad.addColorStop(1, "rgba(255,255,255,0.12)");
+    ctx.strokeStyle = sepGrad;
     ctx.lineWidth = 1;
     for (const u of [-q, 0, q]) {
       ctx.beginPath();
@@ -1489,18 +1553,36 @@ export class RhythmEngine {
     for (const side of [-1, 1]) {
       const grad = ctx.createLinearGradient(0, far.y, 0, near.y);
       grad.addColorStop(0, "rgba(0,0,0,0)");
+      grad.addColorStop(0.35, rail);
       grad.addColorStop(1, rail);
       ctx.strokeStyle = grad;
       ctx.beginPath();
       ctx.moveTo(edge(side * half, far.s), far.y);
       ctx.lineTo(edge(side * half, near.s), near.y);
-      ctx.globalAlpha = 0.18 + pulse * 0.3;
-      ctx.lineWidth = 9 + pulse * 7;
+      ctx.globalAlpha = 0.1 + pulse * 0.22;
+      ctx.lineWidth = 4 + pulse * 3;
+      ctx.stroke();
+      ctx.globalAlpha = 0.75 + pulse * 0.25;
+      ctx.lineWidth = 1.4;
       ctx.stroke();
       ctx.globalAlpha = 1;
-      ctx.lineWidth = 2.4 + pulse * 1.6;
-      ctx.stroke();
     }
+    // Niebla al fondo: la pista nace de la oscuridad bajo el disco.
+    const fogEnd = this.project(T, T.lead * 0.55).y;
+    const fog = ctx.createLinearGradient(0, far.y, 0, fogEnd);
+    fog.addColorStop(0, "rgba(3,3,4,0.9)");
+    fog.addColorStop(1, "rgba(3,3,4,0)");
+    ctx.fillStyle = fog;
+    const fogS = this.project(T, T.lead * 0.55).s;
+    quad(-(half + lip), half + lip, far.s, far.y, fogS, fogEnd);
+    ctx.fill();
+    // Linea de golpe: barra fina de cristal que cruza la pista.
+    const hitGrad = ctx.createLinearGradient(edge(-half, 1), 0, edge(half, 1), 0);
+    hitGrad.addColorStop(0, "rgba(255,255,255,0)");
+    hitGrad.addColorStop(0.5, `rgba(255,255,255,${0.22 + pulse * 0.12})`);
+    hitGrad.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = hitGrad;
+    ctx.fillRect(edge(-half, 1), T.hitY - 0.75, T.bw, 1.5);
 
     // Notas visibles (misma logica que la vista plana: deslizamiento de la cabeza, soltadas, falladas).
     const nowPerf = performance.now();
@@ -1561,23 +1643,50 @@ export class RhythmEngine {
       const x = this.laneX(L, lane);
       const f = Math.min(1, flash[lane] + (this.pressed[lane] ? 0.5 : 0));
       const r = T.r0 * 1.05;
-      if (f > 0.05) this.blit(sp.glow[lane], x, T.hitY, f * 0.6, 1.1);
-      const lens = ctx.createRadialGradient(x, T.hitY, 0, x, T.hitY, r);
-      lens.addColorStop(0, f > 0.4 ? `${LANE_COLORS[lane]}88` : `${LANE_COLORS[lane]}22`);
-      lens.addColorStop(1, `${LANE_COLORS[lane]}00`);
-      ctx.fillStyle = lens;
+      const color = LANE_COLORS[lane];
+      if (f > 0.05) this.blit(sp.glow[lane], x, T.hitY, f * 0.55, 1.05);
+      // Se dibuja como un circulo aplastado (mismo plano que la pista).
+      ctx.save();
+      ctx.translate(x, T.hitY);
+      ctx.scale(1, 0.6);
+      // Cuenco oscuro con un leve brillo del carril.
+      const bowl = ctx.createRadialGradient(0, 0, r * 0.15, 0, 0, r);
+      bowl.addColorStop(0, f > 0.3 ? `${color}66` : "rgba(18,18,20,0.95)");
+      bowl.addColorStop(0.75, f > 0.3 ? `${color}22` : "rgba(8,8,10,0.92)");
+      bowl.addColorStop(1, `${color}${f > 0.3 ? "55" : "18"}`);
+      ctx.fillStyle = bowl;
       ctx.beginPath();
-      ctx.ellipse(x, T.hitY, r, r * 0.6, 0, 0, Math.PI * 2);
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = LANE_COLORS[lane];
-      ctx.globalAlpha = 0.55 + f * 0.45;
-      ctx.lineWidth = 2.5 + f * 2.5;
+      // Aro exterior del carril.
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.6 + f * 0.4;
+      ctx.lineWidth = 1.8 + f * 1.6;
       ctx.stroke();
-      ctx.globalAlpha = 0.3;
+      // Marcas como de dial alrededor del aro.
+      ctx.globalAlpha = 0.28 + f * 0.4;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.ellipse(x, T.hitY, r * 0.62, r * 0.37, 0, 0, Math.PI * 2);
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        const r1 = r * (k % 6 === 0 ? 0.8 : 0.87);
+        ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
+        ctx.lineTo(Math.cos(a) * r * 0.93, Math.sin(a) * r * 0.93);
+      }
       ctx.stroke();
+      // Aro interior fino y centro.
+      ctx.globalAlpha = 0.22 + f * 0.5;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.55, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 0.5 + f * 0.5;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
       ctx.globalAlpha = 1;
     }
 
@@ -1601,26 +1710,36 @@ export class RhythmEngine {
     if (h > 18) {
       for (let lane = 0; lane < 4; lane++) {
         const f = Math.min(1, flash[lane] + (this.pressed[lane] ? 0.5 : 0));
-        const x = T.x0 + q * lane + 5;
-        const w = q - 10;
+        const color = LANE_COLORS[lane];
+        const x = T.x0 + q * lane + 4;
+        const w = q - 8;
+        // Cristal oscuro; se ilumina desde arriba al pulsar.
         const grad = ctx.createLinearGradient(0, top, 0, top + h);
-        grad.addColorStop(0, `${LANE_COLORS[lane]}${f > 0.4 ? "66" : "22"}`);
-        grad.addColorStop(1, `${LANE_COLORS[lane]}05`);
+        grad.addColorStop(0, f > 0.2 ? `${color}55` : "rgba(22,22,26,0.92)");
+        grad.addColorStop(0.5, f > 0.2 ? `${color}18` : "rgba(12,12,14,0.9)");
+        grad.addColorStop(1, "rgba(6,6,8,0.9)");
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.roundRect(x, top, w, h, 20);
+        ctx.roundRect(x, top, w, h, 12);
         ctx.fill();
-        ctx.strokeStyle = LANE_COLORS[lane];
-        ctx.globalAlpha = 0.25 + f * 0.7;
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "rgba(255,255,255,0.09)";
+        ctx.lineWidth = 1;
         ctx.stroke();
-        ctx.globalAlpha = 0.5 + f * 0.5;
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(x + 18, top + 1, Math.max(0, w - 36), 1.5);
-        ctx.fillStyle = LANE_COLORS[lane];
-        ctx.beginPath();
-        ctx.arc(x + w / 2, top + Math.min(h / 2, 36), 4 + f * 3, 0, Math.PI * 2);
-        ctx.fill();
+        // Filo superior del color del carril, que se apaga hacia los lados.
+        const lipGrad = ctx.createLinearGradient(x, 0, x + w, 0);
+        lipGrad.addColorStop(0, `${color}00`);
+        lipGrad.addColorStop(0.5, color);
+        lipGrad.addColorStop(1, `${color}00`);
+        ctx.fillStyle = lipGrad;
+        ctx.globalAlpha = 0.55 + f * 0.45;
+        ctx.fillRect(x + 6, top, w - 12, 2);
+        // Estrias de agarre en el centro.
+        ctx.globalAlpha = 0.16 + f * 0.4;
+        ctx.fillStyle = f > 0.2 ? color : "#ffffff";
+        const gy = top + Math.min(h * 0.42, 40);
+        for (let k = -1; k <= 1; k++) {
+          ctx.fillRect(x + w / 2 - w * 0.16, gy + k * 6, w * 0.32, 1.5);
+        }
         ctx.globalAlpha = 1;
       }
     }
