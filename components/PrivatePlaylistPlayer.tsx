@@ -34,6 +34,7 @@ import {
 import { useHiddenSongs } from "@/lib/useHiddenSongs";
 import { useMusicPlayer, type MusicPlaylistSource } from "@/components/MusicPlayerProvider";
 import PlaylistSongTable, { type PlaylistSongRow } from "@/components/PlaylistSongTable";
+import PlaylistSuggestions from "@/components/PlaylistSuggestions";
 import SongArtwork from "@/components/SongArtwork";
 import YouTubeSongImport from "@/components/YouTubeSongImport";
 import { lookupYoutubeTracks, youtubeSourceUrl } from "@/lib/youtubeTracks";
@@ -483,6 +484,16 @@ export default function PrivatePlaylistPlayer({ playlistId }: { playlistId: stri
             allowRemove={isOwner}
             allowAddToPlaylist
           />
+          {isOwner && playlist && !loading ? (
+            <PlaylistSuggestions
+              playlistId={playlist.id}
+              songsKey={tracks.map((track) => track.id).join(",")}
+              onAdd={(song) => addSong(mapSongToTrack(song))}
+              onShare={(song) => shareSong(mapSongToTrack(song))}
+              otherPlaylists={personalPlaylists.filter((item) => item.id !== playlist.id)}
+              onAddToPlaylist={(targetId, song) => void addTrackToAnotherPlaylist(targetId, mapSongToTrack(song))}
+            />
+          ) : null}
         </section>
       </div>
 

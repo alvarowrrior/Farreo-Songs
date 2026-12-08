@@ -74,7 +74,7 @@ function createTasteProfiles({ storageDir, now = () => Date.now() }) {
     const fileFor = (uid) => path.join(directory, `${sha1(`taste:${uid}`)}.json`);
 
     function empty(uid) {
-        return { version: PROFILE_VERSION, uid, revision: 0, songs: {}, noRecommend: {}, seen: [] };
+        return { version: PROFILE_VERSION, uid, revision: 0, songs: {}, noRecommend: {}, playlistDismissed: {}, weekly: null, seen: [] };
     }
 
     function load(uid) {
@@ -90,6 +90,8 @@ function createTasteProfiles({ storageDir, now = () => Date.now() }) {
                     revision: Number(parsed.revision) || 0,
                     songs: parsed.songs && typeof parsed.songs === 'object' ? parsed.songs : {},
                     noRecommend: parsed.noRecommend && typeof parsed.noRecommend === 'object' ? parsed.noRecommend : {},
+                    playlistDismissed: parsed.playlistDismissed && typeof parsed.playlistDismissed === 'object' ? parsed.playlistDismissed : {},
+                    weekly: parsed.weekly && typeof parsed.weekly === 'object' ? parsed.weekly : null,
                     seen: Array.isArray(parsed.seen) ? parsed.seen.slice(-MAX_SEEN_EVENT_IDS) : [],
                 };
             }
@@ -234,25 +236,7 @@ function createTasteProfiles({ storageDir, now = () => Date.now() }) {
         const excluded = new Set(Object.keys(record.noRecommend));
         const catalog = new Map((ctx.songs || []).map((song) => [song.id, song]));
         const themeById = new Map((ctx.themes || []).map((theme) => [theme.id, theme]));
-        const styleTags = ctx.styleTags || null;
-
-        // Etiquetas de cada cancion: temas manuales «tema» + estilos de la IA.
-        // Sin analisis de esa cancion, sus temas marcados como «estilo».
-        const tagsOf = (songId) => {
-            const song = catalog.get(songId);
-            if (!song) return [];
-            const tags = [];
-            const ai = styleTags && styleTags.get(songId);
-            for (const themeId of song.themeIds || []) {
-                const theme = themeById.get(themeId);
-                if (!theme) continue;
-                if (theme.kind === 'estilo') {
-                    if (!ai) tags.push(`estilo:${theme.name}`);
-                } else tags.push(`tema:${theme.id}`);
-            }
-            for (const name of ai || []) tags.push(`estilo:${name}`);
-            return tags;
-        };
+        const tagsOf = makeTagger(ctx);
 
         // Peso de cada cancion.
         const listens = listenScores(record);
@@ -313,8 +297,11 @@ function createTasteProfiles({ storageDir, now = () => Date.now() }) {
             revision: record.revision,
             weights,
             tags,
+            tagsOf,
             audio,
             excluded,
+            playlistSongs: new Set(inPlaylists.keys()),
+            fullListens: new Map([...listens].map(([songId, value]) => [songId, value.counts.full])),
             stats: {
                 songsListened: listens.size,
                 listens: totals,
@@ -337,7 +324,80 @@ function createTasteProfiles({ storageDir, now = () => Date.now() }) {
         return best;
     }
 
-    return { recordListens, setNoRecommend, noRecommendList, excludedSet, profile, audioAffinity, flush, revisionOf: (uid) => load(uid).revision };
+    // --- «−» en las Recomendadas de una playlist: solo para esa playlist ---
+    function dismissForPlaylist(uid, playlistId, songId) {
+        const id = validSongId(songId);
+        const list = String(playlistId || '').slice(0, 120);
+        if (!id || !list) throw new Error('Cancion no valida.');
+        const record = load(uid);
+        if (!record.playlistDismissed[list]) record.playlistDismissed[list] = {};
+        record.playlistDismissed[list][id] = now();
+        touch(record);
+    }
+
+    const dismissedForPlaylist = (uid, playlistId) => new Set(Object.keys(load(uid).playlistDismissed[String(playlistId || '')] || {}));
+
+    /** Canciones que ha escuchado (entera o saltada) desde una fecha: las semanales las renuevan. */
+    function heardSince(uid, sinceMs) {
+        const record = load(uid);
+        const since = sinceMs / 1000;
+        const heard = new Set();
+        for (const [songId, song] of Object.entries(record.songs)) {
+            for (const [at, ms, durationMs, , reason] of song.e || []) {
+                if (at < since) continue;
+                const kind = classifyListen(ms, durationMs, REASONS[reason]);
+                if (kind === 'full' || kind === 'skip') {
+                    heard.add(songId);
+                    break;
+                }
+            }
+        }
+        return heard;
+    }
+
+    // Estado de las semanales del usuario (lo gestiona quien las genera).
+    const getWeekly = (uid) => load(uid).weekly;
+    function setWeekly(uid, value) {
+        const record = load(uid);
+        record.weekly = value;
+        touch(record);
+    }
+
+    return {
+        recordListens, setNoRecommend, noRecommendList, excludedSet, profile, audioAffinity, flush,
+        dismissForPlaylist, dismissedForPlaylist, heardSince, getWeekly, setWeekly,
+        revisionOf: (uid) => load(uid).revision,
+    };
+}
+
+/**
+ * Etiquetas de cada cancion: temas manuales «tema» + estilos de la IA. Sin
+ * analisis de esa cancion, sus temas marcados como «estilo».
+ * ctx: { songs: [{id, themeIds}], themes: [{id, name, kind}], styleTags?: Map }
+ */
+function makeTagger(ctx) {
+    const catalog = new Map((ctx.songs || []).map((song) => [song.id, song]));
+    const themeById = new Map((ctx.themes || []).map((theme) => [theme.id, theme]));
+    const styleTags = ctx.styleTags || null;
+    const cache = new Map();
+    return (songId) => {
+        if (cache.has(songId)) return cache.get(songId);
+        const song = catalog.get(songId);
+        const tags = [];
+        if (song) {
+            const ai = styleTags && styleTags.get(songId);
+            for (const themeId of song.themeIds || []) {
+                const theme = themeById.get(themeId);
+                if (!theme) continue;
+                if (theme.kind === 'estilo') {
+                    if (!ai) tags.push(`estilo:${theme.name}`);
+                } else tags.push(`tema:${theme.id}`);
+            }
+            for (const name of ai || []) tags.push(`estilo:${name}`);
+        }
+        cache.set(songId, tags);
+        return tags;
+    };
 }
 
 /** k-medias ponderado (coseno) sobre las canciones que le gustan. */
@@ -432,4 +492,4 @@ function getTasteProfiles() {
     return instance;
 }
 
-module.exports = { getTasteProfiles, createTasteProfiles, classifyListen, RULES, PROFILE_VERSION };
+module.exports = { getTasteProfiles, createTasteProfiles, classifyListen, makeTagger, audioCenters, RULES, PROFILE_VERSION };

@@ -1,0 +1,159 @@
+// «Recomendadas» al final de una playlist propia (web).
+
+$green: #1ed760;
+$muted: #a7a7a7;
+
+.section {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+
+  header {
+    margin: 0 0 10px;
+    padding: 0 1rem;
+
+    h2 {
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 1.15rem;
+      font-weight: 900;
+
+      svg {
+        color: $green;
+      }
+    }
+
+    p {
+      margin: 3px 0 0;
+      color: $muted;
+      font-size: 0.82rem;
+    }
+  }
+
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto 34px 34px;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 58px;
+  padding: 0.45rem 1rem;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 140ms ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  &:hover .playState,
+  &[data-active] .playState {
+    opacity: 1;
+  }
+
+  &[data-active] strong {
+    color: $green;
+  }
+
+  strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 700;
+  }
+}
+
+.art {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  overflow: hidden;
+
+  > img,
+  > span:first-child {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.playState {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.duration {
+  color: $muted;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.add,
+.remove {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: transparent;
+  color: #f2f2f2;
+  cursor: pointer;
+  transition: transform 120ms ease, background 140ms ease, border-color 140ms ease;
+
+  &:hover {
+    transform: scale(1.08);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: wait;
+  }
+}
+
+.add:hover {
+  border-color: $green;
+  background: rgba(30, 215, 96, 0.14);
+  color: $green;
+}
+
+.remove:hover {
+  border-color: #ff6b6b;
+  background: rgba(255, 107, 107, 0.12);
+  color: #ff8a8a;
+}
+
+.loading {
+  margin: 0;
+  padding: 0 1rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: $muted;
+  font-size: 0.85rem;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -107,10 +107,11 @@ import {
   type AlbumDetail,
   type AlbumTrackEntry,
 } from "@/lib/albums";
-import { getHomeRecommendations, isDailyRecommendationRevealed, markDailyRecommendationRevealed, millisecondsUntilNextRecommendationDay, recommendationHref, type HomeRecommendations, type WeeklyRecommendation } from "@/lib/recommendations";
+import { getHomeRecommendations, getSharedRecommendation, isDailyRecommendationRevealed, markDailyRecommendationRevealed, millisecondsUntilNextRecommendationDay, recommendationHref, type HomeRecommendations, type WeeklyRecommendation } from "@/lib/recommendations";
 import { recordSongListened } from "@/lib/listeningHistory";
 import { trackPlayback } from "@/lib/listeningEvents";
 import TasteSummary from "@/components/TasteSummary";
+import MobilePlaylistSuggestions from "@/components/MobilePlaylistSuggestions";
 import { isNoRecommended, loadNoRecommend, runNoRecommendAction, useNoRecommendIds } from "@/lib/noRecommend";
 import { playRevealSound } from "@/lib/revealSound";
 
@@ -678,6 +679,16 @@ export default function MobilePage() {
     }, millisecondsUntilNextRecommendationDay());
     return () => window.clearTimeout(timer);
   }, [recommendations?.dayKey]);
+
+  // Al volver a Inicio se piden de nuevo (las semanales cambian mientras
+  // escuchas), como mucho cada 2 minutos.
+  const recommendationsFetchedAtRef = useRef(Date.now());
+  useEffect(() => {
+    if (tab !== "home" || !user) return;
+    if (Date.now() - recommendationsFetchedAtRef.current < 2 * 60_000) return;
+    recommendationsFetchedAtRef.current = Date.now();
+    getHomeRecommendations().then(setRecommendations).catch(() => undefined);
+  }, [tab, user]);
 
   useEffect(() => {
     if (activeSource?.type !== "album" || !activeTrack?.albumEntryId || activeTrack.firstListenPending !== false) return;
@@ -1465,7 +1476,14 @@ export default function MobilePage() {
         }
       } else if (playlist.kind === "recommendation") {
         setSelectedAlbum(null);
-        tracks = playlist.songs.filter((song) => !isNoRecommended(song.id)).map((song) => mapSongToTrack(song));
+        // Las semanales personales se renuevan mientras escuchas: se pide la actual.
+        let weeklySongs = playlist.songs;
+        try {
+          weeklySongs = (await getSharedRecommendation(playlist.shareToken)).songs;
+        } catch {
+          /* sin conexion: la que ya teniamos */
+        }
+        tracks = weeklySongs.filter((song) => !isNoRecommended(song.id)).map((song) => mapSongToTrack(song));
         resolvedPlaylist = { ...playlist, count: tracks.length };
         source = { id: playlist.id, name: playlist.name, type: "song" };
       } else {
@@ -2495,6 +2513,21 @@ export default function MobilePage() {
               })}
               {selectedPlaylist.kind !== "album" && selectedTracks.length === 0 && <div className="mobile-farreo__empty">Esta playlist esta vacia.</div>}
               {selectedPlaylist.kind === "album" && selectedAlbum?.tracks.length === 0 && <div className="mobile-farreo__empty">Este album esta vacio.</div>}
+              {(() => {
+                // Solo en las playlists propias del usuario.
+                const ownPlaylist = selectedPlaylist.kind === "private" ? privatePlaylists.find((item) => item.id === selectedPlaylist.id) : null;
+                return ownPlaylist ? (
+                  <MobilePlaylistSuggestions
+                    playlistId={ownPlaylist.id}
+                    songsKey={selectedTracks.map((track) => track.id).join(",")}
+                    activeSongId={activeIsPlaying ? activeTrack?.id ?? null : null}
+                    onPlay={(song) => void playSong(song)}
+                    onAdd={(song) => addSongToPlaylist(ownPlaylist, song.id)}
+                    longPress={(song) => longPressProps(() => openSongActions(song))}
+                    consumeLongPressClick={consumeLongPressClick}
+                  />
+                ) : null;
+              })()}
             </div>
           )}
         </article>

@@ -29,6 +29,7 @@ const STRICT_HOSTS = [
   ".song-discovery__row",
   ".playlist-admin__recommendation-card--daily",
   ".playlist-admin__now-playing-title",
+  ".playlist-suggestions__row",
 ].join(",");
 const HOSTS = [STRICT_HOSTS,
   "[class*='songResult']", "[class*='songRow']", "[class*='songCard']",

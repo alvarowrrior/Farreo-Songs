@@ -1027,6 +1027,163 @@ async function noRecommendResponse(uid) {
   });
 }
 
+// --- Recomendaciones personales (fase 3) -----------------------------------
+
+function analysisVectors() {
+  try {
+    const analysis = require('./songAnalysis').getSongAnalysis();
+    return analysis.hasEntries() ? analysis.centeredVectors() : null;
+  } catch {
+    return null;
+  }
+}
+
+const tasteTagLabel = (tag) => (tag.kind === 'tema' ? tag.name : String(tag.name).split('---').pop());
+
+/** Recomendadas para una playlist propia: 5 canciones del catalogo publico. */
+async function playlistSuggestions(uid, playlistId, songIds, limit) {
+  const taste = require('./tasteProfiles').getTasteProfiles();
+  const engine = require('./recommendationEngine');
+  const [profileValue, entries] = await Promise.all([tasteProfileFor(uid), localPublicSongEntries()]);
+  const byId = new Map(entries.map((entry) => [entry.song.id, entry.song]));
+  const exclude = new Set([...profileValue.excluded, ...taste.dismissedForPlaylist(uid, playlistId)]);
+  // Cambia al dia y cuando cambia la playlist, no en cada recarga.
+  const day = new Date().toISOString().slice(0, 10);
+  const ids = engine.suggestForPlaylist({
+    playlistSongIds: songIds,
+    candidates: [...byId.keys()],
+    tagsOf: profileValue.tagsOf,
+    vectors: analysisVectors(),
+    profile: profileValue.stats.positiveSongs > 0 ? profileValue : null,
+    exclude,
+    limit,
+    seed: `${uid}:${playlistId}:${day}`,
+  });
+  return ids.map((id) => byId.get(id)).filter(Boolean);
+}
+
+// Enlaces de las semanales personales: token -> usuario.
+const weeklySharesFile = path.join(__dirname, 'almacenamiento_compartido', 'taste-profiles', 'weekly-shares.json');
+let weeklyShares = null;
+function readWeeklyShares() {
+  if (weeklyShares) return weeklyShares;
+  try {
+    weeklyShares = JSON.parse(fs.readFileSync(weeklySharesFile, 'utf8')) || {};
+  } catch {
+    weeklyShares = {};
+  }
+  return weeklyShares;
+}
+function registerWeeklyShare(token, uid) {
+  const shares = readWeeklyShares();
+  shares[token] = { uid, at: Date.now() };
+  // Se guardan unas 8 semanas de enlaces.
+  const cutoff = Date.now() - 8 * 7 * 24 * 3600 * 1000;
+  for (const [key, value] of Object.entries(shares)) if (!value || value.at < cutoff) delete shares[key];
+  fs.mkdirSync(path.dirname(weeklySharesFile), { recursive: true });
+  const temporary = `${weeklySharesFile}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify(shares));
+  fs.renameSync(temporary, weeklySharesFile);
+}
+
+function weeklyResponse(list, byId) {
+  return {
+    id: `weekly-${list.token}`,
+    name: `Sobre ${list.label}`,
+    songs: list.songIds.map((id) => byId.get(id)).filter(Boolean),
+    themeNames: [list.label],
+    shareToken: list.token,
+    personal: true,
+  };
+}
+
+/**
+ * Semanales personales: cada una sale de una etiqueta elegida al azar segun su
+ * afinidad; se rellenan sobre todo por etiquetas y despues por audio, y las
+ * canciones que ya ha escuchado (o saltado) se cambian por otras nuevas.
+ * Devuelve null si aun no hay gusto suficiente (se usan las de siempre).
+ */
+async function personalWeekly(uid, weekKey, count) {
+  const taste = require('./tasteProfiles').getTasteProfiles();
+  const engine = require('./recommendationEngine');
+  const profileValue = await tasteProfileFor(uid);
+  if (profileValue.stats.positiveSongs < 5) return null;
+  const entries = await localPublicSongEntries();
+  const byId = new Map(entries.map((entry) => [entry.song.id, entry.song]));
+  const candidates = [...byId.keys()].filter((id) => !profileValue.excluded.has(id));
+  const vectors = analysisVectors();
+  const state = taste.getWeekly(uid) || {};
+  let current = state.current;
+  let changed = false;
+
+  // Se generan una vez por semana (o si ahora se piden mas de las que se hicieron).
+  if (!current || current.weekKey !== weekKey || (current.requested || current.lists.length) < count) {
+    if (current) {
+      // Los enlaces de las anteriores siguen funcionando.
+      state.past = [{ weekKey: current.weekKey, lists: current.lists.map(({ token, tag, label, songIds }) => ({ token, tag, label, songIds })) }, ...(state.past || [])].slice(0, 4);
+    }
+    const random = engine.seededRandom(`${uid}:${weekKey}:weekly`);
+    const tags = engine.drawTags(engine.weeklyTags(profileValue, entries.length), count, random);
+    if (!tags.length) return null;
+    const used = new Set();
+    const lists = tags.map((tag) => {
+      const songIds = engine.fillWeekly({ tag, profile: profileValue, candidates, tagsOf: profileValue.tagsOf, vectors, exclude: new Set(), avoid: used, count: engine.WEEKLY_SIZE, random });
+      songIds.forEach((id) => used.add(id));
+      const token = `p.${crypto.randomBytes(9).toString('base64url')}`;
+      registerWeeklyShare(token, uid);
+      return { token, tag: tag.tag, label: tasteTagLabel(tag), size: songIds.length, songIds, shown: [...songIds] };
+    });
+    current = { weekKey, createdAt: Date.now(), requested: count, lists };
+    changed = true;
+  } else {
+    // Renovar: fuera lo escuchado o saltado desde que se crearon, dentro otras.
+    const heard = taste.heardSince(uid, current.createdAt);
+    const tagsById = new Map(profileValue.tags.map((tag) => [tag.tag, tag]));
+    const inUse = new Set(current.lists.flatMap((list) => list.songIds));
+    const random = engine.seededRandom(`${uid}:${weekKey}:${Date.now()}`);
+    for (const list of current.lists) {
+      const keep = list.songIds.filter((id) => !heard.has(id) && !profileValue.excluded.has(id) && byId.has(id));
+      if (keep.length === list.songIds.length) continue;
+      const tag = tagsById.get(list.tag) || { tag: list.tag, affinity: 0 };
+      const exclude = new Set([...list.shown, ...inUse, ...heard]);
+      const extra = engine.fillWeekly({ tag, profile: profileValue, candidates, tagsOf: profileValue.tagsOf, vectors, exclude, count: Math.max(0, (list.size || engine.WEEKLY_SIZE) - keep.length), random });
+      list.songIds = [...keep, ...extra];
+      list.shown = [...new Set([...list.shown, ...extra])].slice(-300);
+      extra.forEach((id) => inUse.add(id));
+      changed = true;
+    }
+  }
+  if (changed) {
+    state.current = current;
+    taste.setWeekly(uid, state);
+  }
+  return current.lists.slice(0, count).map((list) => weeklyResponse(list, byId));
+}
+
+/** Enlace compartido de una semanal personal (la ve cualquiera con el enlace). */
+async function sharedPersonalWeekly(token, viewerUid = null) {
+  const share = readWeeklyShares()[token];
+  if (!share) return null;
+  const state = require('./tasteProfiles').getTasteProfiles().getWeekly(share.uid);
+  if (!state) return null;
+  // Su dueño la abre: se renueva con lo que ha escuchado desde la ultima vez.
+  const current = state.current;
+  if (viewerUid && viewerUid === share.uid && current && current.lists.some((item) => item.token === token)) {
+    const lists = await personalWeekly(share.uid, current.weekKey, current.requested || current.lists.length);
+    const renewed = lists && lists.find((item) => item.shareToken === token);
+    if (renewed) return renewed;
+  }
+  const lists = [...(state.current ? state.current.lists : []), ...(state.past || []).flatMap((week) => week.lists)];
+  const list = lists.find((item) => item.token === token);
+  if (!list) return null;
+  const byId = new Map((await localPublicSongEntries()).map((entry) => [entry.song.id, entry.song]));
+  return weeklyResponse(list, byId);
+}
+
+// Las usa recommendationSnapshotsPreload (se carga antes que este archivo).
+globalThis.__farreoPersonalWeekly = personalWeekly;
+globalThis.__farreoSharedPersonalWeekly = sharedPersonalWeekly;
+
 function installSafety(app) {
   if (app.__farreoSafetyInstalled) return;
   app.__farreoSafetyInstalled = true;
@@ -1684,6 +1841,48 @@ function installSafety(app) {
         } : null,
       });
     } catch (error) {
+      next(error);
+    }
+  });
+
+  // Recomendadas al final de una playlist propia, y su «−» (solo esa playlist).
+  const ownPlaylistDoc = async (uid, playlistId) => {
+    const db = await getDb();
+    const snap = await db.collection('privatePlaylists').doc(String(playlistId || '')).get();
+    if (!snap.exists) return { status: 404, error: 'Playlist no encontrada.' };
+    const data = snap.data() || {};
+    if (String(data.ownerId || '') !== uid) return { status: 403, error: 'No es tu playlist.' };
+    const ids = new Set(Array.isArray(data.songIds) ? data.songIds.map(String) : []);
+    if (Array.isArray(data.songEntries)) for (const entry of data.songEntries) if (entry && entry.songId) ids.add(String(entry.songId));
+    return { songIds: [...ids] };
+  };
+
+  app.get('/me/playlist-suggestions/:playlistId', async (req, res, next) => {
+    try {
+      const user = await optionalUser(req);
+      if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
+      const playlist = await ownPlaylistDoc(user.uid, req.params.playlistId);
+      if (playlist.error) return res.status(playlist.status).json({ error: playlist.error });
+      const limit = Math.min(10, Math.max(1, Number(req.query.limit) || 5));
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ songs: await playlistSuggestions(user.uid, String(req.params.playlistId), playlist.songIds, limit) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/me/playlist-suggestions/:playlistId/dismiss', originalExpress.json({ limit: '4kb' }), async (req, res, next) => {
+    try {
+      const user = await optionalUser(req);
+      if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
+      const playlist = await ownPlaylistDoc(user.uid, req.params.playlistId);
+      if (playlist.error) return res.status(playlist.status).json({ error: playlist.error });
+      taste.dismissForPlaylist(user.uid, String(req.params.playlistId), req.body?.songId);
+      const limit = Math.min(10, Math.max(1, Number(req.query.limit) || 5));
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ songs: await playlistSuggestions(user.uid, String(req.params.playlistId), playlist.songIds, limit) });
+    } catch (error) {
+      if (!error.statusCode && /no valida/.test(error.message)) error.statusCode = 400;
       next(error);
     }
   });

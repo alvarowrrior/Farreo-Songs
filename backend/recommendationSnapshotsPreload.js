@@ -539,6 +539,27 @@ function withoutNoRecommend(body, identity) {
   return next;
 }
 
+/**
+ * Semanales personales (farreoSafetyPreload.js): si el usuario ya tiene gusto
+ * suficiente sustituyen a las de la snapshot y se renuevan mientras escucha.
+ */
+async function withPersonalWeekly(body, identity, weekKey) {
+  const build = globalThis.__farreoPersonalWeekly;
+  if (!identity || !weekKey || typeof build !== 'function' || !body || typeof body !== 'object' || !Array.isArray(body.weeklyPlaylists)) {
+    return body;
+  }
+  try {
+    const lists = await build(identity.uid, weekKey, Math.max(1, body.weeklyPlaylists.length || 2));
+    if (Array.isArray(lists) && lists.length) {
+      // Si no hay etiquetas para todas, el resto siguen siendo las de siempre.
+      return { ...body, weeklyPlaylists: [...lists, ...body.weeklyPlaylists.slice(lists.length)] };
+    }
+  } catch (error) {
+    console.warn('No se pudieron preparar las semanales personales:', error.message);
+  }
+  return body;
+}
+
 function wrapRecommendationsHandler(handler) {
   return async function recommendationSnapshotHandler(req, res, next) {
     let identity = null;
@@ -567,7 +588,7 @@ function wrapRecommendationsHandler(handler) {
     // account/scope snapshots here avoids local catalogue work and, crucially,
     // avoids the cached Firestore reads used by the normal recommendation route.
     if (existingDaily && existingWeekly && dayKey && weekKey) {
-      return res.json(withoutNoRecommend({
+      const fast = {
         dayKey,
         weekKey,
         dailySong: existingDaily.dailySong,
@@ -584,7 +605,10 @@ function wrapRecommendationsHandler(handler) {
           createdAt: existingWeekly.createdAt,
           scope: existingWeekly.scope,
         },
-      }, identity));
+      };
+      return withPersonalWeekly(fast, identity, weekKey)
+        .then((body) => res.json(withoutNoRecommend(body, identity)))
+        .catch(next);
     }
 
     // A new day can require a fresh daily song while the weekly selection is
@@ -655,7 +679,11 @@ function wrapRecommendationsHandler(handler) {
           console.warn('No se pudo guardar la snapshot semanal:', error.message);
         }
       }
-      return originalJson(withoutNoRecommend(body, identity));
+      // Las snapshots se guardan con las de siempre; las personales van encima.
+      withPersonalWeekly(body, identity, weekKey)
+        .then((personal) => originalJson(withoutNoRecommend(personal, identity)))
+        .catch(() => originalJson(withoutNoRecommend(body, identity)));
+      return res;
     };
 
     return handler(req, res, next);
@@ -701,6 +729,23 @@ function decodeRecommendationToken(value) {
 
 function wrapSharedRecommendationHandler(handler) {
   return async function strictSharedRecommendationHandler(req, res, next) {
+    // Semanal personal: sus canciones las guarda el perfil de su dueño.
+    const personalToken = String(req.params?.token || '');
+    if (personalToken.startsWith('p.') && typeof globalThis.__farreoSharedPersonalWeekly === 'function') {
+      try {
+        let viewer = null;
+        try {
+          viewer = await recommendationIdentity(req);
+        } catch {
+          viewer = null; // sin sesion valida se ve tal cual
+        }
+        const playlist = await globalThis.__farreoSharedPersonalWeekly(personalToken, viewer ? viewer.uid : null);
+        return playlist ? res.json(playlist) : res.status(404).json({ error: 'Esta selección ya no existe.' });
+      } catch (error) {
+        return next(error);
+      }
+    }
+
     // Owner/account fast path: the token carries the exact week + playlist
     // index. When this request is authenticated, return the persisted weekly
     // snapshot directly instead of regenerating from the current catalogue.
