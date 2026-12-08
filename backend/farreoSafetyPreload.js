@@ -788,6 +788,14 @@ async function localPublicSongEntries() {
   return entries.filter((entry) => !hidden.has(entry.song.id));
 }
 
+/**
+ * Catalogo para recomendar: a los admins tambien se les recomiendan las
+ * ocultas; a los demas nunca se les ensenan.
+ */
+function recommendableEntries(includeHidden) {
+  return includeHidden ? localSongEntries() : localPublicSongEntries();
+}
+
 function discoverySongSummary(baseDir, audiosDir, file, validThemeIds, isHidden = false) {
   const metadata = readLocalSongMetadata(baseDir, file);
   const themeIds = (metadata.themeIds || []).filter((id) => validThemeIds.has(id));
@@ -994,13 +1002,13 @@ async function ownPlaylistSongIds(uid) {
 
 const tasteProfileCache = new Map(); // uid -> { key, expiresAt, value }
 
-async function tasteProfileFor(uid) {
+async function tasteProfileFor(uid, includeHidden = false) {
   const taste = require('./tasteProfiles').getTasteProfiles();
   let analysis = null;
   try { analysis = require('./songAnalysis').getSongAnalysis(); } catch { /* opcional */ }
-  const [entries, playlists] = await Promise.all([localPublicSongEntries(), ownPlaylistSongIds(uid)]);
+  const [entries, playlists] = await Promise.all([recommendableEntries(includeHidden), ownPlaylistSongIds(uid)]);
   const analyzed = analysis && analysis.hasEntries() ? analysis.status().analyzed : 0;
-  const key = `${taste.revisionOf(uid)}|${entries.length}|${analyzed}|${playlists.map((list) => list.length).join(',')}`;
+  const key = `${includeHidden ? 'all' : 'public'}|${taste.revisionOf(uid)}|${entries.length}|${analyzed}|${playlists.map((list) => list.length).join(',')}`;
   const cached = tasteProfileCache.get(uid);
   if (cached && cached.key === key && cached.expiresAt > Date.now()) return cached.value;
 
@@ -1040,11 +1048,11 @@ function analysisVectors() {
 
 const tasteTagLabel = (tag) => (tag.kind === 'tema' ? tag.name : String(tag.name).split('---').pop());
 
-/** Recomendadas para una playlist propia: 5 canciones del catalogo publico. */
-async function playlistSuggestions(uid, playlistId, songIds, limit) {
+/** Recomendadas para una playlist propia (con ocultas si es admin). */
+async function playlistSuggestions(uid, playlistId, songIds, limit, { includeHidden = false } = {}) {
   const taste = require('./tasteProfiles').getTasteProfiles();
   const engine = require('./recommendationEngine');
-  const [profileValue, entries] = await Promise.all([tasteProfileFor(uid), localPublicSongEntries()]);
+  const [profileValue, entries] = await Promise.all([tasteProfileFor(uid, includeHidden), recommendableEntries(includeHidden)]);
   const byId = new Map(entries.map((entry) => [entry.song.id, entry.song]));
   const exclude = new Set([...profileValue.excluded, ...taste.dismissedForPlaylist(uid, playlistId)]);
   // Cambia al dia y cuando cambia la playlist, no en cada recarga.
@@ -1103,12 +1111,14 @@ function weeklyResponse(list, byId) {
  * canciones que ya ha escuchado (o saltado) se cambian por otras nuevas.
  * Devuelve null si aun no hay gusto suficiente (se usan las de siempre).
  */
-async function personalWeekly(uid, weekKey, count) {
+async function personalWeekly(uid, weekKey, count, { includeHidden = false } = {}) {
   const taste = require('./tasteProfiles').getTasteProfiles();
   const engine = require('./recommendationEngine');
-  const profileValue = await tasteProfileFor(uid);
+  const profileValue = await tasteProfileFor(uid, includeHidden);
   if (profileValue.stats.positiveSongs < 5) return null;
-  const entries = await localPublicSongEntries();
+  // Admin: tambien ocultas. Si deja de serlo, las ocultas que tuviera salen
+  // de sus listas al renovarlas (byId no las tiene).
+  const entries = await recommendableEntries(includeHidden);
   const byId = new Map(entries.map((entry) => [entry.song.id, entry.song]));
   const candidates = [...byId.keys()].filter((id) => !profileValue.excluded.has(id));
   const vectors = analysisVectors();
@@ -1160,8 +1170,14 @@ async function personalWeekly(uid, weekKey, count) {
   return current.lists.slice(0, count).map((list) => weeklyResponse(list, byId));
 }
 
-/** Enlace compartido de una semanal personal (la ve cualquiera con el enlace). */
-async function sharedPersonalWeekly(token, viewerUid = null) {
+/**
+ * Enlace compartido de una semanal personal (la ve cualquiera con el enlace).
+ * viewer: { uid, isAdmin } de quien la abre. Las ocultas solo se ensenan a
+ * admins: si un admin comparte una semanal con ocultas, los demas no las ven.
+ */
+async function sharedPersonalWeekly(token, viewer = null) {
+  const viewerUid = viewer && typeof viewer === 'object' ? viewer.uid : viewer;
+  const viewerIsAdmin = Boolean(viewer && typeof viewer === 'object' && viewer.isAdmin);
   const share = readWeeklyShares()[token];
   if (!share) return null;
   const state = require('./tasteProfiles').getTasteProfiles().getWeekly(share.uid);
@@ -1169,14 +1185,14 @@ async function sharedPersonalWeekly(token, viewerUid = null) {
   // Su dueño la abre: se renueva con lo que ha escuchado desde la ultima vez.
   const current = state.current;
   if (viewerUid && viewerUid === share.uid && current && current.lists.some((item) => item.token === token)) {
-    const lists = await personalWeekly(share.uid, current.weekKey, current.requested || current.lists.length);
+    const lists = await personalWeekly(share.uid, current.weekKey, current.requested || current.lists.length, { includeHidden: viewerIsAdmin });
     const renewed = lists && lists.find((item) => item.shareToken === token);
     if (renewed) return renewed;
   }
   const lists = [...(state.current ? state.current.lists : []), ...(state.past || []).flatMap((week) => week.lists)];
   const list = lists.find((item) => item.token === token);
   if (!list) return null;
-  const byId = new Map((await localPublicSongEntries()).map((entry) => [entry.song.id, entry.song]));
+  const byId = new Map((await recommendableEntries(viewerIsAdmin)).map((entry) => [entry.song.id, entry.song]));
   return weeklyResponse(list, byId);
 }
 
@@ -1830,7 +1846,7 @@ function installSafety(app) {
     try {
       const user = await optionalUser(req);
       if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
-      const value = await tasteProfileFor(user.uid);
+      const value = await tasteProfileFor(user.uid, Boolean(await adminUser(req)));
       res.setHeader('Cache-Control', 'no-store');
       res.json({
         stats: value.stats,
@@ -1864,8 +1880,9 @@ function installSafety(app) {
       const playlist = await ownPlaylistDoc(user.uid, req.params.playlistId);
       if (playlist.error) return res.status(playlist.status).json({ error: playlist.error });
       const limit = Math.min(10, Math.max(1, Number(req.query.limit) || 5));
+      const includeHidden = Boolean(await adminUser(req));
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ songs: await playlistSuggestions(user.uid, String(req.params.playlistId), playlist.songIds, limit) });
+      res.json({ songs: await playlistSuggestions(user.uid, String(req.params.playlistId), playlist.songIds, limit, { includeHidden }) });
     } catch (error) {
       next(error);
     }
@@ -1879,8 +1896,9 @@ function installSafety(app) {
       if (playlist.error) return res.status(playlist.status).json({ error: playlist.error });
       taste.dismissForPlaylist(user.uid, String(req.params.playlistId), req.body?.songId);
       const limit = Math.min(10, Math.max(1, Number(req.query.limit) || 5));
+      const includeHidden = Boolean(await adminUser(req));
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ songs: await playlistSuggestions(user.uid, String(req.params.playlistId), playlist.songIds, limit) });
+      res.json({ songs: await playlistSuggestions(user.uid, String(req.params.playlistId), playlist.songIds, limit, { includeHidden }) });
     } catch (error) {
       if (!error.statusCode && /no valida/.test(error.message)) error.statusCode = 400;
       next(error);

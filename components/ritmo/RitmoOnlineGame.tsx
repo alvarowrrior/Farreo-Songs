@@ -748,6 +748,7 @@ export default function RitmoOnlineGame({
           <div className={game.card} onClick={(event) => event.stopPropagation()}>
             <h2 className={game.heading}>SALA {room.code}</h2>
             <p className={styles.small}>La partida sigue mientras miras este menú.</p>
+            <RitmoVolume inline />
             <div className={game.actions}>
               <button type="button" className={`${game.btn} ${game.btnPrimary}`} onClick={() => setMenuOpen(false)}>Seguir</button>
               <button type="button" className={`${game.btn} ${game.btnGhost}`} onClick={onLeave}>Abandonar sala</button>

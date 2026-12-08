@@ -577,6 +577,7 @@ export default function RitmoGame({
       <section className={styles.pause}>
         <div className={styles.card}>
           <h2 className={styles.heading}>PAUSA</h2>
+          <RitmoVolume inline />
           <div className={styles.actions}>
             <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={togglePause}>Continuar</button>
             <button type="button" className={styles.btn} onClick={play}>{isRoom ? "Reiniciar canción" : "Reiniciar"}</button>

@@ -549,7 +549,8 @@ async function withPersonalWeekly(body, identity, weekKey) {
     return body;
   }
   try {
-    const lists = await build(identity.uid, weekKey, Math.max(1, body.weeklyPlaylists.length || 2));
+    // Admin: sus semanales personales pueden llevar canciones ocultas.
+    const lists = await build(identity.uid, weekKey, Math.max(1, body.weeklyPlaylists.length || 2), { includeHidden: identity.scope === 'admin' });
     if (Array.isArray(lists) && lists.length) {
       // Si no hay etiquetas para todas, el resto siguen siendo las de siempre.
       return { ...body, weeklyPlaylists: [...lists, ...body.weeklyPlaylists.slice(lists.length)] };
@@ -739,7 +740,11 @@ function wrapSharedRecommendationHandler(handler) {
         } catch {
           viewer = null; // sin sesion valida se ve tal cual
         }
-        const playlist = await globalThis.__farreoSharedPersonalWeekly(personalToken, viewer ? viewer.uid : null);
+        // Las ocultas solo salen si quien abre el enlace es admin.
+        const playlist = await globalThis.__farreoSharedPersonalWeekly(
+          personalToken,
+          viewer ? { uid: viewer.uid, isAdmin: viewer.scope === 'admin' } : null,
+        );
         return playlist ? res.json(playlist) : res.status(404).json({ error: 'Esta selección ya no existe.' });
       } catch (error) {
         return next(error);

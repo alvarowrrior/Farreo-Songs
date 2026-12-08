@@ -1,14 +1,15 @@
 "use client";
 
-// Volumen de la cancion en Ritmo: altavoz en la barra del juego; al pulsarlo
-// se abre el slider. Se guarda en el navegador (lib/ritmo/volume.ts).
+// Volumen de la cancion en Ritmo: altavoz en la barra del juego (al pulsarlo
+// se abre el slider) o, con inline, el slider siempre a la vista (menus de
+// pausa). Se guarda en el navegador (lib/ritmo/volume.ts).
 
 import { useEffect, useRef, useState } from "react";
 import { Volume1Icon, Volume2Icon, VolumeXIcon } from "lucide-react";
 import { setRitmoVolume, useRitmoVolume } from "@/lib/ritmo/volume";
 import styles from "./RitmoVolume.module.scss";
 
-export default function RitmoVolume({ className = "" }: { className?: string }) {
+export default function RitmoVolume({ className = "", inline = false }: { className?: string; inline?: boolean }) {
   const volume = useRitmoVolume();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -36,6 +37,43 @@ export default function RitmoVolume({ className = "" }: { className?: string }) 
     }
   };
 
+  const slider = (
+    <>
+      <button type="button" className={styles.mute} onClick={toggleMute} aria-label={volume === 0 ? "Quitar silencio" : "Silenciar"}>
+        <Icon size={16} />
+      </button>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={1}
+        value={percent}
+        aria-label="Volumen"
+        style={{ ["--fill" as string]: `${percent}%` }}
+        onChange={(event) => setRitmoVolume(Number(event.target.value) / 100)}
+        onPointerUp={(event) => event.currentTarget.blur()}
+        onKeyDown={(event) => {
+          // Con el slider enfocado, las teclas no tocan carriles ni pausan.
+          event.stopPropagation();
+          if (event.key === "Escape" || event.key === "Enter") {
+            event.currentTarget.blur();
+            setOpen(false);
+          }
+        }}
+      />
+      <span className={styles.value}>{percent}</span>
+    </>
+  );
+
+  if (inline) {
+    return (
+      <div className={`${styles.inline} ${className}`} role="group" aria-label="Volumen de la canción">
+        <span className={styles.inlineLabel}>Volumen</span>
+        {slider}
+      </div>
+    );
+  }
+
   return (
     <div ref={rootRef} className={`${styles.root} ${className}`}>
       <button
@@ -54,29 +92,7 @@ export default function RitmoVolume({ className = "" }: { className?: string }) 
       </button>
       {open ? (
         <div className={styles.popover} role="group" aria-label="Volumen de la canción">
-          <button type="button" className={styles.mute} onClick={toggleMute} aria-label={volume === 0 ? "Quitar silencio" : "Silenciar"}>
-            <Icon size={16} />
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={1}
-            value={percent}
-            aria-label="Volumen"
-            style={{ ["--fill" as string]: `${percent}%` }}
-            onChange={(event) => setRitmoVolume(Number(event.target.value) / 100)}
-            onPointerUp={(event) => event.currentTarget.blur()}
-            onKeyDown={(event) => {
-              // Con el slider enfocado, las teclas no tocan carriles ni pausan.
-              event.stopPropagation();
-              if (event.key === "Escape" || event.key === "Enter") {
-                event.currentTarget.blur();
-                setOpen(false);
-              }
-            }}
-          />
-          <span className={styles.value}>{percent}</span>
+          {slider}
         </div>
       ) : null}
     </div>
