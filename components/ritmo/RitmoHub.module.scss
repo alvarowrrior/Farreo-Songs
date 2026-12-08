@@ -812,8 +812,9 @@ a.card:hover .foot svg {
   }
 }
 
-// Movil: Ritmo sin barras de escritorio, con flecha de vuelta a Farreo.
-@media (max-width: 767px), (pointer: coarse) and (max-height: 520px) {
+// Movil y tablet (mismo criterio que RITMO_PHONE_QUERY): Ritmo sin barras de
+// escritorio, con flecha de vuelta a Farreo.
+@media (max-width: 767px), (pointer: coarse) {
   .head {
     gap: 12px;
   }
