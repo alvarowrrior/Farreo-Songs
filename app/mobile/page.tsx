@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, updateProfile, type User } from "firebase/auth";
-import { prepareNewAccount } from "@/lib/profileSetup";
+import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User } from "firebase/auth";
+import { MAX_PROFILE_NAME, googleProfile, prepareNewAccount, saveProfileWithPhoto } from "@/lib/profileSetup";
+import AvatarPicker, { avatarValueOf } from "@/components/AvatarPicker";
 import {
   ArrowLeftIcon,
   ArrowUpIcon,
@@ -37,6 +38,7 @@ import {
   ShuffleIcon,
   SkipBackIcon,
   SkipForwardIcon,
+  ThumbsDownIcon,
   TrashIcon,
   UserIcon,
   WifiOffIcon,
@@ -107,8 +109,12 @@ import {
   type AlbumDetail,
   type AlbumTrackEntry,
 } from "@/lib/albums";
-import { getHomeRecommendations, isDailyRecommendationRevealed, markDailyRecommendationRevealed, millisecondsUntilNextRecommendationDay, recommendationHref, type HomeRecommendations, type WeeklyRecommendation } from "@/lib/recommendations";
+import { getHomeRecommendations, getSharedRecommendation, isDailyRecommendationRevealed, markDailyRecommendationRevealed, millisecondsUntilNextRecommendationDay, recommendationHref, type HomeRecommendations, type WeeklyRecommendation } from "@/lib/recommendations";
 import { recordSongListened } from "@/lib/listeningHistory";
+import { trackPlayback } from "@/lib/listeningEvents";
+import TasteSummary from "@/components/TasteSummary";
+import MobilePlaylistSuggestions from "@/components/MobilePlaylistSuggestions";
+import { isNoRecommended, loadNoRecommend, runNoRecommendAction, useNoRecommendIds } from "@/lib/noRecommend";
 import { playRevealSound } from "@/lib/revealSound";
 
 type MobileTab = "home" | "radio" | "playlist" | "search" | "account";
@@ -414,6 +420,7 @@ export default function MobilePage() {
   const { isVisible, loading: hiddenLoading } = useHiddenSongs();
   const [tab, setTab] = useState<MobileTab>("home");
   const [user, setUser] = useState<User | null>(null);
+  const noRecommendIds = useNoRecommendIds();
   const [authReady, setAuthReady] = useState(false);
   const [authWaitVisible, setAuthWaitVisible] = useState(false);
   const [loadedSessionUserId, setLoadedSessionUserId] = useState<string | null>(null);
@@ -446,6 +453,8 @@ export default function MobilePage() {
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [lyricsText, setLyricsText] = useState("");
   const [profileName, setProfileName] = useState("");
+  const [profileAvatar, setProfileAvatar] = useState<string | null>(null);
+  const [profileAvatarFile, setProfileAvatarFile] = useState<File | null>(null);
   const [profileSaving, setProfileSaving] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [actionSheet, setActionSheet] = useState<MobileActionSheet | null>(null);
@@ -673,6 +682,16 @@ export default function MobilePage() {
     return () => window.clearTimeout(timer);
   }, [recommendations?.dayKey]);
 
+  // Al volver a Inicio se piden de nuevo (las semanales cambian mientras
+  // escuchas), como mucho cada 2 minutos.
+  const recommendationsFetchedAtRef = useRef(Date.now());
+  useEffect(() => {
+    if (tab !== "home" || !user) return;
+    if (Date.now() - recommendationsFetchedAtRef.current < 2 * 60_000) return;
+    recommendationsFetchedAtRef.current = Date.now();
+    getHomeRecommendations().then(setRecommendations).catch(() => undefined);
+  }, [tab, user]);
+
   useEffect(() => {
     if (activeSource?.type !== "album" || !activeTrack?.albumEntryId || activeTrack.firstListenPending !== false) return;
     setSelectedAlbum((current) => {
@@ -694,6 +713,12 @@ export default function MobilePage() {
   useEffect(() => {
     if (activeTrackId && activeIsPlaying) recordSongListened(activeTrackId);
   }, [activeIsPlaying, activeTrackId]);
+
+  // Escuchas para las recomendaciones (cuanto suena cada cancion).
+  const listenSource = playerMode === "radio" ? "radio" : activeSource?.type;
+  useEffect(() => {
+    trackPlayback({ songId: activeTrackId, isPlaying: activeIsPlaying, durationSeconds: currentDuration, source: listenSource, rate: activePitch });
+  }, [activeTrackId, activeIsPlaying, currentDuration, listenSource, activePitch]);
 
   useEffect(() => {
     selectedTracksRef.current = selectedTracks;
@@ -1293,7 +1318,9 @@ export default function MobilePage() {
 
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
+      void loadNoRecommend().catch(() => undefined);
       setProfileName(nextUser?.displayName || "");
+      setProfileAvatar(avatarValueOf(nextUser?.photoURL));
       setAuthReady(true);
     });
     return () => unsub();
@@ -1451,7 +1478,14 @@ export default function MobilePage() {
         }
       } else if (playlist.kind === "recommendation") {
         setSelectedAlbum(null);
-        tracks = playlist.songs.map((song) => mapSongToTrack(song));
+        // Las semanales personales se renuevan mientras escuchas: se pide la actual.
+        let weeklySongs = playlist.songs;
+        try {
+          weeklySongs = (await getSharedRecommendation(playlist.shareToken)).songs;
+        } catch {
+          /* sin conexion: la que ya teniamos */
+        }
+        tracks = weeklySongs.filter((song) => !isNoRecommended(song.id)).map((song) => mapSongToTrack(song));
         resolvedPlaylist = { ...playlist, count: tracks.length };
         source = { id: playlist.id, name: playlist.name, type: "song" };
       } else {
@@ -2142,6 +2176,15 @@ export default function MobilePage() {
       } });
     }
 
+    if (user) {
+      items.push({
+        label: noRecommendIds.has(song.id) ? "Volver a recomendar" : "No recomendar",
+        detail: noRecommendIds.has(song.id) ? "Puede volver a salir en tus recomendaciones" : "No saldrá en ninguna recomendación",
+        icon: <ThumbsDownIcon size={18} />,
+        onSelect: () => runNoRecommendAction(song, showMessage),
+      });
+    }
+
     if (options?.track && selectedPlaylist?.kind === "private") {
       items.push({ label: "Quitar de la playlist", icon: <TrashIcon size={18} />, danger: true, onSelect: () => options.track && removeTrackFromCurrentPlaylist(options.track) });
     }
@@ -2472,6 +2515,21 @@ export default function MobilePage() {
               })}
               {selectedPlaylist.kind !== "album" && selectedTracks.length === 0 && <div className="mobile-farreo__empty">Esta playlist esta vacia.</div>}
               {selectedPlaylist.kind === "album" && selectedAlbum?.tracks.length === 0 && <div className="mobile-farreo__empty">Este album esta vacio.</div>}
+              {(() => {
+                // Solo en las playlists propias del usuario.
+                const ownPlaylist = selectedPlaylist.kind === "private" ? privatePlaylists.find((item) => item.id === selectedPlaylist.id) : null;
+                return ownPlaylist ? (
+                  <MobilePlaylistSuggestions
+                    playlistId={ownPlaylist.id}
+                    songsKey={selectedTracks.map((track) => track.id).join(",")}
+                    activeSongId={activeIsPlaying ? activeTrack?.id ?? null : null}
+                    onPlay={(song) => void playSong(song)}
+                    onAdd={(song) => addSongToPlaylist(ownPlaylist, song.id)}
+                    longPress={(song) => longPressProps(() => openSongActions(song))}
+                    consumeLongPressClick={consumeLongPressClick}
+                  />
+                ) : null;
+              })()}
             </div>
           )}
         </article>
@@ -2490,12 +2548,15 @@ export default function MobilePage() {
 
     setProfileSaving(true);
     try {
-      await updateProfile(current, { displayName: nextName });
+      const saved = await saveProfileWithPhoto(current, nextName, profileAvatar, profileAvatarFile);
+      if (profileAvatar?.startsWith("blob:")) URL.revokeObjectURL(profileAvatar);
+      setProfileAvatar(saved);
+      setProfileAvatarFile(null);
       setProfileName(nextName);
       setUser(auth?.currentUser ?? current);
       showMessage("Perfil actualizado.");
-    } catch {
-      showMessage("No se pudo guardar el perfil.");
+    } catch (error) {
+      showMessage(error instanceof Error && error.message.includes("foto") ? error.message : "No se pudo guardar el perfil.");
     } finally {
       setProfileSaving(false);
     }
@@ -2658,7 +2719,7 @@ export default function MobilePage() {
                 <h2>Recomendaciones</h2>
               </div>
               <div className="mobile-farreo__recommendations" aria-label="Recomendaciones de Farreo">
-                {recommendations.dailySong && (() => {
+                {recommendations.dailySong && !noRecommendIds.has(recommendations.dailySong.id) && (() => {
                   const song = recommendations.dailySong;
                   const isCurrentDaily = activeTrack?.id === song.id;
                   const concealedDaily = recommendations.dailySongUnheard && (dailyRecommendationRevealing || !isDailyRecommendationRevealed(recommendations.dayKey, song.id));
@@ -2918,9 +2979,9 @@ export default function MobilePage() {
       {tab === "account" && (
         <section className="mobile-farreo__section mobile-farreo__section--account">
           <article className="mobile-farreo__account-card">
-            {user?.photoURL ? (
+            {user && profileAvatar ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={user.photoURL} alt="" referrerPolicy="no-referrer" />
+              <img src={profileAvatar} alt="" referrerPolicy="no-referrer" />
             ) : (
               <span><UserIcon size={28} /></span>
             )}
@@ -2929,6 +2990,7 @@ export default function MobilePage() {
               <p>{user?.email || "Correo no disponible"}</p>
             </div>
           </article>
+          {user ? <TasteSummary userId={user.uid} /> : null}
           {/* Recarga completa a proposito: /offline funciona sin red y fuera del shell. */}
           <a href="/offline" className="mobile-farreo__account-action">
             <WifiOffIcon size={18} />
@@ -2943,8 +3005,22 @@ export default function MobilePage() {
                     value={profileName}
                     onChange={(event) => setProfileName(event.target.value)}
                     placeholder="Tu nombre"
+                    maxLength={MAX_PROFILE_NAME}
                   />
                 </label>
+                <div className="mobile-farreo__profile-avatars">
+                  <span>Foto de perfil</span>
+                  <AvatarPicker
+                    value={profileAvatar}
+                    onChange={(next, file) => {
+                      setProfileAvatar(next);
+                      setProfileAvatarFile(file);
+                    }}
+                    googlePhotoURL={googleProfile(user).photoURL}
+                    savedPhotoURL={user.photoURL}
+                    disabled={profileSaving}
+                  />
+                </div>
                 <button type="button" onClick={() => void saveProfileName()} disabled={profileSaving}>
                   {profileSaving ? "Guardando..." : "Guardar cambios"}
                 </button>

@@ -23,6 +23,7 @@ import {
   advanceRitmoRoom,
   getRitmoRoom,
   readyRitmoRoom,
+  savedRoomToken,
   sendRitmoProgress,
   serverTime,
   type RitmoMark,
@@ -34,6 +35,7 @@ import RitmoScoreReveal, { completeSteps, type RevealEntry } from "./RitmoScoreR
 import RitmoDisc from "./RitmoDisc";
 import RitmoMiniLane, { type RitmoMarks } from "./RitmoMiniLane";
 import game from "./RitmoGame.module.scss";
+import RitmoVolume from "./RitmoVolume";
 import styles from "./RitmoOnline.module.scss";
 
 const DIFF_LABEL: Record<RitmoDifficulty, string> = { easy: "Fácil", normal: "Normal", hard: "Difícil" };
@@ -256,7 +258,12 @@ export default function RitmoOnlineGame({
     Promise.all([
       engine.loadAudio(getMediaUrl(song.url), controller.signal, onProgress),
       // La sala ya pide el chart al servidor: aqui solo se espera.
-      loadRitmoChart(song.id, { signal: controller.signal, request: false, onState: setChartState }).then((loaded) => {
+      loadRitmoChart(song.id, {
+        signal: controller.signal,
+        request: false,
+        onState: setChartState,
+        room: { code: roomRef.current.code, token: savedRoomToken(roomRef.current.code) },
+      }).then((loaded) => {
         engine.setChart(loaded);
         setChart(loaded);
       }),
@@ -529,6 +536,7 @@ export default function RitmoOnlineGame({
             <span className={game.statLabel}>Puntos</span>
             <span ref={scoreRef} className={game.statValue}>0</span>
           </div>
+          <RitmoVolume />
         </div>
       </header>
 
@@ -766,6 +774,7 @@ export default function RitmoOnlineGame({
           <div className={game.card} onClick={(event) => event.stopPropagation()}>
             <h2 className={game.heading}>SALA {room.code}</h2>
             <p className={styles.small}>La partida sigue mientras miras este menú.</p>
+            <RitmoVolume inline />
             <div className={game.actions}>
               <button type="button" className={`${game.btn} ${game.btnPrimary}`} onClick={() => setMenuOpen(false)}>Seguir</button>
               <button type="button" className={`${game.btn} ${game.btnGhost}`} onClick={onLeave}>Abandonar sala</button>

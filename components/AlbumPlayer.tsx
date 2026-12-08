@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
-import { CalendarClockIcon, CopyIcon, Disc3Icon, Gamepad2Icon, ListMusicIcon, RadioIcon, HeartIcon, LibraryIcon, LockKeyholeIcon, MoreHorizontalIcon, PauseIcon, PlayIcon, Share2Icon, ShareIcon, SparklesIcon } from "lucide-react";
+import { CalendarClockIcon, CopyIcon, Disc3Icon, Gamepad2Icon, ListMusicIcon, RadioIcon, HeartIcon, LibraryIcon, LockKeyholeIcon, MoreHorizontalIcon, PauseIcon, PlayIcon, Share2Icon, ShareIcon, SparklesIcon, ThumbsDownIcon } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import {
   followAlbum,
@@ -21,6 +21,7 @@ import AlbumDiscBackdrop from "@/components/AlbumDiscBackdrop";
 import { addSongToPrivatePlaylist, listOwnPrivatePlaylists, type PrivatePlaylist } from "@/lib/privatePlaylists";
 import { createPortal } from "react-dom";
 import { openRitmoChooser, ritmoChooserPoint } from "@/lib/ritmo/launch";
+import { runNoRecommendAction, useNoRecommendIds } from "@/lib/noRecommend";
 
 const mapSong = (song: ApiSong): MusicTrack => ({
   ...song,
@@ -74,6 +75,7 @@ function playRevealSound(volume: number) {
 
 export default function AlbumPlayer({ albumId }: { albumId: string }) {
   const { currentSource, currentTrack, isPlaying, isShuffle, playQueue, playerMode, togglePlayPause, toggleTrack, volume } = useMusicPlayer();
+  const noRecommendIds = useNoRecommendIds();
   const [album, setAlbum] = useState<AlbumDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -287,6 +289,19 @@ export default function AlbumPlayer({ albumId }: { albumId: string }) {
           }}
         >
           <Gamepad2Icon size={14} /> Jugar en Ritmo…
+        </button>
+      ) : null}
+      {auth?.currentUser ? (
+        <button
+          type="button"
+          className="playlist-song-table__menu-item"
+          role="menuitem"
+          onClick={() => {
+            setOpenMenu(null);
+            runNoRecommendAction(track, setMessage);
+          }}
+        >
+          <ThumbsDownIcon size={14} /> {noRecommendIds.has(track.id) ? "Volver a recomendar" : "No recomendar"}
         </button>
       ) : null}
     </div>

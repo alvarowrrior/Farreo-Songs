@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
-import { ClapperboardIcon, ZapIcon } from "lucide-react";
+import { AudioWaveformIcon, ClapperboardIcon, GaugeIcon, ZapIcon } from "lucide-react";
 import styles from "@/components/AdminShorts.module.scss";
 
 export default function AdminShortsEntry() {
@@ -48,6 +48,12 @@ export default function AdminShortsEntry() {
       </Link>
       <Link href="/tools/youtube-bg" className={styles.adminEntryLink}>
         <ClapperboardIcon size={17} /> YouTube BG
+      </Link>
+      <Link href="/admin/analisis" className={styles.adminEntryLink}>
+        <AudioWaveformIcon size={17} /> Análisis de audio
+      </Link>
+      <Link href="/admin/ritmo" className={styles.adminEntryLink}>
+        <GaugeIcon size={17} /> Cola de Ritmo
       </Link>
     </>,
     target,

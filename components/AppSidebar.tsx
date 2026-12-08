@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
@@ -27,6 +27,7 @@ import {
   WrenchIcon,
 } from "lucide-react";
 import { auth } from "@/lib/firebase";
+import { PROFILE_CHANGED_EVENT } from "@/lib/profileSetup";
 import { getMediaUrl, radioGet, type ApiPlaylistInfo, type ApiSong } from "@/lib/radioApi";
 import {
   addSongToPrivatePlaylist,
@@ -127,6 +128,7 @@ export default function AppSidebar() {
   const [songSearchSubmitted, setSongSearchSubmitted] = useState(false);
   const [songSearchLoading, setSongSearchLoading] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [, bumpProfile] = useReducer((n: number) => n + 1, 0);
   const [privatePlaylists, setPrivatePlaylists] = useState<PrivatePlaylist[]>([]);
   const [followedPlaylists, setFollowedPlaylists] = useState<ApiPlaylistInfo[]>([]);
   const [followedAlbums, setFollowedAlbums] = useState<AlbumCard[]>([]);
@@ -236,7 +238,13 @@ export default function AppSidebar() {
       setUser(nextUser);
       void reloadLibrary(nextUser);
     });
-    return () => unsub();
+    // Al cambiar nombre o foto, Firebase actualiza el mismo objeto: se fuerza el repintado.
+    const refresh = () => bumpProfile();
+    window.addEventListener(PROFILE_CHANGED_EVENT, refresh);
+    return () => {
+      unsub();
+      window.removeEventListener(PROFILE_CHANGED_EVENT, refresh);
+    };
   }, [reloadLibrary]);
 
   useEffect(() => {

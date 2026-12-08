@@ -2029,6 +2029,98 @@ songThemeStore.registerRoutes({
 });
 
 // ==========================================
+// ANALISIS DE AUDIO (recomendaciones): backend/songAnalysis.js
+// ==========================================
+const { getSongAnalysis, isDiscogsStyle, mainStyles, learnedStyleGroups } = require('./songAnalysis');
+const songAnalysis = getSongAnalysis();
+
+const genreOf = style => String(style).split('---')[0];
+
+app.get('/admin/song-analysis/status', albumApi.requireAdmin, (req, res) => {
+    res.json(songAnalysis.status());
+});
+
+app.post('/admin/song-analysis/rescan', albumApi.requireAdmin, (req, res) => {
+    res.json(songAnalysis.rescan());
+});
+
+// Informe para separar temas y estilos: que estilos de Discogs ve el analisis
+// en las canciones de cada tema, comparado con el catalogo entero.
+app.get('/admin/song-analysis/report', albumApi.requireAdmin, async (req, res, next) => {
+    try {
+        const songs = await listAllSongs();
+        const themes = songThemeStore.listThemes();
+        const rows = songs.map(song => {
+            const entry = songAnalysis.get(song.id);
+            return {
+                id: song.id,
+                name: song.name,
+                iconUrl: song.iconUrl,
+                themeIds: readSongMetadata(song.id).themeIds,
+                analyzed: Boolean(entry),
+                styles: mainStyles(entry),
+                moods: entry ? entry.moods : null,
+                danceability: entry ? entry.danceability : null,
+                voice: entry ? entry.voice : null,
+                bpm: entry && entry.features ? entry.features.bpm ?? null : null,
+            };
+        });
+
+        // Estilos de Farreo: temas marcados como estilo que Discogs no tiene
+        // (dembow, phonk...). Se aprenden de sus canciones y se buscan en el resto.
+        const learned = songAnalysis.learnedStyles(learnedStyleGroups(themes, new Map(rows.map(row => [row.id, row.themeIds]))));
+        for (const row of rows) row.farreoStyles = learned.bySong.get(row.id) || [];
+        const learnedByName = new Map(learned.styles.map(style => [style.name, style]));
+
+        const share = (list, keyOf) => {
+            const counts = new Map();
+            for (const row of list) {
+                for (const key of new Set(row.styles.map(style => keyOf(style.name)))) counts.set(key, (counts.get(key) || 0) + 1);
+            }
+            return counts;
+        };
+        const analyzed = rows.filter(row => row.analyzed);
+        const catalogStyles = share(analyzed, name => name);
+        const catalogGenres = share(analyzed, genreOf);
+        const summarize = (counts, catalog, total, limit) => [...counts.entries()]
+            .map(([name, count]) => {
+                const shareValue = count / total;
+                const base = (catalog.get(name) || 0) / Math.max(1, analyzed.length);
+                return { name, count, share: Math.round(shareValue * 1000) / 10, lift: base ? Math.round((shareValue / base) * 100) / 100 : null };
+            })
+            .sort((a, b) => b.count - a.count || (b.lift || 0) - (a.lift || 0))
+            .slice(0, limit);
+
+        const themeReport = themes.map(theme => {
+            const withTheme = rows.filter(row => row.themeIds.includes(theme.id));
+            const done = withTheme.filter(row => row.analyzed);
+            return {
+                ...theme,
+                coveredByDiscogs: isDiscogsStyle(theme.name),
+                learned: learnedByName.get(theme.name) || null,
+                songCount: withTheme.length,
+                analyzedCount: done.length,
+                genres: done.length ? summarize(share(done, genreOf), catalogGenres, done.length, 6) : [],
+                styles: done.length ? summarize(share(done, name => name), catalogStyles, done.length, 10) : [],
+            };
+        });
+
+        res.json({
+            status: songAnalysis.status(),
+            catalog: {
+                songs: rows.length,
+                analyzed: analyzed.length,
+                genres: summarize(catalogGenres, catalogGenres, Math.max(1, analyzed.length), 15),
+            },
+            themes: themeReport,
+            songs: rows,
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+// ==========================================
 // MODO RITMO: CHARTS GENERADOS POR CANCION
 // ==========================================
 const { createRitmoCharts } = require('./ritmoCharts');
@@ -2063,8 +2155,27 @@ const ritmoCharts = createRitmoCharts({
     optionalUser: albumApi.optionalUser,
     isAdminRequest: albumApi.isAdminRequest,
     hiddenSongIds: ritmoHiddenSongIds,
+    onWork: () => songAnalysis.yieldToCharts(),
+    // Para el panel de admin de la cola (/admin/ritmo).
+    songInfo(songId) {
+        const id = String(songId || '');
+        if (id.startsWith('youtube:')) {
+            const song = youtubeSongCatalog.getSongById(id);
+            return song ? { name: song.name, iconUrl: song.iconUrl || null } : null;
+        }
+        const metadata = readSongMetadata(id);
+        const iconFile = metadata.manualIconFile || metadata.embeddedIconFile || null;
+        return { name: metadata.nombre, iconUrl: iconFile ? `/song-icons/${iconFile}` : null };
+    },
+    async userNames(uids) {
+        await getFirebaseAdminDb();
+        const admin = require('firebase-admin');
+        const result = await admin.auth().getUsers(uids.map(uid => ({ uid })));
+        return new Map(result.users.map(user => [user.uid, user.displayName || user.email || user.uid]));
+    },
 });
 ritmoCharts.registerRoutes(app);
+songAnalysis.start({ isBusy: ritmoCharts.isBusy });
 
 // Clasificaciones y salas multijugador (backend/ritmoPlay.js).
 const { createRitmoPlay } = require('./ritmoPlay');
@@ -2079,6 +2190,7 @@ createRitmoPlay({
         const result = await admin.auth().getUsers(uids.map(uid => ({ uid })));
         return result.users.map(user => ({ uid: user.uid, name: user.displayName || '', photo: user.photoURL || null }));
     },
+    isAdminRequest: albumApi.isAdminRequest,
     hiddenSongIds: ritmoHiddenSongIds,
     // Solo por id exacto (nada de buscar por nombre), en el orden pedido.
     async songsByIds(ids) {

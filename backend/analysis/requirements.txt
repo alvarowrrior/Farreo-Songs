@@ -1,0 +1,42 @@
+# Analisis de audio para las recomendaciones (analyze_songs.py + songAnalysis.js).
+#
+# Va en su PROPIO entorno: TensorFlow fija versiones de numpy/protobuf que
+# romperian el entorno de Ritmo (Demucs/PyTorch). Si no se instala, el
+# servidor funciona igual y «similares» sigue usando los temas.
+#
+# En el servidor (la carpeta del backend es /home/wachi/server_musica):
+#   cd /home/wachi/server_musica
+#   python3 -m venv analysis/.venv
+#   analysis/.venv/bin/pip install --upgrade pip
+#   analysis/.venv/bin/pip install -r analysis/requirements.txt
+#
+# Si «python3 -m venv» falla por falta de ensurepip: sudo apt install python3-venv
+# (o python3.X-venv para tu version). essentia-tensorflow solo publica ruedas
+# para Linux x86_64 y la CPU necesita AVX (grep -c avx /proc/cpuinfo > 0).
+#
+# Modelos (unos 23 MB, de https://essentia.upf.edu/models, licencia
+# CC BY-NC-SA 4.0: uso no comercial):
+#   mkdir -p analysis/models && cd analysis/models
+#   B=https://essentia.upf.edu/models
+#   for f in feature-extractors/discogs-effnet/discogs-effnet-bs64-1 \
+#            classification-heads/genre_discogs400/genre_discogs400-discogs-effnet-1 \
+#            classification-heads/mood_happy/mood_happy-discogs-effnet-1 \
+#            classification-heads/mood_sad/mood_sad-discogs-effnet-1 \
+#            classification-heads/mood_aggressive/mood_aggressive-discogs-effnet-1 \
+#            classification-heads/mood_relaxed/mood_relaxed-discogs-effnet-1 \
+#            classification-heads/mood_party/mood_party-discogs-effnet-1 \
+#            classification-heads/danceability/danceability-discogs-effnet-1 \
+#            classification-heads/voice_instrumental/voice_instrumental-discogs-effnet-1; do
+#     curl -fO "$B/$f.pb" && curl -fO "$B/$f.json"
+#   done
+#   cd ../..
+#
+# Y en .env:
+#   SONG_ANALYSIS_PYTHON=/home/wachi/server_musica/analysis/.venv/bin/python
+#   SONG_ANALYSIS_MODELS=/home/wachi/server_musica/analysis/models
+#   # opcionales: SONG_ANALYSIS_THREADS=2  SONG_ANALYSIS_MAX_SECONDS=600
+#
+# Al reiniciar, el catalogo se analiza solo en segundo plano (unos 3 s por
+# cancion, por lotes, con prioridad baja y cediendo el turno a los charts de
+# Ritmo). El progreso se ve en /admin/analisis.
+essentia-tensorflow

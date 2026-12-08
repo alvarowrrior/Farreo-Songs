@@ -4,6 +4,7 @@
 import { readRitmoSync } from "@/lib/ritmo/sync";
 import { takeAudio, type AudioProgress } from "@/lib/ritmo/audioFetch";
 import type { RitmoChart, RitmoDifficulty, RitmoNote } from "@/lib/ritmoCharts";
+import { getRitmoVolume, onRitmoVolume, volumeGain } from "@/lib/ritmo/volume";
 
 export const HIT_WINDOWS = { perfect: 55, good: 105, ok: 155, miss: 195 };
 
@@ -507,6 +508,9 @@ export class RhythmEngine {
   private readonly cb: RitmoCallbacks;
 
   private audioCtx: AudioContext | null = null;
+  // Volumen de Ritmo (lib/ritmo/volume.ts): cancion -> gain -> altavoces.
+  private gainNode: GainNode | null = null;
+  private stopVolume: (() => void) | null = null;
   private audioBuffer: AudioBuffer | null = null;
   private source: AudioBufferSourceNode | null = null;
   private ctxStartTime = 0;
@@ -558,6 +562,13 @@ export class RhythmEngine {
     if (this.destroyed) return;
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     this.audioCtx = new AudioCtx();
+    this.gainNode = this.audioCtx.createGain();
+    this.gainNode.gain.value = volumeGain(getRitmoVolume());
+    this.gainNode.connect(this.audioCtx.destination);
+    this.stopVolume?.();
+    this.stopVolume = onRitmoVolume((volume) => {
+      if (this.gainNode && this.audioCtx) this.gainNode.gain.setTargetAtTime(volumeGain(volume), this.audioCtx.currentTime, 0.02);
+    });
     this.audioBuffer = await this.audioCtx.decodeAudioData(data);
     this.becomeReady();
   }
@@ -621,6 +632,9 @@ export class RhythmEngine {
     this.stopSource();
     if (this.rafId) cancelAnimationFrame(this.rafId);
     this.rafId = 0;
+    this.stopVolume?.();
+    this.stopVolume = null;
+    this.gainNode = null;
     void this.audioCtx?.close().catch(() => undefined);
     this.audioCtx = null;
   }
@@ -692,7 +706,7 @@ export class RhythmEngine {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.playbackRate.value = this.currentRate;
-    src.connect(ctx.destination);
+    src.connect(this.gainNode ?? ctx.destination);
     this.songOffsetSec = Math.max(0, Math.min(offsetSec, buffer.duration));
     this.ctxStartTime = ctx.currentTime + delaySec;
     src.onended = () => {

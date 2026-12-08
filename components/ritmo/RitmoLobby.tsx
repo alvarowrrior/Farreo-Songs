@@ -207,6 +207,17 @@ export default function RitmoLobby({ code }: { code: string }) {
       roomRef.current = updated;
       setRoom(updated);
       if (!pendingRef.current) setDraft(null);
+      // El servidor descarta sin error las que no se pueden jugar en una sala
+      // (ocultas o ya borradas): se dice en vez de hacerlas desaparecer.
+      const kept = new Set(updated.songs.map((song) => song.id));
+      const dropped = next.filter((song) => !kept.has(song.id));
+      if (dropped.length) {
+        setError(
+          dropped.length === 1
+            ? `«${dropped[0].name}» no se ha podido añadir: está oculta (solo un admin puede ponerla) o ya no existe.`
+            : `${dropped.length} canciones no se han podido añadir: están ocultas (solo un admin puede ponerlas) o ya no existen.`,
+        );
+      }
     } catch (reason) {
       const status = (reason as { status?: number }).status;
       setError(

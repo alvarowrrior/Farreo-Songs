@@ -513,6 +513,8 @@ function ratePolicy(req) {
   if (req.method === 'GET' && (value === '/albums' || /^\/albums\/[^/]+$/.test(value))) return { bucket: 'albums', max: 30, windowMs: 5 * 60_000 };
   if (req.method === 'POST' && /^\/albums\/[^/]+\/tracks\/[^/]+\/(reveal|first-play)$/.test(value)) return { bucket: 'album-progress', max: 30, windowMs: 5 * 60_000 };
   if (value.includes('user-playlist-url')) return { bucket: 'user-playlist-url', max: 30, windowMs: 60_000 };
+  if (value === '/me/listening') return { bucket: 'listening', max: 60, windowMs: 60_000 };
+  if (value.startsWith('/me/')) return { bucket: 'me', max: 60, windowMs: 60_000 };
   return null;
 }
 
@@ -786,6 +788,14 @@ async function localPublicSongEntries() {
   return entries.filter((entry) => !hidden.has(entry.song.id));
 }
 
+/**
+ * Catalogo para recomendar: a los admins tambien se les recomiendan las
+ * ocultas; a los demas nunca se les ensenan.
+ */
+function recommendableEntries(includeHidden) {
+  return includeHidden ? localSongEntries() : localPublicSongEntries();
+}
+
 function discoverySongSummary(baseDir, audiosDir, file, validThemeIds, isHidden = false) {
   const metadata = readLocalSongMetadata(baseDir, file);
   const themeIds = (metadata.themeIds || []).filter((id) => validThemeIds.has(id));
@@ -888,7 +898,7 @@ function readThemeCatalog() {
     const themes = Array.isArray(parsed) ? parsed : parsed.themes;
     return Array.isArray(themes)
       ? themes.filter((theme) => theme && typeof theme.id === 'string' && typeof theme.name === 'string')
-        .map((theme) => ({ id: theme.id, name: theme.name.trim() }))
+        .map((theme) => ({ id: theme.id, name: theme.name.trim(), kind: theme.kind === 'estilo' ? 'estilo' : 'tema' }))
         .filter((theme) => theme.name)
       : [];
   } catch {
@@ -961,12 +971,243 @@ function isoWeekKey(date = new Date()) {
   return `${utc.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
 
+// --- Gustos del usuario: perfil (lo usan /me/taste y las recomendaciones) ---
+
+const ownPlaylistCache = new Map(); // uid -> { expiresAt, lists }
+
+/** Canciones de cada playlist propia del usuario (Firestore, cacheado 5 min). */
+async function ownPlaylistSongIds(uid) {
+  const cached = ownPlaylistCache.get(uid);
+  if (cached && cached.expiresAt > Date.now()) return cached.lists;
+  let lists = [];
+  try {
+    const db = await getDb();
+    const snap = await db.collection('privatePlaylists').where('ownerId', '==', uid).get();
+    lists = snap.docs.map((doc) => {
+      const data = doc.data() || {};
+      const ids = new Set(Array.isArray(data.songIds) ? data.songIds.map(String) : []);
+      if (Array.isArray(data.songEntries)) {
+        for (const entry of data.songEntries) if (entry && entry.songId) ids.add(String(entry.songId));
+      }
+      return [...ids];
+    });
+  } catch (error) {
+    console.warn('[gustos] No se pudieron leer las playlists del usuario:', error.message);
+    if (cached) return cached.lists;
+  }
+  ownPlaylistCache.set(uid, { expiresAt: Date.now() + 5 * 60_000, lists });
+  if (ownPlaylistCache.size > 500) ownPlaylistCache.delete(ownPlaylistCache.keys().next().value);
+  return lists;
+}
+
+const tasteProfileCache = new Map(); // uid -> { key, expiresAt, value }
+
+async function tasteProfileFor(uid, includeHidden = false) {
+  const taste = require('./tasteProfiles').getTasteProfiles();
+  let analysis = null;
+  try { analysis = require('./songAnalysis').getSongAnalysis(); } catch { /* opcional */ }
+  const [entries, playlists] = await Promise.all([recommendableEntries(includeHidden), ownPlaylistSongIds(uid)]);
+  const analyzed = analysis && analysis.hasEntries() ? analysis.status().analyzed : 0;
+  const key = `${includeHidden ? 'all' : 'public'}|${taste.revisionOf(uid)}|${entries.length}|${analyzed}|${playlists.map((list) => list.length).join(',')}`;
+  const cached = tasteProfileCache.get(uid);
+  if (cached && cached.key === key && cached.expiresAt > Date.now()) return cached.value;
+
+  const themes = readThemeCatalog();
+  const songs = entries.map((entry) => ({ id: entry.song.id, themeIds: entry.themeIds }));
+  let styleTags;
+  let vectors;
+  if (analyzed) {
+    styleTags = analysis.styleTags(themes, new Map(songs.map((song) => [song.id, song.themeIds]))).tags;
+    vectors = analysis.centeredVectors();
+  }
+  const value = taste.profile(uid, { songs, themes, playlistSongIds: playlists, styleTags, vectors });
+  tasteProfileCache.set(uid, { key, expiresAt: Date.now() + 10 * 60_000, value });
+  if (tasteProfileCache.size > 200) tasteProfileCache.delete(tasteProfileCache.keys().next().value);
+  return value;
+}
+
+async function noRecommendResponse(uid) {
+  const taste = require('./tasteProfiles').getTasteProfiles();
+  const byId = new Map((await localSongEntries()).map((entry) => [entry.song.id, entry.song]));
+  return taste.noRecommendList(uid).map(({ songId, at }) => {
+    const song = byId.get(songId);
+    return { songId, at, song: song ? { id: song.id, name: song.name, iconUrl: song.iconUrl } : null };
+  });
+}
+
+// --- Recomendaciones personales (fase 3) -----------------------------------
+
+function analysisVectors() {
+  try {
+    const analysis = require('./songAnalysis').getSongAnalysis();
+    return analysis.hasEntries() ? analysis.centeredVectors() : null;
+  } catch {
+    return null;
+  }
+}
+
+const tasteTagLabel = (tag) => (tag.kind === 'tema' ? tag.name : String(tag.name).split('---').pop());
+
+/** Recomendadas para una playlist propia (con ocultas si es admin). */
+async function playlistSuggestions(uid, playlistId, songIds, limit, { includeHidden = false } = {}) {
+  const taste = require('./tasteProfiles').getTasteProfiles();
+  const engine = require('./recommendationEngine');
+  const [profileValue, entries] = await Promise.all([tasteProfileFor(uid, includeHidden), recommendableEntries(includeHidden)]);
+  const byId = new Map(entries.map((entry) => [entry.song.id, entry.song]));
+  const exclude = new Set([...profileValue.excluded, ...taste.dismissedForPlaylist(uid, playlistId)]);
+  // Cambia al dia y cuando cambia la playlist, no en cada recarga.
+  const day = new Date().toISOString().slice(0, 10);
+  const ids = engine.suggestForPlaylist({
+    playlistSongIds: songIds,
+    candidates: [...byId.keys()],
+    tagsOf: profileValue.tagsOf,
+    vectors: analysisVectors(),
+    profile: profileValue.stats.positiveSongs > 0 ? profileValue : null,
+    exclude,
+    limit,
+    seed: `${uid}:${playlistId}:${day}`,
+  });
+  return ids.map((id) => byId.get(id)).filter(Boolean);
+}
+
+// Enlaces de las semanales personales: token -> usuario.
+const weeklySharesFile = path.join(__dirname, 'almacenamiento_compartido', 'taste-profiles', 'weekly-shares.json');
+let weeklyShares = null;
+function readWeeklyShares() {
+  if (weeklyShares) return weeklyShares;
+  try {
+    weeklyShares = JSON.parse(fs.readFileSync(weeklySharesFile, 'utf8')) || {};
+  } catch {
+    weeklyShares = {};
+  }
+  return weeklyShares;
+}
+function registerWeeklyShare(token, uid) {
+  const shares = readWeeklyShares();
+  shares[token] = { uid, at: Date.now() };
+  // Se guardan unas 8 semanas de enlaces.
+  const cutoff = Date.now() - 8 * 7 * 24 * 3600 * 1000;
+  for (const [key, value] of Object.entries(shares)) if (!value || value.at < cutoff) delete shares[key];
+  fs.mkdirSync(path.dirname(weeklySharesFile), { recursive: true });
+  const temporary = `${weeklySharesFile}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify(shares));
+  fs.renameSync(temporary, weeklySharesFile);
+}
+
+function weeklyResponse(list, byId) {
+  return {
+    id: `weekly-${list.token}`,
+    name: `Sobre ${list.label}`,
+    songs: list.songIds.map((id) => byId.get(id)).filter(Boolean),
+    themeNames: [list.label],
+    shareToken: list.token,
+    personal: true,
+  };
+}
+
+/**
+ * Semanales personales: cada una sale de una etiqueta elegida al azar segun su
+ * afinidad; se rellenan sobre todo por etiquetas y despues por audio, y las
+ * canciones que ya ha escuchado (o saltado) se cambian por otras nuevas.
+ * Devuelve null si aun no hay gusto suficiente (se usan las de siempre).
+ */
+async function personalWeekly(uid, weekKey, count, { includeHidden = false } = {}) {
+  const taste = require('./tasteProfiles').getTasteProfiles();
+  const engine = require('./recommendationEngine');
+  const profileValue = await tasteProfileFor(uid, includeHidden);
+  if (profileValue.stats.positiveSongs < 5) return null;
+  // Admin: tambien ocultas. Si deja de serlo, las ocultas que tuviera salen
+  // de sus listas al renovarlas (byId no las tiene).
+  const entries = await recommendableEntries(includeHidden);
+  const byId = new Map(entries.map((entry) => [entry.song.id, entry.song]));
+  const candidates = [...byId.keys()].filter((id) => !profileValue.excluded.has(id));
+  const vectors = analysisVectors();
+  const state = taste.getWeekly(uid) || {};
+  let current = state.current;
+  let changed = false;
+
+  // Se generan una vez por semana (o si ahora se piden mas de las que se hicieron).
+  if (!current || current.weekKey !== weekKey || (current.requested || current.lists.length) < count) {
+    if (current) {
+      // Los enlaces de las anteriores siguen funcionando.
+      state.past = [{ weekKey: current.weekKey, lists: current.lists.map(({ token, tag, label, songIds }) => ({ token, tag, label, songIds })) }, ...(state.past || [])].slice(0, 4);
+    }
+    const random = engine.seededRandom(`${uid}:${weekKey}:weekly`);
+    const tags = engine.drawTags(engine.weeklyTags(profileValue, entries.length), count, random);
+    if (!tags.length) return null;
+    const used = new Set();
+    const lists = tags.map((tag) => {
+      const songIds = engine.fillWeekly({ tag, profile: profileValue, candidates, tagsOf: profileValue.tagsOf, vectors, exclude: new Set(), avoid: used, count: engine.WEEKLY_SIZE, random });
+      songIds.forEach((id) => used.add(id));
+      const token = `p.${crypto.randomBytes(9).toString('base64url')}`;
+      registerWeeklyShare(token, uid);
+      return { token, tag: tag.tag, label: tasteTagLabel(tag), size: songIds.length, songIds, shown: [...songIds] };
+    });
+    current = { weekKey, createdAt: Date.now(), requested: count, lists };
+    changed = true;
+  } else {
+    // Renovar: fuera lo escuchado o saltado desde que se crearon, dentro otras.
+    const heard = taste.heardSince(uid, current.createdAt);
+    const tagsById = new Map(profileValue.tags.map((tag) => [tag.tag, tag]));
+    const inUse = new Set(current.lists.flatMap((list) => list.songIds));
+    const random = engine.seededRandom(`${uid}:${weekKey}:${Date.now()}`);
+    for (const list of current.lists) {
+      const keep = list.songIds.filter((id) => !heard.has(id) && !profileValue.excluded.has(id) && byId.has(id));
+      if (keep.length === list.songIds.length) continue;
+      const tag = tagsById.get(list.tag) || { tag: list.tag, affinity: 0 };
+      const exclude = new Set([...list.shown, ...inUse, ...heard]);
+      const extra = engine.fillWeekly({ tag, profile: profileValue, candidates, tagsOf: profileValue.tagsOf, vectors, exclude, count: Math.max(0, (list.size || engine.WEEKLY_SIZE) - keep.length), random });
+      list.songIds = [...keep, ...extra];
+      list.shown = [...new Set([...list.shown, ...extra])].slice(-300);
+      extra.forEach((id) => inUse.add(id));
+      changed = true;
+    }
+  }
+  if (changed) {
+    state.current = current;
+    taste.setWeekly(uid, state);
+  }
+  return current.lists.slice(0, count).map((list) => weeklyResponse(list, byId));
+}
+
+/**
+ * Enlace compartido de una semanal personal (la ve cualquiera con el enlace).
+ * viewer: { uid, isAdmin } de quien la abre. Las ocultas solo se ensenan a
+ * admins: si un admin comparte una semanal con ocultas, los demas no las ven.
+ */
+async function sharedPersonalWeekly(token, viewer = null) {
+  const viewerUid = viewer && typeof viewer === 'object' ? viewer.uid : viewer;
+  const viewerIsAdmin = Boolean(viewer && typeof viewer === 'object' && viewer.isAdmin);
+  const share = readWeeklyShares()[token];
+  if (!share) return null;
+  const state = require('./tasteProfiles').getTasteProfiles().getWeekly(share.uid);
+  if (!state) return null;
+  // Su dueño la abre: se renueva con lo que ha escuchado desde la ultima vez.
+  const current = state.current;
+  if (viewerUid && viewerUid === share.uid && current && current.lists.some((item) => item.token === token)) {
+    const lists = await personalWeekly(share.uid, current.weekKey, current.requested || current.lists.length, { includeHidden: viewerIsAdmin });
+    const renewed = lists && lists.find((item) => item.shareToken === token);
+    if (renewed) return renewed;
+  }
+  const lists = [...(state.current ? state.current.lists : []), ...(state.past || []).flatMap((week) => week.lists)];
+  const list = lists.find((item) => item.token === token);
+  if (!list) return null;
+  const byId = new Map((await recommendableEntries(viewerIsAdmin)).map((entry) => [entry.song.id, entry.song]));
+  return weeklyResponse(list, byId);
+}
+
+// Las usa recommendationSnapshotsPreload (se carga antes que este archivo).
+globalThis.__farreoPersonalWeekly = personalWeekly;
+globalThis.__farreoSharedPersonalWeekly = sharedPersonalWeekly;
+
 function installSafety(app) {
   if (app.__farreoSafetyInstalled) return;
   app.__farreoSafetyInstalled = true;
 
   const privateIconDir = path.join(__dirname, 'almacenamiento_compartido', 'private-playlist-icons');
   fs.mkdirSync(privateIconDir, { recursive: true });
+  const profilePhotoDir = path.join(__dirname, 'almacenamiento_compartido', 'profile-photos');
+  fs.mkdirSync(profilePhotoDir, { recursive: true });
 
   // CORS headers are emitted here because several safety routes run before the
   // cors() middleware declared later in server.js.
@@ -1041,6 +1282,8 @@ function installSafety(app) {
       const routePath = req.path || req.url.split('?')[0];
 
       if (routePath === '/upload' || routePath.startsWith('/cancion/')) {
+        // Canciones nuevas o cambiadas: el analisis de audio las recoge ya.
+        try { require('./songAnalysis').getSongAnalysis().scan(); } catch { /* opcional */ }
         state.localSongs.expiresAt = 0;
         state.localSongs.items = null;
         invalidateThemeDiscovery();
@@ -1240,24 +1483,54 @@ function installSafety(app) {
   // hiddenSongs query for every track change.
   app.get('/songs/:songId/similar', async (req, res, next) => {
     try {
-      const entries = await localPublicSongEntries();
-      const source = entries.find((entry) => entry.song.id === String(req.params.songId || ''));
-      if (!source || source.themeIds.length === 0) return res.json([]);
-
+      // Un admin tambien ve canciones ocultas (las revisa antes de publicarlas).
+      const isAdmin = req.headers.authorization ? Boolean(await adminUser(req)) : false;
+      const viewer = req.headers.authorization ? await optionalUser(req) : null;
+      const allEntries = isAdmin ? await localSongEntries() : await localPublicSongEntries();
+      const source = allEntries.find((entry) => entry.song.id === String(req.params.songId || ''));
+      // «No recomendar» del usuario (solo con sesion; sin ella filtra el cliente).
+      const excluded = viewer ? require('./tasteProfiles').getTasteProfiles().excludedSet(viewer.uid) : null;
+      const entries = excluded && excluded.size ? allEntries.filter((entry) => !excluded.has(entry.song.id)) : allEntries;
+      if (viewer) res.setHeader('Cache-Control', 'no-store');
+      if (!source) return res.json([]);
       const sourceThemes = new Set(source.themeIds);
       const limit = Math.min(30, Math.max(1, Number(req.query.limit) || 12));
-      const results = entries
+      const sharedThemes = (entry) => entry.themeIds.filter((id) => sourceThemes.has(id)).length;
+
+      const byTheme = () => (source.themeIds.length === 0 ? [] : entries
         .filter((entry) => entry.song.id !== source.song.id)
-        .map((entry) => ({
-          song: entry.song,
-          sharedThemeCount: entry.themeIds.filter((id) => sourceThemes.has(id)).length,
-          random: Math.random(),
-        }))
-        .filter((entry) => entry.sharedThemeCount > 0)
+        .map((entry) => ({ entry, sharedThemeCount: sharedThemes(entry), random: Math.random() }))
+        .filter((item) => item.sharedThemeCount > 0)
         .sort((left, right) => right.sharedThemeCount - left.sharedThemeCount || left.random - right.random)
-        .slice(0, limit)
-        .map((entry) => entry.song);
-      return res.json(results);
+        .map((item) => item.entry.song));
+
+      // Con analisis de audio: lo que mas se parece por la huella, con un
+      // pequeno extra por temas compartidos. Mientras el catalogo no esta
+      // analizado del todo, lo que falte se completa por temas.
+      let analysis = null;
+      try { analysis = require('./songAnalysis').getSongAnalysis(); } catch { /* opcional */ }
+      const byId = new Map(entries.map((entry) => [entry.song.id, entry]));
+      const near = analysis ? analysis.nearest(source.song.id, [...byId.keys()], limit * 3) : null;
+      if (near && near.length) {
+        const ranked = near
+          .map(({ songId, score }) => {
+            const entry = byId.get(songId);
+            return { song: entry.song, score: score + sharedThemes(entry) * 0.04 + Math.random() * 0.02 };
+          })
+          .sort((left, right) => right.score - left.score)
+          .slice(0, limit)
+          .map((item) => item.song);
+        if (ranked.length < limit) {
+          const seen = new Set(ranked.map((song) => song.id));
+          for (const song of byTheme()) {
+            if (ranked.length >= limit) break;
+            if (!seen.has(song.id)) ranked.push(song);
+          }
+        }
+        return res.json(ranked);
+      }
+
+      return res.json(byTheme().slice(0, limit));
     } catch (error) {
       return next(error);
     }
@@ -1479,6 +1752,155 @@ function installSafety(app) {
       res.json({ iconUrl });
     } catch (error) {
       if (error?.code === 'LIMIT_FILE_SIZE') error.statusCode = 413;
+      next(error);
+    }
+  });
+
+  // Fotos de perfil propias: se guardan en esta maquina (una por cuenta, el
+  // nombre no deja ver el uid) y la web pone su direccion en photoURL.
+  app.use('/profile-photos', originalExpress.static(profilePhotoDir, {
+    maxAge: '1y',
+    immutable: true,
+  }));
+
+  const uploadProfilePhoto = originalMulter({
+    storage: originalMulter.memoryStorage(),
+    limits: { fileSize: mb(5), files: 1 },
+    fileFilter: (req, file, cb) => {
+      if (!file.mimetype?.startsWith('image/')) return cb(new Error('La foto debe ser una imagen.'));
+      cb(null, true);
+    },
+  });
+
+  app.post('/profile/photo', decorateUploadMiddleware(uploadProfilePhoto.single('photo')), async (req, res, next) => {
+    try {
+      const user = await optionalUser(req);
+      if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
+      if (!req.file?.buffer) return res.status(400).json({ error: 'Falta la foto.' });
+
+      const sharp = require('sharp');
+      const fileName = `${crypto.createHash('sha1').update(`profile:${user.uid}`).digest('hex')}.webp`;
+      const temporary = path.join(profilePhotoDir, `${fileName}.${process.pid}.${Date.now()}.tmp`);
+      try {
+        await sharp(req.file.buffer, { animated: false })
+          .rotate()
+          .resize({ width: 320, height: 320, fit: 'cover', position: 'attention' })
+          .webp({ quality: 84 })
+          .toFile(temporary);
+      } catch {
+        try { fs.unlinkSync(temporary); } catch { /* best effort */ }
+        return res.status(400).json({ error: 'No se pudo leer la imagen.' });
+      }
+      fs.renameSync(temporary, path.join(profilePhotoDir, fileName));
+      res.json({ path: `/profile-photos/${fileName}?v=${Date.now()}` });
+    } catch (error) {
+      if (error?.code === 'LIMIT_FILE_SIZE') error.statusCode = 413;
+      next(error);
+    }
+  });
+
+  // --- Gustos del usuario (recomendaciones) ---------------------------------
+  // Escuchas, «No recomendar» y el perfil calculado. Fuera de las rutas de
+  // administracion: cada usuario solo toca lo suyo.
+  const taste = require('./tasteProfiles').getTasteProfiles();
+
+  app.post('/me/listening', originalExpress.json({ limit: '64kb' }), async (req, res, next) => {
+    try {
+      const user = await optionalUser(req);
+      if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
+      const known = new Set((await localSongEntries()).map((entry) => entry.song.id));
+      const result = taste.recordListens(user.uid, req.body?.events, (songId) => known.has(songId) || /^youtube:[\w-]{6,20}$/.test(songId));
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/me/no-recommend', async (req, res, next) => {
+    try {
+      const user = await optionalUser(req);
+      if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(await noRecommendResponse(user.uid));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  const setNoRecommend = (on) => async (req, res, next) => {
+    try {
+      const user = await optionalUser(req);
+      if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
+      taste.setNoRecommend(user.uid, req.params.songId, on);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(await noRecommendResponse(user.uid));
+    } catch (error) {
+      if (!error.statusCode && /no valida/.test(error.message)) error.statusCode = 400;
+      next(error);
+    }
+  };
+  app.put('/me/no-recommend/:songId', setNoRecommend(true));
+  app.delete('/me/no-recommend/:songId', setNoRecommend(false));
+
+  app.get('/me/taste', async (req, res, next) => {
+    try {
+      const user = await optionalUser(req);
+      if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
+      const value = await tasteProfileFor(user.uid, Boolean(await adminUser(req)));
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        stats: value.stats,
+        tags: value.tags.filter((tag) => tag.weight > 0).slice(0, 30),
+        audio: value.audio ? {
+          songs: value.audio.songs,
+          centers: value.audio.centers.map((center) => ({ share: center.share, songIds: center.songIds })),
+        } : null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Recomendadas al final de una playlist propia, y su «−» (solo esa playlist).
+  const ownPlaylistDoc = async (uid, playlistId) => {
+    const db = await getDb();
+    const snap = await db.collection('privatePlaylists').doc(String(playlistId || '')).get();
+    if (!snap.exists) return { status: 404, error: 'Playlist no encontrada.' };
+    const data = snap.data() || {};
+    if (String(data.ownerId || '') !== uid) return { status: 403, error: 'No es tu playlist.' };
+    const ids = new Set(Array.isArray(data.songIds) ? data.songIds.map(String) : []);
+    if (Array.isArray(data.songEntries)) for (const entry of data.songEntries) if (entry && entry.songId) ids.add(String(entry.songId));
+    return { songIds: [...ids] };
+  };
+
+  app.get('/me/playlist-suggestions/:playlistId', async (req, res, next) => {
+    try {
+      const user = await optionalUser(req);
+      if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
+      const playlist = await ownPlaylistDoc(user.uid, req.params.playlistId);
+      if (playlist.error) return res.status(playlist.status).json({ error: playlist.error });
+      const limit = Math.min(10, Math.max(1, Number(req.query.limit) || 5));
+      const includeHidden = Boolean(await adminUser(req));
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ songs: await playlistSuggestions(user.uid, String(req.params.playlistId), playlist.songIds, limit, { includeHidden }) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/me/playlist-suggestions/:playlistId/dismiss', originalExpress.json({ limit: '4kb' }), async (req, res, next) => {
+    try {
+      const user = await optionalUser(req);
+      if (!user) return res.status(401).json({ error: 'Autenticacion requerida.' });
+      const playlist = await ownPlaylistDoc(user.uid, req.params.playlistId);
+      if (playlist.error) return res.status(playlist.status).json({ error: playlist.error });
+      taste.dismissForPlaylist(user.uid, String(req.params.playlistId), req.body?.songId);
+      const limit = Math.min(10, Math.max(1, Number(req.query.limit) || 5));
+      const includeHidden = Boolean(await adminUser(req));
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ songs: await playlistSuggestions(user.uid, String(req.params.playlistId), playlist.songIds, limit, { includeHidden }) });
+    } catch (error) {
+      if (!error.statusCode && /no valida/.test(error.message)) error.statusCode = 400;
       next(error);
     }
   });

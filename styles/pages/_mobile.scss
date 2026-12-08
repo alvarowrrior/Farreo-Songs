@@ -926,7 +926,7 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
   &__song-actions button,
   &__sheet-title-row button,
   &__pitch-chip,
-  &__profile-card button,
+  &__profile-card > button,
   &__lyrics-toggle,
   &__row-menu {
     border: 0;
@@ -1619,7 +1619,7 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
     display: grid;
     gap: 0.7rem;
 
-    label {
+    > label {
       display: grid;
       gap: 0.35rem;
       color: #cfcfcf;
@@ -1638,7 +1638,7 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
       background: rgba(255, 255, 255, 0.08);
     }
 
-    button {
+    > button {
       min-height: 45px;
       color: #050505;
       background: #fff;
@@ -1647,6 +1647,17 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
       &:disabled {
         opacity: 0.55;
       }
+    }
+  }
+
+  &__profile-avatars {
+    display: grid;
+    gap: 0.5rem;
+
+    > span {
+      color: #cfcfcf;
+      font-size: 0.84rem;
+      font-weight: 850;
     }
   }
 

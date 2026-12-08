@@ -14,6 +14,7 @@ import { addSongToPrivatePlaylist, listOwnPrivatePlaylists, type PrivatePlaylist
 import { getMediaUrl } from "@/lib/radioApi";
 import { getHomeRecommendations, isDailyRecommendationRevealed, markDailyRecommendationRevealed, millisecondsUntilNextRecommendationDay, recommendationHref, type HomeRecommendations as RecommendationData, type WeeklyRecommendation } from "@/lib/recommendations";
 import { playRevealSound } from "@/lib/revealSound";
+import { useNoRecommendIds } from "@/lib/noRecommend";
 
 interface HomeRecommendationsProps {
   userId?: string | null;
@@ -27,6 +28,8 @@ const playlistIcon = (playlist: PrivatePlaylist) => playlist.iconUrl ? (
 export default function HomeRecommendations({ userId }: HomeRecommendationsProps) {
   const router = useRouter();
   const { currentTrack, isPlaying, toggleTrack, volume } = useMusicPlayer();
+  // «No recomendar» se aplica al momento, sin esperar a recargar.
+  const noRecommendIds = useNoRecommendIds();
   const [data, setData] = useState<RecommendationData | null>(null);
   const [authReady, setAuthReady] = useState(!auth);
   const [viewerUid, setViewerUid] = useState<string | null>(auth?.currentUser?.uid || null);
@@ -229,7 +232,7 @@ export default function HomeRecommendations({ userId }: HomeRecommendationsProps
         <h2 className="playlist-admin__section-title"><CompassIcon size={20} /> Recomendaciones</h2>
       </div>
       <div className="playlist-admin__recommendations" aria-label="Recomendaciones de Farreo">
-        {data.dailySong && (() => {
+        {data.dailySong && !noRecommendIds.has(data.dailySong.id) && (() => {
           const song = data.dailySong;
           const track = { ...song, url: getMediaUrl(song.url) };
           const isCurrent = currentTrack?.id === song.id;

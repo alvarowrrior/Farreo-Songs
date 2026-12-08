@@ -10,6 +10,7 @@ import SongArtwork from "@/components/SongArtwork";
 import staticLyricsStyles from "./StaticLyricsPopover.module.scss";
 import { claimAlbumFirstPlay } from "@/lib/albums";
 import { recordSongListened } from "@/lib/listeningHistory";
+import { trackPlayback } from "@/lib/listeningEvents";
 import { notifyYoutubeVideoSeek, prepareYoutubeVideoStart } from "@/lib/youtubeVideoStartCoordinator";
 import { prepareAdvancedCoverBeforeAudio, shouldPrepareAdvancedCover } from "@/lib/advancedCoverStartPreparation";
 import { getYoutubeVideoWaitForReady } from "@/lib/youtubeVideoBackgroundPreference";
@@ -625,6 +626,15 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
   useEffect(() => {
     if (currentTrackId && isPlaying) recordSongListened(currentTrackId);
   }, [currentTrackId, isPlaying]);
+
+  // Escuchas para las recomendaciones. /mobile las mide el (alli puede sonar
+  // el reproductor nativo, que este proveedor no ve).
+  const onMobilePage = pathname?.startsWith("/mobile") ?? false;
+  const listenSource = playerMode === "radio" ? "radio" : currentSource?.type;
+  useEffect(() => {
+    if (onMobilePage) return;
+    trackPlayback({ songId: currentTrackId, isPlaying, durationSeconds: duration, source: listenSource, rate: playbackPitch });
+  }, [currentTrackId, isPlaying, duration, listenSource, onMobilePage, playbackPitch]);
 
   const radioTrackFromItem = (item: RadioState["queue"][number]): MusicTrack => ({
     id: item.song.id,

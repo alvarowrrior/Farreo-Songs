@@ -1,0 +1,177 @@
+// «Tus gustos» en el perfil (web y movil).
+
+$green: #1ed760;
+$muted: #9a9a9a;
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 18px 0;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid #262626;
+  background: linear-gradient(180deg, #171717, #111);
+  color: #f2f2f2;
+  text-align: left;
+
+  h2 {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 1.05rem;
+    font-weight: 900;
+
+    svg {
+      color: $green;
+    }
+  }
+
+  h3 {
+    margin: 4px 0 8px;
+    color: $muted;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+}
+
+.subtitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px !important;
+}
+
+.muted {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: $muted;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 75, 75, 0.1);
+  color: #ff9a9a;
+  font-size: 0.82rem;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px 24px;
+}
+
+.bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+
+  li {
+    display: grid;
+    grid-template-columns: minmax(70px, 120px) 1fr 42px;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+  }
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  i {
+    display: block;
+    height: 7px;
+    min-width: 4px;
+    border-radius: 999px;
+    background: #4a4a4a;
+
+    &[data-strong] {
+      background: linear-gradient(90deg, #13a84a, $green);
+    }
+  }
+
+  b {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.76rem;
+  }
+}
+
+.songs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.85rem;
+
+    .songName {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    padding: 6px 11px;
+    border-radius: 999px;
+    border: 1px solid #333;
+    background: #1b1b1b;
+    color: #f2f2f2;
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 800;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: wait;
+    }
+  }
+}
+
+.art {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex: none;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

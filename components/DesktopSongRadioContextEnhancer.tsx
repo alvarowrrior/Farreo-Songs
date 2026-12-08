@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { onAuthStateChanged } from "firebase/auth";
-import { Gamepad2Icon, ListMusicIcon, Music2Icon, PlusIcon, RadioIcon, Share2Icon, XIcon } from "lucide-react";
+import { Gamepad2Icon, ListMusicIcon, Music2Icon, PlusIcon, RadioIcon, Share2Icon, ThumbsDownIcon, XIcon } from "lucide-react";
 import FarreoContextMenu, { type FarreoContextMenuItem } from "@/components/FarreoContextMenu";
 import {
   useMusicPlayer,
@@ -19,6 +19,7 @@ import { lookupYoutubeTracks } from "@/lib/youtubeTracks";
 import { addSongToPrivatePlaylist, listOwnPrivatePlaylists, type PrivatePlaylist } from "@/lib/privatePlaylists";
 import { addSongToRadioQueue } from "@/lib/radioSongActions";
 import { openRitmoChooser, ritmoChooserPoint } from "@/lib/ritmo/launch";
+import { SONG_NOTICE_EVENT, loadNoRecommend, noRecommendLabel, runNoRecommendAction } from "@/lib/noRecommend";
 import styles from "./DesktopSongRadioContextEnhancer.module.scss";
 
 const STRICT_HOSTS = [
@@ -28,6 +29,7 @@ const STRICT_HOSTS = [
   ".song-discovery__row",
   ".playlist-admin__recommendation-card--daily",
   ".playlist-admin__now-playing-title",
+  ".playlist-suggestions__row",
 ].join(",");
 const HOSTS = [STRICT_HOSTS,
   "[class*='songResult']", "[class*='songRow']", "[class*='songCard']",
@@ -188,6 +190,7 @@ export default function DesktopSongRadioContextEnhancer() {
     return onAuthStateChanged(auth, (user) => {
       songsRef.current = null;
       fetchingRef.current = null;
+      void loadNoRecommend().catch(() => undefined);
       if (!user) { setPlaylists([]); return; }
       void listOwnPrivatePlaylists(user.uid).then(setPlaylists).catch(() => setPlaylists([]));
     });
@@ -352,6 +355,35 @@ export default function DesktopSongRadioContextEnhancer() {
       });
     });
     parent.appendChild(ritmo);
+
+    // «No recomendar» (con confirmacion): solo con sesion.
+    if (auth?.currentUser) {
+      const hostId = request.host.getAttribute("data-farreo-song-id") || request.host.getAttribute("data-song-id");
+      const skip = document.createElement("button");
+      skip.type = "button";
+      skip.className = styles.injectedButton;
+      const label = hostId ? noRecommendLabel(hostId) : "No recomendar";
+      skip.innerHTML = `<span aria-hidden="true">✕</span><span>${label}</span><span aria-hidden="true"></span>`;
+      skip.addEventListener("pointerdown", (event) => event.stopPropagation());
+      skip.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        window.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        setFallback(null);
+        const selection = ++serialRef.current;
+        void resolve(request.host).then((song) => {
+          if (serialRef.current !== selection) return;
+          if (!song) {
+            notify("No se pudo encontrar esta canción. Prueba a recargar la página.");
+            return;
+          }
+          runNoRecommendAction(song, notify);
+        }).catch(() => {
+          if (serialRef.current === selection) notify("No se pudieron cargar los datos de la canción.");
+        });
+      });
+      parent.appendChild(skip);
+    }
     menu.appendChild(parent);
   };
 
@@ -422,10 +454,16 @@ export default function DesktopSongRadioContextEnhancer() {
     const dismissPending = (event: PointerEvent) => {
       if (event.button !== 2) serialRef.current += 1;
     };
+    const showNotice = (event: Event) => {
+      const message = (event as CustomEvent<string>).detail;
+      if (typeof message === "string" && message) notify(message);
+    };
+    window.addEventListener(SONG_NOTICE_EVENT, showNotice);
     window.addEventListener(OPEN_COMPOSER_EVENT, openFromNativeMenu);
     window.addEventListener("contextmenu", context, true);
     window.addEventListener("pointerdown", dismissPending, true);
     return () => {
+      window.removeEventListener(SONG_NOTICE_EVENT, showNotice);
       window.removeEventListener(OPEN_COMPOSER_EVENT, openFromNativeMenu);
       window.removeEventListener("contextmenu", context, true);
       window.removeEventListener("pointerdown", dismissPending, true);
@@ -459,6 +497,8 @@ export default function DesktopSongRadioContextEnhancer() {
         openRitmoChooser({ song: ritmoSong(fallback.song), ...(item ? ritmoChooserPoint(item) : { x: fallback.x, y: fallback.y }) });
       },
     },
+    ...(auth?.currentUser ? [{ label: noRecommendLabel(fallback.song.id), icon: <ThumbsDownIcon size={15}/>,
+      onSelect: () => runNoRecommendAction(fallback.song, notify) }] : []),
   ] : [];
 
   return <>

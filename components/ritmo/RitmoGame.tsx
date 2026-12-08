@@ -18,6 +18,7 @@ import RitmoScoreReveal, { completeSteps } from "./RitmoScoreReveal";
 import RitmoDisc from "./RitmoDisc";
 import PixelHeart from "./PixelHeart";
 import online from "./RitmoOnline.module.scss";
+import RitmoVolume from "./RitmoVolume";
 import styles from "./RitmoGame.module.scss";
 
 const SETTINGS_KEY = "farreo-ritmo-settings-v1";
@@ -456,6 +457,7 @@ export default function RitmoGame({
             <span className={styles.statLabel}>Puntos</span>
             <span ref={scoreRef} className={styles.statValue}>0</span>
           </div>
+          <RitmoVolume />
           <button type="button" className={styles.iconBtn} onClick={togglePause} aria-label="Pausar">
             <PauseIcon size={17} />
           </button>
@@ -590,6 +592,7 @@ export default function RitmoGame({
       <section className={styles.pause}>
         <div className={styles.card}>
           <h2 className={styles.heading}>PAUSA</h2>
+          <RitmoVolume inline />
           <div className={styles.actions}>
             <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={togglePause}>Continuar</button>
             <button type="button" className={styles.btn} onClick={play}>{isRoom ? "Reiniciar canción" : "Reiniciar"}</button>

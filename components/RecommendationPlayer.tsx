@@ -10,10 +10,13 @@ import { auth } from "@/lib/firebase";
 import { addSongToPrivatePlaylist, listOwnPrivatePlaylists, type PrivatePlaylist } from "@/lib/privatePlaylists";
 import { getMediaUrl } from "@/lib/radioApi";
 import { getSharedRecommendation, type WeeklyRecommendation } from "@/lib/recommendations";
+import { useNoRecommendIds } from "@/lib/noRecommend";
 
 export default function RecommendationPlayer({ token }: { token: string }) {
   const { currentTrack, isPlaying, toggleTrack } = useMusicPlayer();
   const [recommendation, setRecommendation] = useState<WeeklyRecommendation | null>(null);
+  // El enlace es el mismo para todos; lo que el usuario no quiere se quita al mostrarlo.
+  const noRecommendIds = useNoRecommendIds();
   const [authReady, setAuthReady] = useState(!auth);
   const [playlists, setPlaylists] = useState<PrivatePlaylist[]>([]);
   const [error, setError] = useState("");
@@ -54,7 +57,8 @@ export default function RecommendationPlayer({ token }: { token: string }) {
     };
   }, [authReady, token]);
 
-  const tracks = (recommendation?.songs || []).map(song => ({
+  const visibleSongs = (recommendation?.songs || []).filter(song => !noRecommendIds.has(song.id));
+  const tracks = visibleSongs.map(song => ({
     ...song,
     url: getMediaUrl(song.url),
   }));
@@ -74,7 +78,7 @@ export default function RecommendationPlayer({ token }: { token: string }) {
         <header className="recommendation-player__header">
           {recommendation ? (
             <RecommendationArtwork
-              songs={recommendation.songs}
+              songs={visibleSongs}
               className="recommendation-player__artwork"
               sizes="160px"
             />
