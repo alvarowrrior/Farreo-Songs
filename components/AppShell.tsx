@@ -17,11 +17,15 @@ import DesktopSongInfoSidebar from "@/components/DesktopSongInfoSidebar";
 import ThemeDiscoverySidebarEnhancer from "@/components/ThemeDiscoverySidebarEnhancer";
 import OfflineServiceWorker from "@/components/OfflineServiceWorker";
 import RitmoHost from "@/components/ritmo/RitmoHost";
+import { useRitmoPhone } from "@/lib/ritmo/touch";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isMobilePage = pathname.startsWith("/mobile");
-  const isSimplePage = pathname.startsWith("/login") || isMobilePage;
+  // Ritmo en el movil ocupa toda la pantalla: sin barra lateral ni reproductor de escritorio.
+  const isPhone = useRitmoPhone();
+  const isRitmoPhone = isPhone && pathname.startsWith("/ritmo");
+  const isSimplePage = pathname.startsWith("/login") || isMobilePage || isRitmoPhone;
 
   // El modo sin conexion es autonomo: nada del shell que dependa de la red.
   if (pathname.startsWith("/offline")) {
@@ -47,7 +51,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       {!isSimplePage && <DesktopSongRadioContextEnhancer />}
       {!isSimplePage && <DesktopRadioClientLayer />}
       {!isSimplePage && <DesktopDiscVisualController />}
-      {!isSimplePage && <RitmoHost />}
+      {(!isSimplePage || isRitmoPhone) && <RitmoHost />}
       {isMobilePage && <MobileCurrentTrackClickFix />}
       {isMobilePage && <MobileAppUpdateLegacyFeedback />}
       {isMobilePage && <MobileThemeSearchEnhancer />}

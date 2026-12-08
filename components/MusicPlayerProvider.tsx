@@ -15,6 +15,7 @@ import { notifyYoutubeVideoSeek, prepareYoutubeVideoStart } from "@/lib/youtubeV
 import { prepareAdvancedCoverBeforeAudio, shouldPrepareAdvancedCover } from "@/lib/advancedCoverStartPreparation";
 import { getYoutubeVideoWaitForReady } from "@/lib/youtubeVideoBackgroundPreference";
 import { ritmoOwnsKeyboard } from "@/lib/ritmo/launch";
+import { useRitmoPhone } from "@/lib/ritmo/touch";
 import { markActiveAudioPlaying, markAudioFirstTransition, markQueuedAudioPrepared, resetActiveAudioPlaying, resetQueuedAudioPrepared } from "@/lib/queueMediaPreload";
 
 export interface MusicTrack {
@@ -2923,7 +2924,9 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     currentLyric,
   }), [currentLyric, currentTime, visualCurrentTime]);
   const currentSourceHref = getSourceHref(currentSource);
-  const showDesktopPlayer = !pathname.startsWith("/admin") && !pathname.startsWith("/mobile") && !pathname.startsWith("/offline");
+  // Ritmo en el movil es a pantalla completa: sin el reproductor de escritorio.
+  const isRitmoPhone = useRitmoPhone() && pathname.startsWith("/ritmo");
+  const showDesktopPlayer = !pathname.startsWith("/admin") && !pathname.startsWith("/mobile") && !pathname.startsWith("/offline") && !isRitmoPhone;
 
   return (
     <MusicPlayerContext.Provider value={contextValue}>

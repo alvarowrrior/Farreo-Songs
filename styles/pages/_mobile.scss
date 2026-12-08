@@ -335,6 +335,57 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
     margin-top: 0.15rem;
   }
 
+  // Acceso al minijuego Ritmo (version tactil en /ritmo).
+  &__ritmo {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0.2rem 0 0.9rem;
+    padding: 0.75rem 0.85rem;
+    border-radius: 14px;
+    border: 1px solid rgba(30, 215, 96, 0.28);
+    background: linear-gradient(120deg, rgba(30, 215, 96, 0.16), rgba(18, 18, 18, 0.9) 70%);
+    color: #fff;
+    text-decoration: none;
+  }
+
+  &__ritmo-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 12px;
+    background: #1ed760;
+    color: #000;
+    transform: skewX(-8deg);
+  }
+
+  &__ritmo-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+
+    strong {
+      font-size: 1.05rem;
+      font-style: italic;
+      font-weight: 900;
+    }
+
+    small {
+      color: rgba(255, 255, 255, 0.62);
+      font-size: 0.78rem;
+    }
+  }
+
+  &__ritmo-arrow {
+    flex: none;
+    color: #1ed760;
+    transform: rotate(90deg);
+  }
+
   &__recommendations {
     display: grid;
     grid-auto-flow: column;

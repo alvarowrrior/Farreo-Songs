@@ -13,6 +13,10 @@
   gap: 18px;
 }
 
+.home {
+  display: none;
+}
+
 .ask {
   flex: 1;
   margin: 0;
@@ -793,7 +797,41 @@ a.card:hover .foot svg {
 
   .grid {
     grid-template-columns: 1fr;
-    grid-template-rows: 270px 230px 560px 210px 210px 210px;
+    grid-template-rows: 270px 250px 560px 210px 210px 210px;
     grid-template-areas: "hero" "marathon" "party" "daily" "weekly" "global";
+  }
+
+  .heroActions {
+    gap: 10px;
+  }
+
+  .ghost {
+    flex: none;
+    padding: 0 14px;
+    white-space: nowrap;
+  }
+}
+
+// Movil y tablet (mismo criterio que RITMO_PHONE_QUERY): Ritmo sin barras de
+// escritorio, con flecha de vuelta a Farreo.
+@media (max-width: 767px), (pointer: coarse), (max-width: 1024px) and (orientation: portrait) {
+  .head {
+    gap: 12px;
+  }
+
+  .home {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 999px;
+    border: 1px solid var(--rr-line);
+    background: var(--rr-surface-2);
+    color: var(--rr-text);
+  }
+
+  .head > :last-child {
+    margin-left: auto;
   }
 }

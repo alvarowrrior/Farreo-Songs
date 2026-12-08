@@ -9,6 +9,7 @@ import { loadRitmoChart, type RitmoChartState, type RitmoDifficulty } from "@/li
 import { prefetchAudio } from "@/lib/ritmo/audioFetch";
 import { KEY_TO_LANE, RhythmEngine, type RitmoResult, type RitmoState } from "@/lib/ritmo/engine";
 import { mergeStats, personalBests, statsFromResult } from "@/lib/ritmo/stats";
+import { useRitmoLaneTouch, useRitmoTouch } from "@/lib/ritmo/touch";
 import RitmoFinale from "./RitmoFinale";
 import RitmoStatsTable from "./RitmoStatsTable";
 import { holdRitmoFocus, setRitmoKeyboardOwner, type RitmoRoom, type RitmoSong } from "@/lib/ritmo/launch";
@@ -107,6 +108,9 @@ export default function RitmoGame({
   const healthRef = useRef<HTMLDivElement>(null);
   const noFailRef = useRef(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  // Pantalla tactil: pista en perspectiva y toques por columnas (mismas reglas que con teclado).
+  const touch = useRitmoTouch();
+  const touchRef = useRef(touch);
 
   const [index, setIndex] = useState(0);
   // Sube en cada intento para recrear el motor aunque no cambie la cancion.
@@ -231,6 +235,7 @@ export default function RitmoGame({
     });
     engine.setOptions({ ...settings, lives: settings.noFail ? 0 : livesRef.current, rate: song.rate ?? 1 });
     engine.externalDisc = disc3dRef.current;
+    engine.view = touchRef.current ? "track" : "flat";
     engineRef.current = engine;
 
     const observer = new ResizeObserver(([entry]) => engine.resize(entry.contentRect.width, entry.contentRect.height));
@@ -282,6 +287,12 @@ export default function RitmoGame({
     // Los ajustes se aplican con setOptions; recrear el motor solo al cambiar de cancion.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [song?.id, song?.url, index, attempt]);
+
+  useEffect(() => {
+    touchRef.current = touch;
+    engineRef.current?.setView(touch ? "track" : "flat");
+  }, [touch]);
+  useRitmoLaneTouch(canvasRef, engineRef, touch);
 
   // Reloj de la pantalla de espera.
   useEffect(() => {
@@ -410,9 +421,13 @@ export default function RitmoGame({
   const position = songs.length > 1 ? `${index + 1}/${songs.length}` : null;
 
   const view = (
-    <div ref={rootRef} className={styles.root} data-screen={screen} role="dialog" aria-modal="true" aria-label={`Ritmo: ${song.name}`}>
+    <div ref={rootRef} className={styles.root} data-screen={screen} data-view={touch ? "track" : "flat"} role="dialog" aria-modal="true" aria-label={`Ritmo: ${song.name}`}>
+      {touch && song.iconUrl ? (
+        <div className={styles.coverBg} style={{ backgroundImage: `url("${getMediaUrl(song.iconUrl)}")` }} aria-hidden="true" />
+      ) : null}
       <RitmoDisc
         className={styles.disc}
+        flat={touch}
         artworkUrl={song.iconUrl}
         bpm={bpm}
         motion={discMotion}

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowLeftIcon,
   ArrowRightIcon,
   DicesIcon,
   ListMusicIcon,
@@ -157,6 +158,11 @@ export default function RitmoHub() {
   return (
     <div ref={pageRef} className={`${styles.page} ${styles.fit} ${hub.hub}`}>
       <header className={hub.head}>
+        {/* En movil y tablet Ritmo ocupa toda la pantalla: salida de vuelta a Farreo.
+            «/» lleva a la version que toque (el proxy manda los moviles a /mobile). */}
+        <Link href="/" className={hub.home} aria-label="Volver a Farreo">
+          <ArrowLeftIcon size={18} aria-hidden="true" />
+        </Link>
         <div className={styles.brand}>
           <span className={styles.wordmark}>FARREO</span>
           <span className={styles.tag}>RITMO</span>

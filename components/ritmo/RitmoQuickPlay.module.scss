@@ -204,7 +204,10 @@
     overflow-y: auto;
   }
 
+  // min-height: auto para que la fila crezca con el panel (si no, «Empezar»
+  // quedaba encima de la lista).
   .panel {
+    min-height: auto;
     overflow: visible;
   }
 

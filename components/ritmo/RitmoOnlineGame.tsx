@@ -18,6 +18,7 @@ import { AwardsGrid } from "./RitmoFinale";
 import RitmoStatsTable from "./RitmoStatsTable";
 import { KEY_TO_LANE, RhythmEngine, computeAccuracy, type RitmoResult, type RitmoState } from "@/lib/ritmo/engine";
 import { holdRitmoFocus, setRitmoKeyboardOwner } from "@/lib/ritmo/launch";
+import { useRitmoLaneTouch, useRitmoTouch } from "@/lib/ritmo/touch";
 import {
   advanceRitmoRoom,
   getRitmoRoom,
@@ -94,6 +95,9 @@ export default function RitmoOnlineGame({
   const { isPlaying, togglePlayPause } = useMusicPlayer();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<RhythmEngine | null>(null);
+  // Pantalla tactil: pista en perspectiva y toques por columnas (mismas reglas que con teclado).
+  const touch = useRitmoTouch();
+  const touchRef = useRef(touch);
   const rootRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
@@ -181,6 +185,12 @@ export default function RitmoOnlineGame({
     onRoomRef.current(next);
   }, []);
 
+  useEffect(() => {
+    touchRef.current = touch;
+    engineRef.current?.setView(touch ? "track" : "flat");
+  }, [touch]);
+  useRitmoLaneTouch(canvasRef, engineRef, touch);
+
   // --- Motor de la cancion actual -----------------------------------------
 
   useEffect(() => {
@@ -233,6 +243,7 @@ export default function RitmoOnlineGame({
     // Vidas 0 en la sala = «Sin muerte»: nadie cae (y la partida puntua igual).
     engine.setOptions({ difficulty, noFail: roomRef.current.settings.lives === 0, lives: startLives, rate: song.rate ?? 1 });
     engine.externalDisc = true;
+    engine.view = touchRef.current ? "track" : "flat";
     engineRef.current = engine;
     const observer = new ResizeObserver(([entry]) => engine.resize(entry.contentRect.width, entry.contentRect.height));
     observer.observe(canvas);
@@ -488,11 +499,15 @@ export default function RitmoOnlineGame({
       ref={rootRef}
       className={`${game.root} ${styles.online}`}
       data-screen={screen}
+      data-view={touch ? "track" : "flat"}
       role="dialog"
       aria-modal="true"
       aria-label={`Sala ${room.code}: ${song?.name ?? ""}`}
     >
-      <RitmoDisc className={game.disc} artworkUrl={song?.iconUrl} bpm={chart ? Math.round(chart.bpm) : 0} motion={() => engineRef.current?.discMotion() ?? null} />
+      {touch && song?.iconUrl ? (
+        <div className={game.coverBg} style={{ backgroundImage: `url("${getMediaUrl(song.iconUrl)}")` }} aria-hidden="true" />
+      ) : null}
+      <RitmoDisc className={game.disc} flat={touch} artworkUrl={song?.iconUrl} bpm={chart ? Math.round(chart.bpm) : 0} motion={() => engineRef.current?.discMotion() ?? null} />
       <canvas ref={canvasRef} className={`${game.stage} ${styles.dimStage}`} aria-hidden="true" />
 
       <div className={game.progress} aria-hidden="true">
@@ -544,7 +559,18 @@ export default function RitmoOnlineGame({
       </div>
       {lifeFlash ? <div key={lifeFlash} className={styles.lifeLost}>−1 VIDA</div> : null}
 
-      {rivals.length ? (
+      {rivals.length && touch ? (
+        // En movil los rivales van en fichas arriba: puesto, puntos y vidas en vivo.
+        <ol className={styles.rivalChips} aria-label="Rivales">
+          {rivals.map((p) => (
+            <li key={p.id} data-out={p.eliminated || undefined}>
+              <span className={styles.rivalRank}>{rankOf(p.id)}</span>
+              <span className={styles.rivalName}>{p.name}</span>
+              <span className={styles.rivalScore}>{(p.song?.score ?? 0).toLocaleString("es-ES")}</span>
+            </li>
+          ))}
+        </ol>
+      ) : rivals.length ? (
         <>
           <div className={`${styles.side} ${styles.sideLeft}`}>{left.map(lane)}</div>
           <div className={`${styles.side} ${styles.sideRight}`}>{right.map(lane)}</div>

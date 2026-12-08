@@ -18,7 +18,10 @@
   position: fixed;
   inset: 0;
   z-index: 2147483000;
+  // clip y no hidden: el fondo difuminado sobresale y con hidden el foco
+  // (abrir el volumen, por ejemplo) desplazaba toda la pantalla de lado.
   overflow: hidden;
+  overflow: clip;
   background: var(--rr-bg);
   color: var(--rr-text);
   -webkit-font-smoothing: antialiased;
@@ -1034,4 +1037,102 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 8px 4px 12px;
+}
+
+// --- Pista en perspectiva (pantallas tactiles) -----------------------------
+// Mismo HUD, juicios y colores que en PC; cambia la colocacion para dejar la
+// parte baja libre para los pulgares.
+
+.coverBg {
+  position: absolute;
+  inset: -12%;
+  background: center / cover no-repeat;
+  filter: blur(30px) saturate(1.2) brightness(0.24);
+  pointer-events: none;
+}
+
+.root[data-view="track"] {
+  // El disco va por encima de la pista: los carriles y las notas salen de el.
+  // Fondo y pista bajan a capas negativas; el HUD y los menus siguen encima.
+  .coverBg {
+    z-index: -2;
+  }
+
+  // Centro del disco sobre el final de la pista (yFar en el motor).
+  .disc {
+    inset: 3.5% 0 auto;
+    height: max(260px, 40%);
+  }
+
+  .stage {
+    z-index: -1;
+    touch-action: none;
+  }
+
+  .hud {
+    top: calc(10px + env(safe-area-inset-top));
+    left: 12px;
+    right: 12px;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .hudSong {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    font-size: 0.78rem;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+  }
+
+  .hudTitle {
+    flex-basis: 100%;
+    order: -1;
+    font-size: 0.92rem;
+  }
+
+  .hudTime {
+    display: inline;
+  }
+
+  .hudStats {
+    gap: 12px;
+  }
+
+  .stat:not(.statBig) {
+    display: none;
+  }
+
+  .statBig .statValue {
+    font-size: 1.45rem;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  }
+
+  // Vida arriba, bajo el HUD: abajo estan los pulgares.
+  .health {
+    top: calc(64px + env(safe-area-inset-top));
+    bottom: auto;
+    width: calc(100% - 24px);
+  }
+
+  .healthBar {
+    height: 8px;
+  }
+}
+
+// Movil en horizontal: poca altura, la vida a la izquierda bajo el HUD.
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+  .root[data-view="track"] {
+    // Centro del disco sobre el final de la pista (yFar ~13 % de la altura).
+    .disc {
+      top: -10%;
+      height: 46%;
+    }
+
+    .health {
+      top: 56px;
+      left: 12px;
+      width: min(280px, 32vw);
+      translate: 0 0;
+    }
+  }
 }

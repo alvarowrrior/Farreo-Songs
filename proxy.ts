@@ -7,9 +7,12 @@ export function proxy(request: NextRequest) {
   const userAgent = request.headers.get("user-agent") || "";
 
   // /tools no tiene equivalente en la UI movil: se sirve tal cual en cualquier dispositivo.
+  // /ritmo tiene su propia version tactil (pista en perspectiva) y se sirve tal cual:
+  // asi los enlaces de sala compartidos desde PC entran directos a la sala.
   if (
     !MOBILE_USER_AGENT.test(userAgent) ||
     pathname === "/mobile" ||
+    pathname === "/ritmo" ||
     pathname.startsWith("/offline") ||
     pathname.startsWith("/tools") ||
     pathname.startsWith("/recommendation/")
