@@ -69,7 +69,14 @@ export default function RitmoBoard({
             result.rate !== 1
               ? ` ${(next.score ?? boardPoints(result)).toLocaleString("es-ES")} pts (×${(next.rate ?? result.rate).toLocaleString("es-ES")} por la velocidad).`
               : "";
-          setNote((next.improved ? "¡Nueva mejor marca!" : "No has superado tu mejor marca.") + bonus);
+          const challenges = (next.challenges ?? [])
+            .map((hit) => `${hit.name} (${hit.improved ? "nueva marca, " : ""}vas ${hit.rank}º)`)
+            .join(", ");
+          setNote(
+            (next.improved ? "¡Nueva mejor marca!" : "No has superado tu mejor marca.") +
+              bonus +
+              (challenges ? ` Cuenta para: ${challenges}.` : ""),
+          );
           return;
         } catch (reason) {
           if (controller.signal.aborted) return;

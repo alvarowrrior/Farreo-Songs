@@ -31,6 +31,8 @@ export interface RitmoBoard {
   /** Puntos guardados (ya multiplicados por la velocidad) y velocidad aplicada. */
   score?: number;
   rate?: number;
+  /** Retos en los que ha contado la partida (backend/ritmoChallenges.js). */
+  challenges?: { name: string; improved: boolean; rank: number; total: number }[];
 }
 
 async function json<T>(response: Response): Promise<T> {

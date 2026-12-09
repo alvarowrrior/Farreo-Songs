@@ -437,13 +437,14 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
     /**
      * Estado del chart; si falta, lo pone a preparar en nombre de uid.
      * urgent: la sala la va a jugar ya (se prepara aunque un admin la quitara).
+     * source: quien la pide por adelantado ('sala' o 'reto'), para el panel de admin.
      */
-    function ensureChart(songId, uid, { urgent = false } = {}) {
+    function ensureChart(songId, uid, { urgent = false, source = 'sala' } = {}) {
         const song = resolveSong(songId);
         if (!song) return { status: 'unknown', error: 'Cancion no encontrada.' };
         try {
             if (!urgent && isDismissed(song.id)) return statusFor(song);
-            return uid ? enqueue(song, uid, 'sala') : statusFor(song);
+            return uid ? enqueue(song, uid, source) : statusFor(song);
         } catch {
             // Cola llena o demasiadas del mismo usuario: se reintenta luego.
             return statusFor(song);
@@ -452,7 +453,7 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
 
     const isBusy = () => Boolean(current) || queue.length > 0;
 
-    return { registerRoutes, readyChart, ensureChart, songOr404, setRoomAccess, isBusy };
+    return { registerRoutes, readyChart, ensureChart, songOr404, setRoomAccess, isBusy, maxSeconds };
 }
 
 module.exports = { createRitmoCharts, CHART_FORMAT };

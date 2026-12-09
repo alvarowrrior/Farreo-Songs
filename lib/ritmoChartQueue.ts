@@ -12,8 +12,8 @@ export interface ChartQueueJob {
   iconUrl: string | null;
   state: "processing" | "queued";
   position: number;
-  /** «sala»: la pidio una sala por adelantado; «manual»: alguien la pidio. */
-  source: "sala" | "manual";
+  /** «sala» o «reto»: la pidio una sala o un reto por adelantado; «manual»: alguien la pidio. */
+  source: "sala" | "reto" | "manual";
   requestedBy: string | null;
   enqueuedAt: number | null;
   startedAt: number | null;

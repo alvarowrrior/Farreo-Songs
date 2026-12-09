@@ -2181,7 +2181,15 @@ require('./lyricsAnalysis').getLyricsAnalysis().start({ isBusy: ritmoCharts.isBu
 
 // Clasificaciones y salas multijugador (backend/ritmoPlay.js).
 const { createRitmoPlay } = require('./ritmoPlay');
-createRitmoPlay({
+// Solo por id exacto (nada de buscar por nombre), en el orden pedido.
+async function ritmoSongsByIds(ids) {
+    const needsLocal = ids.some(id => !String(id).startsWith('youtube:'));
+    const local = needsLocal ? await listAllSongs(false) : [];
+    return ids
+        .map(id => youtubeSongCatalog.getSongById(id) || local.find(song => song.id === id))
+        .filter(Boolean);
+}
+const ritmoPlay = createRitmoPlay({
     storageDir: BASE_DIR,
     charts: ritmoCharts,
     optionalUser: albumApi.optionalUser,
@@ -2194,14 +2202,21 @@ createRitmoPlay({
     },
     isAdminRequest: albumApi.isAdminRequest,
     hiddenSongIds: ritmoHiddenSongIds,
-    // Solo por id exacto (nada de buscar por nombre), en el orden pedido.
-    async songsByIds(ids) {
-        const needsLocal = ids.some(id => !String(id).startsWith('youtube:'));
-        const local = needsLocal ? await listAllSongs(false) : [];
-        return ids
-            .map(id => youtubeSongCatalog.getSongById(id) || local.find(song => song.id === id))
-            .filter(Boolean);
-    },
+    songsByIds: ritmoSongsByIds,
+});
+ritmoPlay.registerRoutes(app);
+
+// Reto diario y retos eventuales (backend/ritmoChallenges.js).
+require('./ritmoChallenges').createRitmoChallenges({
+    storageDir: BASE_DIR,
+    charts: ritmoCharts,
+    play: ritmoPlay,
+    optionalUser: albumApi.optionalUser,
+    isAdminRequest: albumApi.isAdminRequest,
+    hiddenSongIds: ritmoHiddenSongIds,
+    songsByIds: ritmoSongsByIds,
+    // El reto diario sale de las canciones de Farreo (no de las de YouTube).
+    localSongs: () => listAllSongs(false),
 }).registerRoutes(app);
 
 // ==========================================
