@@ -133,6 +133,17 @@ function createRitmoPlay({ storageDir, charts, optionalUser, isAdminRequest, hid
     const profileName = (uid, fallback) => (uid && profiles.get(uid)?.name) || fallback;
     const profileAvatar = uid => (uid && profiles.get(uid)?.avatar) || null;
 
+    /** Para otros modulos (retos): nombre y foto actuales de cada uid. */
+    async function people(uids, ownUid = null) {
+        await resolveProfiles(uids, ownUid);
+        return (uid, fallback) => ({ name: profileName(uid, fallback), avatar: profileAvatar(uid) });
+    }
+
+    // Quien quiera enterarse de cada puntuacion valida (los retos): devuelven
+    // en que retos ha contado, para contarselo al jugador.
+    const scoreListeners = [];
+    const onScore = listener => scoreListeners.push(listener);
+
     // ==================================================================
     // CLASIFICACIONES
     // ==================================================================
@@ -595,8 +606,17 @@ function createRitmoPlay({ storageDir, charts, optionalUser, isAdminRequest, hid
                 previous.name = userName(user);
                 saveBoards();
             }
+            const play = { uid: user.uid, name: userName(user), songId: song.id, difficulty, chartId: chart.chartId, rate, score, accuracy, maxCombo, grade: gradeOf(accuracy) };
+            const challenges = scoreListeners.flatMap(listener => {
+                try {
+                    return listener(play) || [];
+                } catch (error) {
+                    console.error('[ritmo] Puntuacion de reto:', error.message);
+                    return [];
+                }
+            });
             await resolveProfiles(Object.keys(board.entries), user.uid);
-            res.json({ improved, score, rate, chartId: chart.chartId, ...ranking(board, user.uid) });
+            res.json({ improved, score, rate, chartId: chart.chartId, challenges, ...ranking(board, user.uid) });
         }));
 
         // --- Salas ------------------------------------------------------
@@ -851,7 +871,7 @@ function createRitmoPlay({ storageDir, charts, optionalUser, isAdminRequest, hid
         }));
     }
 
-    return { registerRoutes };
+    return { registerRoutes, people, onScore };
 }
 
-module.exports = { createRitmoPlay, maxScoreFor };
+module.exports = { createRitmoPlay, maxScoreFor, gradeOf, cleanName, httpError };

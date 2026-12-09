@@ -23,6 +23,7 @@ import { useRitmoUser } from "@/lib/ritmo/useRitmoUser";
 import FadeImg from "./FadeImg";
 import GlobalRankingCard from "./RitmoGlobalRanking";
 import PixelHeart from "./PixelHeart";
+import RitmoChallenges from "./RitmoChallenges";
 import { difficultyLabel, prefsSummary, RitmoRules } from "./RitmoRules";
 import { readQueue, RitmoCalibration, SyncButton, useRitmoPrefs } from "./RitmoShared";
 import styles from "./RitmoPage.module.scss";
@@ -30,7 +31,6 @@ import hub from "./RitmoHub.module.scss";
 
 const MOSAIC_ROWS = 3;
 const MOSAIC_PER_ROW = 9;
-const WEEK = ["L", "M", "X", "J", "V", "S", "D"];
 const ROOMS_POLL_MS = 5000;
 
 /** Salas abiertas, refrescadas cada pocos segundos mientras se ve la pagina.
@@ -344,34 +344,8 @@ export default function RitmoHub() {
           </form>
         </section>
 
-        {/* --- Proximamente --------------------------------------------------- */}
-        <article className={`${hub.card} ${hub.soon} ${hub.daily}`}>
-          <span className={hub.soonChip}>Próximamente</span>
-          <div className={hub.visual} aria-hidden="true">
-            <svg viewBox="0 0 64 64" className={hub.clock}>
-              <circle cx="32" cy="32" r="27" className={hub.clockTrack} />
-              <circle cx="32" cy="32" r="27" className={hub.clockArc} />
-              <text x="32" y="37" textAnchor="middle">
-                24h
-              </text>
-            </svg>
-          </div>
-          <h2 className={hub.cardTitle}>Reto diario</h2>
-          <p className={hub.desc}>Una canción al día, igual para todos, con su propio ranking.</p>
-        </article>
-
-        <article className={`${hub.card} ${hub.soon} ${hub.weekly}`}>
-          <span className={hub.soonChip}>Próximamente</span>
-          <div className={`${hub.visual} ${hub.week}`} aria-hidden="true">
-            {WEEK.map((day, i) => (
-              <span key={day} style={{ "--d": i } as CSSProperties}>
-                {day}
-              </span>
-            ))}
-          </div>
-          <h2 className={hub.cardTitle}>Reto semanal</h2>
-          <p className={hub.desc}>Una tanda nueva cada semana. Vuelve, mejora y sube puestos.</p>
-        </article>
+        {/* --- Retos: diario y eventuales ----------------------------------- */}
+        <RitmoChallenges prefs={prefs} isAdmin={Boolean(catalog?.isAdmin)} />
 
         <GlobalRankingCard />
       </div>

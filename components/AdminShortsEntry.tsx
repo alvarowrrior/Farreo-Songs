@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
-import { AudioWaveformIcon, ClapperboardIcon, GaugeIcon, ZapIcon } from "lucide-react";
+import { AudioWaveformIcon, ClapperboardIcon, GaugeIcon, TrophyIcon, ZapIcon } from "lucide-react";
 import styles from "@/components/AdminShorts.module.scss";
 
 export default function AdminShortsEntry() {
@@ -54,6 +54,9 @@ export default function AdminShortsEntry() {
       </Link>
       <Link href="/admin/ritmo" className={styles.adminEntryLink}>
         <GaugeIcon size={17} /> Cola de Ritmo
+      </Link>
+      <Link href="/admin/ritmo/retos" className={styles.adminEntryLink}>
+        <TrophyIcon size={17} /> Retos de Ritmo
       </Link>
     </>,
     target,

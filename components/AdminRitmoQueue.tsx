@@ -18,6 +18,7 @@ const elapsed = (ms: number) => {
 
 function origin(job: ChartQueueJob) {
   const who = job.requestedBy ? ` ${job.requestedBy}` : "";
+  if (job.source === "reto") return "Por adelantado para un reto";
   return job.source === "sala" ? `Por adelantado para una sala${who ? ` de${who}` : ""}` : `Pedida por${who || " alguien"}`;
 }
 
