@@ -155,3 +155,24 @@ export async function loadRitmoChart(
   if (state.status === "failed" || state.status === "unknown") throw new Error(state.error);
   throw new Error("El servidor no ha preparado la cancion.");
 }
+
+/** Minutos y segundos (m:ss). */
+export function formatSongTime(ms: number) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** Texto de espera mientras se prepara el chart y se descarga el audio (`audio`: fraccion o null). */
+export function chartStatusText(state: RitmoChartState | null, elapsed: number, audio: number | null) {
+  if (state?.status === "ready") return audio === null ? "Cargando el audio…" : `Cargando el audio… ${Math.round(audio * 100)}%`;
+  if (!state) return "Buscando la canción…";
+  if (state.status === "queued") {
+    return state.position > 1
+      ? `Preparando la canción: hay ${state.position - 1} delante en la cola.`
+      : "Preparando la canción: es la siguiente.";
+  }
+  if (state.status === "processing") {
+    return `Analizando la canción con IA (${formatSongTime(elapsed)}). Suele tardar 2 o 3 minutos, solo la primera vez.`;
+  }
+  return "Cargando…";
+}

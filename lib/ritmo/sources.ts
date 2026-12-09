@@ -30,6 +30,17 @@ export interface RitmoCollection {
   iconUrl?: string | null;
 }
 
+function normalize(text: string) {
+  return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+/** Buscador de canciones: todas las palabras, sin tildes ni mayusculas. */
+export function matchesSongName(name: string, query: string) {
+  const words = normalize(query).split(/\s+/).filter(Boolean);
+  const target = normalize(name);
+  return words.every((word) => target.includes(word));
+}
+
 export function toRitmoSong(song: Pick<ApiSong, "id" | "name" | "url" | "iconUrl">): RitmoSong {
   return { id: song.id, name: song.name, url: song.url, iconUrl: song.iconUrl ?? null };
 }

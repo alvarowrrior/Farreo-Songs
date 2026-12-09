@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckIcon, DicesIcon, Music2Icon, SearchIcon } from "lucide-react";
 import { getMediaUrl } from "@/lib/radioApi";
 import { holdRitmoFocus, startRitmoRoom, type RitmoSong } from "@/lib/ritmo/launch";
-import { toRitmoSong, toVisibleSongs } from "@/lib/ritmo/sources";
+import { matchesSongName, toRitmoSong, toVisibleSongs } from "@/lib/ritmo/sources";
 import { youtubeVideoId } from "@/lib/youtubeTracks";
 import YouTubeSongImport from "@/components/YouTubeSongImport";
 import { useFitHeight } from "@/lib/ritmo/useFitHeight";
@@ -16,16 +16,6 @@ import styles from "./RitmoPage.module.scss";
 import quick from "./RitmoQuickPlay.module.scss";
 
 const LIST_LIMIT = 120;
-
-function normalize(text: string) {
-  return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-}
-
-function matches(name: string, query: string) {
-  const words = normalize(query).split(/\s+/).filter(Boolean);
-  const target = normalize(name);
-  return words.every((word) => target.includes(word));
-}
 
 /** Cancion rapida: eliges una cancion, ajustas y a jugar (el menu de siempre). */
 export default function RitmoQuickPlay({ songParam }: { songParam: string }) {
@@ -58,7 +48,7 @@ export default function RitmoQuickPlay({ songParam }: { songParam: string }) {
 
   const options = useMemo(() => {
     if (!catalog) return [];
-    return (query ? catalog.songs.filter((song) => matches(song.name, query)) : catalog.songs).slice(0, LIST_LIMIT);
+    return (query ? catalog.songs.filter((song) => matchesSongName(song.name, query)) : catalog.songs).slice(0, LIST_LIMIT);
   }, [catalog, query]);
 
   const pickRandom = () => {
