@@ -214,7 +214,9 @@ export default function RitmoCalibration({ onClose }: { onClose: (sync: RitmoSyn
   const finishSong = (presses: CalibrationPress[], notes: RitmoNote[]) => {
     const deltas = matchPresses(notes, presses);
     const estimate = estimateOffset(deltas, MIN_SONG_SAMPLES);
-    setReport({ estimate, deltas, advice: estimate ? adviseSync(estimate, ear, saved) : null });
+    // Con demasiada variacion no se recomienda nada: seria un numero al azar.
+    const usable = estimate && estimate.spread <= MAX_RELIABLE_SPREAD;
+    setReport({ estimate, deltas, advice: usable ? adviseSync(estimate, ear, saved) : null });
     setPhase("report");
   };
 
@@ -292,7 +294,9 @@ export default function RitmoCalibration({ onClose }: { onClose: (sync: RitmoSyn
           <>
             {!measured ? (
               <p className={styles.text}>
-                Faltan pulsaciones para medir bien ({taps.length} de {MIN_EAR_SAMPLES} como mínimo). Prueba otra vez.
+                {taps.length < MIN_EAR_SAMPLES
+                  ? `Faltan pulsaciones para medir bien (${taps.length} de ${MIN_EAR_SAMPLES} como mínimo). Prueba otra vez.`
+                  : "Las pulsaciones están demasiado dispersas para medir bien. Prueba otra vez."}
               </p>
             ) : (
               <>
@@ -329,10 +333,15 @@ export default function RitmoCalibration({ onClose }: { onClose: (sync: RitmoSyn
 
         {phase === "report" ? (
           <>
-            {!estimate || !advice ? (
+            {!estimate ? (
               <p className={styles.text}>
                 No hay suficientes notas acertadas para recomendar nada ({MIN_SONG_SAMPLES} como mínimo). Juega un poco más o prueba con
                 otra canción.
+              </p>
+            ) : !advice ? (
+              <p className={styles.text}>
+                Tus pulsaciones varían demasiado (±{Math.round(estimate.spread)} ms) para recomendar algo fiable. Prueba con una canción
+                que conozcas bien y de ritmo marcado.
               </p>
             ) : (
               <>
@@ -355,12 +364,6 @@ export default function RitmoCalibration({ onClose }: { onClose: (sync: RitmoSyn
                     Las flechas se quedan como están: para ajustarlas por separado haz antes el paso 1 (metrónomo de oído).
                   </p>
                 )}
-                {estimate.spread > MAX_RELIABLE_SPREAD ? (
-                  <p className={styles.warn}>
-                    Tus pulsaciones varían mucho: la recomendación es aproximada. Prueba con una canción de ritmo más marcado.
-                  </p>
-                ) : null}
-
                 <div className={styles.compare}>
                   <SettingRow
                     label="Flechas"
@@ -384,12 +387,12 @@ export default function RitmoCalibration({ onClose }: { onClose: (sync: RitmoSyn
                 <button type="button" className={styles.ghost} onClick={closeUnchanged}>Dejar como estaba</button>
                 <button type="button" className={styles.primary} onClick={() => apply(advice.next)}>APLICAR</button>
               </div>
-            ) : advice ? (
+            ) : (
               <>
-                <p className={styles.ok}>¡Ya lo tienes bien ajustado!</p>
+                {advice ? <p className={styles.ok}>¡Ya lo tienes bien ajustado!</p> : null}
                 <button type="button" className={styles.primary} onClick={closeUnchanged}>CERRAR</button>
               </>
-            ) : null}
+            )}
             <div className={styles.row}>
               <button type="button" className={styles.ghost} onClick={() => setPhase("song")}>Jugar otra vez</button>
               <button type="button" className={styles.ghost} onClick={() => setPhase("pick")}>Otra canción</button>
@@ -536,7 +539,8 @@ function SongStage({
   const [audioProgress, setAudioProgress] = useState<number | null>(null);
   const [processingSince, setProcessingSince] = useState(0);
   const [now, setNow] = useState(() => Date.now());
-  const [measuredCount, setMeasuredCount] = useState(0);
+  /** Notas medidas y si ya bastan para recomendar (mismo criterio que el informe). */
+  const [measured, setMeasured] = useState({ count: 0, enough: false });
   /** Momento de la siguiente flecha si ahora hay un silencio largo que saltar. */
   const [skipTo, setSkipTo] = useState<number | null>(null);
   const skipRef = useRef<number | null>(null);
@@ -551,7 +555,7 @@ function SongStage({
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     if (!keepPresses) {
       pressesRef.current = [];
-      setMeasuredCount(0);
+      setMeasured({ count: 0, enough: false });
     }
     void engineRef.current?.start(undefined, Math.max(0, fromMs));
   }, []);
@@ -640,7 +644,10 @@ function SongStage({
   // Notas medidas hasta ahora (para poder terminar antes).
   useEffect(() => {
     if (screen !== "playing") return;
-    const timer = window.setInterval(() => setMeasuredCount(matchPresses(notesRef.current, pressesRef.current).length), 1000);
+    const timer = window.setInterval(() => {
+      const deltas = matchPresses(notesRef.current, pressesRef.current);
+      setMeasured({ count: deltas.length, enough: estimateOffset(deltas, MIN_SONG_SAMPLES) !== null });
+    }, 1000);
     return () => window.clearInterval(timer);
   }, [screen]);
 
@@ -681,10 +688,10 @@ function SongStage({
     };
     const up = (event: KeyboardEvent) => {
       const lane = KEY_TO_LANE[event.code];
-      if (lane === undefined) return;
+      if (lane === undefined && event.code !== "Space") return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      engineRef.current?.release(lane);
+      if (lane !== undefined) engineRef.current?.release(lane);
     };
     const hidden = () => {
       if (document.hidden && engineRef.current?.state === "playing") engineRef.current.pause();
@@ -699,7 +706,7 @@ function SongStage({
     };
   }, [onBack, restart, togglePause]);
 
-  const canFinish = measuredCount >= MIN_SONG_SAMPLES;
+  const canFinish = measured.enough;
   const active = screen === "playing" || screen === "paused";
 
   return (
@@ -711,7 +718,7 @@ function SongStage({
         </span>
         <span className={styles.songStats}>
           <span ref={timeRef}>0:00</span>
-          <span>{measuredCount} notas medidas</span>
+          <span>{measured.count} notas medidas</span>
         </span>
         <RitmoVolume />
         <button type="button" className={styles.close} onClick={onClose} aria-label="Cerrar sin guardar">
