@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { PauseIcon, XIcon } from "lucide-react";
 import { useMusicPlayer } from "@/components/MusicPlayerProvider";
 import { getMediaUrl } from "@/lib/radioApi";
-import { loadRitmoChart, type RitmoChartState, type RitmoDifficulty } from "@/lib/ritmoCharts";
+import { chartStatusText, formatSongTime, loadRitmoChart, type RitmoChartState, type RitmoDifficulty } from "@/lib/ritmoCharts";
 import { prefetchAudio } from "@/lib/ritmo/audioFetch";
 import { KEY_TO_LANE, RhythmEngine, type RitmoResult, type RitmoState } from "@/lib/ritmo/engine";
 import { mergeStats, personalBests, statsFromResult } from "@/lib/ritmo/stats";
@@ -56,25 +56,6 @@ function readSettings(): Settings {
   } catch {
     return { difficulty: "normal", noFail: false };
   }
-}
-
-function formatTime(ms: number) {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
-function chartStatusText(state: RitmoChartState | null, elapsed: number, audio: number | null) {
-  if (state?.status === "ready") return audio === null ? "Cargando el audio…" : `Cargando el audio… ${Math.round(audio * 100)}%`;
-  if (!state) return "Buscando la canción…";
-  if (state.status === "queued") {
-    return state.position > 1
-      ? `Preparando la canción: hay ${state.position - 1} delante en la cola.`
-      : "Preparando la canción: es la siguiente.";
-  }
-  if (state.status === "processing") {
-    return `Analizando la canción con IA (${formatTime(elapsed)}). Suele tardar 2 o 3 minutos, solo la primera vez.`;
-  }
-  return "Cargando…";
 }
 
 /** Totales de la sala: puntos, precision ponderada y estadisticas sumadas. */
@@ -203,7 +184,7 @@ export default function RitmoGame({
       },
       onFrame(ms, total) {
         if (progressRef.current) progressRef.current.style.transform = `scaleX(${total ? Math.min(1, ms / total) : 0})`;
-        if (timeRef.current) timeRef.current.textContent = formatTime(ms);
+        if (timeRef.current) timeRef.current.textContent = formatSongTime(ms);
       },
       onState(state: RitmoState) {
         if (state === "idle") {
@@ -446,7 +427,7 @@ export default function RitmoGame({
           {position ? <span className={styles.hudPos}>{position}</span> : null}
           <span className={styles.hudTitle}>{song.name}</span>
           <span className={styles.hudTime}>
-            <span ref={timeRef}>0:00</span> / {formatTime(durationMs)}
+            <span ref={timeRef}>0:00</span> / {formatSongTime(durationMs)}
           </span>
         </div>
         <div className={styles.hudStats}>
@@ -512,7 +493,7 @@ export default function RitmoGame({
             <div>
               <h2 className={styles.songTitle}>{song.name}</h2>
               <p className={styles.songMeta}>
-                {screen === "menu" ? `${bpm} BPM · ${formatTime(durationMs)}` : screen === "error" ? "No disponible" : "Cargando…"}
+                {screen === "menu" ? `${bpm} BPM · ${formatSongTime(durationMs)}` : screen === "error" ? "No disponible" : "Cargando…"}
               </p>
             </div>
           </article>

@@ -124,6 +124,8 @@ export interface RitmoCallbacks {
   onLifeLost?: (livesLeft: number) => void;
   /** Juicio de una nota (indice en el chart): 0 perfecto, 1 bien, 2 ok, 3 fallo. */
   onJudge?: (note: number, kind: 0 | 1 | 2 | 3) => void;
+  /** Pulsacion durante la cancion: carril y momento oido (ms, sin ajuste de pulsacion). La usa la calibracion. */
+  onPress?: (lane: number, heardMs: number) => void;
 }
 
 interface PlayNote extends RitmoNote {
@@ -730,14 +732,17 @@ export class RhythmEngine {
    * Empieza la cancion tras la cuenta atras. En salas online se pasa el tiempo
    * que falta hasta el arranque comun, para que todos empiecen a la vez; si
    * ya ha pasado (negativo), la cancion entra por donde va la de los demas.
+   * `fromMs` empieza mas adelante (la calibracion se salta la intro sin
+   * flechas): las notas anteriores no se juegan ni cuentan como fallos.
    */
-  async start(countdownMs = COUNTDOWN_MS) {
+  async start(countdownMs = COUNTDOWN_MS, fromMs = 0) {
     if (!this.audioBuffer || !this.audioCtx || !this.chart) return;
     const targetAt = performance.now() + countdownMs;
     if (this.audioCtx.state === "suspended") await this.audioCtx.resume();
     if (this.destroyed) return;
     this.stopSource();
     this.prepare();
+    if (fromMs > 0) this.notes = this.notes.filter((n) => n.t >= fromMs);
     this.currentRate = this.options.rate;
     this.state = "countdown";
     // El audio se programa ya para el final de la cuenta atras: antes se
@@ -746,7 +751,7 @@ export class RhythmEngine {
     const remainingMs = targetAt - performance.now();
     const delayMs = Math.max(0, remainingMs);
     const lateSec = remainingMs < 0 ? (-remainingMs / 1000) * this.currentRate : 0;
-    this.playFrom(lateSec, delayMs / 1000);
+    this.playFrom(fromMs / 1000 + lateSec, delayMs / 1000);
     this.countdownEnd = performance.now() + delayMs;
     this.cb.onState?.(this.state);
     this.startLoop();
@@ -844,6 +849,7 @@ export class RhythmEngine {
     if (this.state !== "playing") return;
 
     const now = this.songMs() - Math.max(0, Math.min(100, lagMs)) * this.currentRate;
+    this.cb.onPress?.(lane, now - this.options.offset);
     let best: PlayNote | null = null;
     let bestDiff = Infinity;
     for (const n of this.notes) {

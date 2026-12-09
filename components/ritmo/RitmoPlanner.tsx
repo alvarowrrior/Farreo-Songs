@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { getMediaUrl } from "@/lib/radioApi";
 import type { RitmoSong } from "@/lib/ritmo/launch";
-import { toRitmoSong, type RitmoCollection } from "@/lib/ritmo/sources";
+import { matchesSongName, toRitmoSong, type RitmoCollection } from "@/lib/ritmo/sources";
 import { youtubeVideoId } from "@/lib/youtubeTracks";
 import YouTubeSongImport from "@/components/YouTubeSongImport";
 import type { RitmoLibrary } from "@/lib/ritmo/useRitmoLibrary";
@@ -62,16 +62,6 @@ interface DragState {
   active: boolean;
   /** Posicion de la lista donde caeria (null: fuera de la lista). */
   over: number | null;
-}
-
-function normalize(text: string) {
-  return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-}
-
-function matches(name: string, query: string) {
-  const words = normalize(query).split(/\s+/).filter(Boolean);
-  const target = normalize(name);
-  return words.every((word) => target.includes(word));
 }
 
 export function formatRate(rate = 1) {
@@ -148,7 +138,7 @@ export default function RitmoPlanner({
 
   const songOptions = useMemo(() => {
     if (!catalog) return [];
-    return (query ? catalog.songs.filter((song) => matches(song.name, query)) : catalog.songs).slice(0, LIST_LIMIT);
+    return (query ? catalog.songs.filter((song) => matchesSongName(song.name, query)) : catalog.songs).slice(0, LIST_LIMIT);
   }, [catalog, query]);
 
   const collectionOptions = useMemo(() => {
@@ -156,7 +146,7 @@ export default function RitmoPlanner({
     const wanted = tab === "album" ? ["album"] : ["private", "global"];
     return collections
       .filter((item) => wanted.includes(item.kind) && item.count > 0)
-      .filter((item) => !query || matches(item.name, query));
+      .filter((item) => !query || matchesSongName(item.name, query));
   }, [collections, query, tab]);
 
   useEffect(() => {
