@@ -774,8 +774,8 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
     }
 
     const lowerName = file.name.toLowerCase();
-    if (!lowerName.endsWith(".srt") && !lowerName.endsWith(".vtt")) {
-      setMessage({ type: "error", text: "Las lyrics deben ser un archivo .srt o .vtt." });
+    if (!lowerName.endsWith(".srt") && !lowerName.endsWith(".vtt") && !lowerName.endsWith(".lrc")) {
+      setMessage({ type: "error", text: "Las lyrics deben ser un archivo .srt, .vtt o .lrc." });
       setter(null);
       return;
     }
@@ -1346,15 +1346,15 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
                   </div>
 
                   <div className="playlist-admin__upload-form-group">
-                    <label className="playlist-admin__upload-form-label">Lyrics SRT/VTT</label>
+                    <label className="playlist-admin__upload-form-label">Lyrics SRT/VTT/LRC</label>
                     <input
                       type="file"
-                      accept=".srt,.vtt,application/x-subrip,text/vtt,text/plain"
+                      accept=".srt,.vtt,.lrc,application/x-subrip,text/vtt,text/plain"
                       onChange={(e) => selectLyricsFile(e.target.files?.[0] ?? null, setUploadLyricsFile)}
                       className="playlist-admin__upload-form-input"
                     />
                     <p className="playlist-admin__item-date">
-                      {uploadLyricsFile ? `Archivo seleccionado: ${uploadLyricsFile.name}` : "Opcional. Puedes subir SRT o VTT."}
+                      {uploadLyricsFile ? `Archivo seleccionado: ${uploadLyricsFile.name}` : "Opcional. Puedes subir SRT, VTT o LRC."}
                     </p>
                   </div>
 
@@ -1968,10 +1968,10 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
                 </div>
 
                 <div className="playlist-admin__upload-form-group">
-                  <label className="playlist-admin__upload-form-label">Lyrics SRT/VTT</label>
+                  <label className="playlist-admin__upload-form-label">Lyrics SRT/VTT/LRC</label>
                   <input
                     type="file"
-                    accept=".srt,.vtt,application/x-subrip,text/vtt,text/plain"
+                    accept=".srt,.vtt,.lrc,application/x-subrip,text/vtt,text/plain"
                     onChange={(e) => {
                       const file = e.target.files?.[0] ?? null;
                       selectLyricsFile(file, setEditLyricsFile);

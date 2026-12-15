@@ -18,7 +18,7 @@ import {
   VolumeXIcon,
 } from "lucide-react";
 import { MUSIC_API_URL, getMediaUrl, type ApiSong } from "@/lib/radioApi";
-import { buildSrt, computeCurrentLyric, parseSrt } from "@/lib/lyrics";
+import { buildSrt, buildWordVtt, computeCurrentLyric, parseLyrics, type LyricCue, type LyricWord } from "@/lib/lyrics";
 import { LyricsDisplay } from "@/components/MusicPlayerProvider";
 
 interface EditorCue {
@@ -26,6 +26,40 @@ interface EditorCue {
   start: number;
   end: number;
   text: string;
+  /** Tiempos por palabra (letras ultradinamicas), tal como venian del archivo. */
+  words?: LyricWord[];
+  /** Inicio/fin y texto de la linea cuando se cargaron las palabras: si se mueve, se reajustan. */
+  wordsBase?: { start: number; end: number; text: string };
+}
+
+const toEditorCue = (cue: LyricCue, id: string): EditorCue => ({
+  id,
+  start: cue.start,
+  end: cue.end,
+  text: cue.text,
+  ...(cue.words?.length ? { words: cue.words, wordsBase: { start: cue.start, end: cue.end, text: cue.text } } : {}),
+});
+
+/**
+ * Palabras de una linea ajustadas a sus tiempos actuales: si se ha movido o
+ * estirado, se reparten igual dentro del nuevo tramo; si se ha cambiado el
+ * texto, ya no valen y se quitan (la linea queda solo con tiempo de linea).
+ */
+function fitWords(cue: EditorCue): EditorCue {
+  const base = cue.wordsBase;
+  if (!cue.words?.length || !base) return cue;
+  if (cue.text.trim() !== base.text.trim()) return { ...cue, words: undefined, wordsBase: undefined };
+  const scale = (cue.end - cue.start) / Math.max(0.001, base.end - base.start);
+  const map = (t: number) => Math.min(cue.end, Math.max(cue.start, cue.start + (t - base.start) * scale));
+  return { ...cue, words: cue.words.map((word) => ({ ...word, start: map(word.start), end: map(word.end) })) };
+}
+
+/** Archivo a guardar: WebVTT con palabras si alguna linea las tiene; si no, SRT como siempre. */
+function lyricsFile(cues: EditorCue[]) {
+  const fitted = cues.map(fitWords);
+  return fitted.some((cue) => cue.words?.length)
+    ? { content: buildWordVtt(fitted), ext: "vtt", type: "text/vtt" }
+    : { content: buildSrt(fitted), ext: "srt", type: "application/x-subrip" };
 }
 
 const WAVEFORM_BUCKETS = 1600;
@@ -159,12 +193,7 @@ export default function LyricsEditor() {
       setCurrentTime(0);
       setActiveIndex(0);
 
-      const existing = parseSrt(song.lyricsSrt).map<EditorCue>((cue) => ({
-        id: newId(),
-        start: cue.start,
-        end: cue.end,
-        text: cue.text,
-      }));
+      const existing = parseLyrics(song.lyricsSrt).map<EditorCue>((cue) => toEditorCue(cue, newId()));
       setCues(existing);
       setLyricsText(existing.map((cue) => cue.text).join("\n"));
 
@@ -179,22 +208,17 @@ export default function LyricsEditor() {
     [decodeWaveform],
   );
 
-  // ----- Import a .srt/.vtt file (processed locally, never uploaded as-is) -----
+  // ----- Import a .srt/.vtt/.lrc file (processed locally, never uploaded as-is) -----
   const importLyricsFile = async (file: File | null) => {
     if (!file) return;
     const lower = file.name.toLowerCase();
-    if (!lower.endsWith(".srt") && !lower.endsWith(".vtt")) {
-      setMessage({ type: "error", text: "El archivo debe ser .srt o .vtt." });
+    if (![".srt", ".vtt", ".lrc"].some((ext) => lower.endsWith(ext))) {
+      setMessage({ type: "error", text: "El archivo debe ser .srt, .vtt o .lrc." });
       return;
     }
     try {
       const text = await file.text();
-      const parsed = parseSrt(text).map<EditorCue>((cue) => ({
-        id: newId(),
-        start: cue.start,
-        end: cue.end,
-        text: cue.text,
-      }));
+      const parsed = parseLyrics(text).map<EditorCue>((cue) => toEditorCue(cue, newId()));
       if (parsed.length === 0) {
         setMessage({ type: "error", text: "No se encontraron líneas con tiempos en el archivo." });
         return;
@@ -204,7 +228,7 @@ export default function LyricsEditor() {
       setActiveIndex(0);
       setMessage({
         type: "success",
-        text: `${parsed.length} nodos cargados desde ${file.name}. Revísalos y pulsa Guardar.`,
+        text: `${parsed.length} nodos cargados desde ${file.name}${parsed.some((cue) => cue.words?.length) ? " (ultradinámicas: con tiempos por palabra)" : ""}. Revísalos y pulsa Guardar.`,
       });
     } catch {
       setMessage({ type: "error", text: "No se pudo leer el archivo." });
@@ -584,8 +608,8 @@ export default function LyricsEditor() {
   const downloadCurrentLyrics = () => {
     if (!selectedSong || cues.length === 0) return;
 
-    const srt = buildSrt(cues);
-    if (!srt.trim()) {
+    const output = lyricsFile(cues);
+    if (!output.content.replace(/^WEBVTT\s*/, "").trim()) {
       setMessage({
         type: "error",
         text: "No hay nodos válidos con texto y tiempos para descargar.",
@@ -600,13 +624,13 @@ export default function LyricsEditor() {
 
     // UTF-8 BOM keeps accents readable in subtitle editors that still assume
     // a legacy Windows encoding when opening .srt files directly.
-    const blob = new Blob([`\uFEFF${srt}`], {
-      type: "application/x-subrip;charset=utf-8",
+    const blob = new Blob([`\uFEFF${output.content}`], {
+      type: `${output.type};charset=utf-8`,
     });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${baseName}.srt`;
+    link.download = `${baseName}.${output.ext}`;
     link.style.display = "none";
     document.body.appendChild(link);
     link.click();
@@ -620,11 +644,12 @@ export default function LyricsEditor() {
     setSaving(true);
     setMessage(null);
     try {
-      const srt = buildSrt(cues);
+      const output = lyricsFile(cues);
+      const srt = output.content;
       const formData = new FormData();
       if (!removeLyrics) {
-        const file = new File([srt], `${selectedSong.name || selectedSong.id}.srt`, {
-          type: "application/x-subrip",
+        const file = new File([srt], `${selectedSong.name || selectedSong.id}.${output.ext}`, {
+          type: output.type,
         });
         formData.append("lyrics", file);
       }
@@ -663,7 +688,7 @@ export default function LyricsEditor() {
   };
 
   const activeCueId = cues[activeIndex]?.id ?? null;
-  const sortedCues = [...cues].sort((a, b) => a.start - b.start);
+  const sortedCues = cues.map(fitWords).sort((a, b) => a.start - b.start);
 
   // Real-time preview using the EXACT same logic as the player's lyrics bar.
   const previewLyric = computeCurrentLyric(sortedCues, currentTime, duration);
@@ -888,7 +913,7 @@ export default function LyricsEditor() {
 
           <div className="lyrics-editor__preview">
             <span className="lyrics-editor__preview-label">Previsualización (igual que el reproductor)</span>
-            <LyricsDisplay lyric={previewLyric} visible />
+            <LyricsDisplay lyric={previewLyric} visible time={currentTime} playing={isPlaying} />
           </div>
 
           <div className="lyrics-editor__zoom">
@@ -965,10 +990,10 @@ export default function LyricsEditor() {
               </button>
               <div className="lyrics-editor__import">
                 <label className="lyrics-editor__secondary lyrics-editor__import-btn">
-                  Importar SRT/VTT
+                  Importar SRT/VTT/LRC
                   <input
                     type="file"
-                    accept=".srt,.vtt,application/x-subrip,text/vtt,text/plain"
+                    accept=".srt,.vtt,.lrc,application/x-subrip,text/vtt,text/plain"
                     onChange={(e) => {
                       void importLyricsFile(e.target.files?.[0] ?? null);
                       e.target.value = "";
@@ -1058,7 +1083,7 @@ export default function LyricsEditor() {
               className="lyrics-editor__secondary"
               onClick={downloadCurrentLyrics}
               disabled={cues.length === 0}
-              title="Descargar las lyrics actuales del editor como SRT"
+              title="Descargar las lyrics actuales del editor (SRT, o WebVTT con palabras si son ultradinámicas)"
             >
               <DownloadIcon size={16} /> Descargar lyrics
             </button>

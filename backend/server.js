@@ -119,8 +119,8 @@ const upload = multer({
         const ext = path.extname(file.originalname).toLowerCase();
 
         if (file.fieldname === 'lyrics') {
-            if (!['.srt', '.vtt'].includes(ext)) {
-                return cb(new Error('Las lyrics deben ser un archivo .srt o .vtt'));
+            if (!['.srt', '.vtt', '.lrc'].includes(ext)) {
+                return cb(new Error('Las lyrics deben ser un archivo .srt, .vtt o .lrc'));
             }
             return cb(null, true);
         }

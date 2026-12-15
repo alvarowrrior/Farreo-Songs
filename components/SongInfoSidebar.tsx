@@ -7,7 +7,8 @@ import SongArtwork from "@/components/SongArtwork";
 import AdvancedCoverMedia from "@/components/AdvancedCoverMedia";
 import { useMusicPlayer, useMusicPlayerTime, type MusicPlaylistSource, type MusicTrack } from "@/components/MusicPlayerProvider";
 import { getMediaUrl } from "@/lib/radioApi";
-import { parseSrt } from "@/lib/lyrics";
+import { parseLyrics, type LyricCue } from "@/lib/lyrics";
+import LyricWords from "@/components/LyricWords";
 import SongDiscoverySections from "@/components/SongDiscoverySections";
 import { isAudioFirstTransition, onActiveAudioPlaying } from "@/lib/queueMediaPreload";
 
@@ -47,11 +48,18 @@ const formatCreatedAt = (value: unknown) => {
   return date.toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "2-digit" });
 };
 
-type LyricCueList = ReturnType<typeof parseSrt>;
+type LyricCueList = LyricCue[];
 
 // Ventana de lyrics memoizada: el panel se re-renderiza con cada tick del
 // audio (~4 veces/segundo), pero esta lista (que puede tener cientos de
 // nodos) solo debe repintarse cuando cambia la linea activa o la cancion.
+// Solo la linea que suena escucha el tiempo: la lista entera no se re-renderiza.
+function LiveCueWords({ cue }: { cue: LyricCue }) {
+  const { isPlaying, playbackPitch } = useMusicPlayer();
+  const { visualCurrentTime } = useMusicPlayerTime();
+  return <LyricWords text={cue.text} words={cue.words} time={visualCurrentTime} playing={isPlaying} rate={playbackPitch} />;
+}
+
 const LyricsWindow = memo(function LyricsWindow({
   trackId,
   dynamicLyrics,
@@ -120,7 +128,7 @@ const LyricsWindow = memo(function LyricsWindow({
             title={`Ir a ${formatTime(cue.start)}`}
           >
             <small>{formatTime(cue.start)}</small>
-            <span>{cue.text}</span>
+            <span>{index === activeLyricIndex && cue.words?.length ? <LiveCueWords cue={cue} /> : cue.text}</span>
           </button>
         ))
       ) : staticLyrics.length > 0 ? (
@@ -183,7 +191,7 @@ export default function SongInfoSidebar() {
   }, [currentTrack]);
 
   const displayTrack = metadataOverride?.id === currentTrack?.id ? metadataOverride : currentTrack;
-  const dynamicLyrics = useMemo(() => parseSrt(displayTrack?.lyricsSrt), [displayTrack?.lyricsSrt]);
+  const dynamicLyrics = useMemo(() => parseLyrics(displayTrack?.lyricsSrt), [displayTrack?.lyricsSrt]);
   const staticLyrics = useMemo(() => (
     displayTrack?.staticLyrics
       ?.replace(/\r/g, "")

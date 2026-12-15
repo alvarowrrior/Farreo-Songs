@@ -64,8 +64,8 @@ function createSongThemeStore({ storage, songsDirectory }) {
         limits: { fileSize: ADMIN_SHORTS_LYRICS_MAX_BYTES, files: 1 },
         fileFilter: (req, file, cb) => {
             const ext = path.extname(String(file.originalname || '')).toLowerCase();
-            if (!['.srt', '.vtt'].includes(ext)) {
-                return cb(new Error('Las lyrics dinamicas deben ser un archivo .srt o .vtt.'));
+            if (!['.srt', '.vtt', '.lrc'].includes(ext)) {
+                return cb(new Error('Las lyrics dinamicas deben ser un archivo .srt, .vtt o .lrc.'));
             }
             cb(null, true);
         },
@@ -637,7 +637,7 @@ function createSongThemeStore({ storage, songsDirectory }) {
                             metadata.lyricsOriginalName = req.file.originalname;
                         } else if (!metadata.lyricsFile) {
                             return res.status(400).json({
-                                error: 'Sube un SRT/VTT o crea las lyrics en el editor antes de aplicar el modo dinamico.',
+                                error: 'Sube un SRT, VTT o LRC o crea las lyrics en el editor antes de aplicar el modo dinamico.',
                             });
                         }
                         delete metadata.staticLyrics;

@@ -5,7 +5,10 @@ import { ArrowRightIcon, DicesIcon, LoaderCircleIcon, Mic2Icon, PauseIcon, PlayI
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { MUSIC_API_URL, calibrateRadioClock, getLiveRadioPosition, getMediaUrl, getRadioServerNow, radioPatch, radioPost, type RadioState } from "@/lib/radioApi";
-import { computeCurrentLyric } from "@/lib/lyrics";
+import { computeCurrentLyric, parseLyrics, type CurrentLyric } from "@/lib/lyrics";
+import LyricWords from "@/components/LyricWords";
+import { lastAtOrBefore, useLyricClock } from "@/lib/lyricClock";
+import { useSongBeats } from "@/lib/songBeats";
 import SongArtwork from "@/components/SongArtwork";
 import staticLyricsStyles from "./StaticLyricsPopover.module.scss";
 import { claimAlbumFirstPlay } from "@/lib/albums";
@@ -204,19 +207,6 @@ const writeStoredPlayerState = (
   }
 };
 
-interface LyricCue {
-  id: string;
-  start: number;
-  end: number;
-  text: string;
-}
-
-interface CurrentLyric {
-  id: string;
-  text: string;
-  state: "active" | "past" | "silence";
-}
-
 interface AudioAnalysisConnection {
   source: MediaElementAudioSourceNode;
   analyser: AnalyserNode;
@@ -288,68 +278,51 @@ const isYoutubeProxyTrack = (track: MusicTrack | null | undefined) => Boolean(
 const needsDirectAudioStart = (track: MusicTrack | null | undefined) =>
   isYoutubeProxyTrack(track);
 
-const parseSrtTime = (value: string) => {
-  const normalized = value.trim().replace(",", ".");
-  const parts = normalized.split(":");
-  if (parts.length < 2) return 0;
+export interface LyricsDisplayProps {
+  lyric: CurrentLyric | null;
+  visible: boolean;
+  /** Tiempo de la cancion (s), para iluminar palabras y latir al ritmo. Sin el, solo lineas. */
+  time?: number;
+  playing?: boolean;
+  /** Velocidad de reproduccion (pitch). */
+  rate?: number;
+  /** Golpes de la cancion en segundos (experimental: la barra late al ritmo). */
+  beats?: number[] | null;
+}
 
-  const seconds = Number(parts.pop());
-  const minutes = Number(parts.pop());
-  const hours = parts.length > 0 ? Number(parts.pop()) : 0;
-
-  if ([hours, minutes, seconds].some((part) => Number.isNaN(part))) {
-    return 0;
-  }
-
-  return (hours * 3600) + (minutes * 60) + seconds;
-};
-
-const parseSrt = (srt?: string | null): LyricCue[] => {
-  if (!srt) return [];
-
-  return srt
-    .replace(/\r/g, "")
-    .split(/\n\s*\n/g)
-    .map((block) => {
-      const lines = block.split("\n").map((line) => line.trim()).filter(Boolean);
-      const timingIndex = lines.findIndex((line) => line.includes("-->"));
-      if (timingIndex === -1) return null;
-
-      const [rawStart, rawEnd] = lines[timingIndex].split("-->").map((part) => part.trim());
-      const text = lines
-        .slice(timingIndex + 1)
-        .join(" ")
-        .replace(/<[^>]+>/g, "")
-        .replace(/\s+/g, " ")
-        .trim();
-
-      if (!rawStart || !rawEnd || !text) return null;
-
-      const start = parseSrtTime(rawStart.split(/\s+/)[0]);
-      const end = parseSrtTime(rawEnd.split(/\s+/)[0]);
-      if (end <= start) return null;
-
-      return {
-        id: `${start}-${end}-${text}`,
-        start,
-        end,
-        text,
-      };
-    })
-    .filter((cue): cue is LyricCue => Boolean(cue))
-    .sort((a, b) => a.start - b.start);
-};
-
-export function LyricsDisplay({ lyric, visible }: { lyric: CurrentLyric | null; visible: boolean }) {
+export function LyricsDisplay({ lyric, visible, time, playing = false, rate = 1, beats = null }: LyricsDisplayProps) {
   const [activeLyric, setActiveLyric] = useState<CurrentLyric | null>(lyric);
   const [leavingLyric, setLeavingLyric] = useState<CurrentLyric | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const lyricId = lyric?.id;
   const lyricState = lyric?.state;
   const lyricText = lyric?.text;
+  const lyricWords = lyric?.words;
+  const timed = typeof time === "number";
+
+  // Latido al ritmo: --beat sube a 1 en cada golpe y cae en ~1/3 del golpe.
+  const beatOn = Boolean(visible && timed && beats && beats.length);
+  const pulse = useCallback(
+    (t: number) => {
+      const bar = barRef.current;
+      if (!bar || !beats) return;
+      const index = lastAtOrBefore(beats, t);
+      if (index < 0 || index >= beats.length - 1) {
+        bar.style.setProperty("--beat", "0");
+        return;
+      }
+      const span = Math.max(0.2, beats[index + 1] - beats[index]);
+      const level = Math.exp(-((t - beats[index]) / span) * 6);
+      bar.style.setProperty("--beat", level.toFixed(3));
+      bar.style.setProperty("--beat-accent", index % 4 === 0 ? "0.6" : "0.3");
+    },
+    [beats],
+  );
+  useLyricClock({ time: time ?? 0, playing, rate }, pulse, beatOn);
 
   useEffect(() => {
     const nextLyric = lyricId && lyricText && lyricState
-      ? { id: lyricId, text: lyricText, state: lyricState }
+      ? { id: lyricId, text: lyricText, state: lyricState, words: lyricWords }
       : null;
 
     const frame = window.setTimeout(() => {
@@ -376,12 +349,12 @@ export function LyricsDisplay({ lyric, visible }: { lyric: CurrentLyric | null; 
       window.clearTimeout(frame);
       clearTimeout(timer);
     };
-  }, [lyricId, lyricState, lyricText, visible]);
+  }, [lyricId, lyricState, lyricText, lyricWords, visible]);
 
   if (!visible) return null;
 
   return (
-    <div className="playlist-admin__lyrics-bar" aria-live="polite">
+    <div ref={barRef} className="playlist-admin__lyrics-bar" aria-live="polite" data-beat={beatOn ? "" : undefined}>
       <div className="playlist-admin__lyrics-window">
         {leavingLyric && (
           <span className="playlist-admin__lyrics-line playlist-admin__lyrics-line--leaving">
@@ -393,7 +366,11 @@ export function LyricsDisplay({ lyric, visible }: { lyric: CurrentLyric | null; 
             key={activeLyric.id}
             className={`playlist-admin__lyrics-line playlist-admin__lyrics-line--entering ${activeLyric.state === "past" ? "playlist-admin__lyrics-line--past" : ""} ${activeLyric.state === "silence" ? "playlist-admin__lyrics-line--silence" : ""}`}
           >
-            {activeLyric.text}
+            {timed && activeLyric.state === "active" ? (
+              <LyricWords text={activeLyric.text} words={activeLyric.words} time={time} playing={playing} rate={rate} />
+            ) : (
+              activeLyric.text
+            )}
           </span>
         )}
       </div>
@@ -402,13 +379,16 @@ export function LyricsDisplay({ lyric, visible }: { lyric: CurrentLyric | null; 
 }
 
 export function MusicLyricsBar() {
-  const { currentTrack, hasCurrentLyrics, lyricsEnabled } = useMusicPlayer();
-  const { currentLyric } = useMusicPlayerTime();
+  const { currentTrack, hasCurrentLyrics, lyricsEnabled, isPlaying, playbackPitch } = useMusicPlayer();
+  const { currentLyric, currentTime } = useMusicPlayerTime();
+  const songBeats = useSongBeats(currentTrack?.id, lyricsEnabled && hasCurrentLyrics);
   const [staticLyricsOpen, setStaticLyricsOpen] = useState(false);
   const trackId = currentTrack?.id;
   useEffect(() => { setStaticLyricsOpen(false); }, [trackId]);
   if (!lyricsEnabled) return null;
-  if (hasCurrentLyrics) return <LyricsDisplay lyric={currentLyric} visible />;
+  if (hasCurrentLyrics) {
+    return <LyricsDisplay lyric={currentLyric} visible time={currentTime} playing={isPlaying} rate={playbackPitch} beats={songBeats} />;
+  }
   if (!currentTrack?.staticLyrics) return null;
   return (
     <div className={staticLyricsStyles.root}>
@@ -615,8 +595,10 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     setHistory((existing) => [...existing.slice(-199), previous]);
   };
 
-  const lyricCues = useMemo(() => parseSrt(currentTrack?.lyricsSrt), [currentTrack?.lyricsSrt]);
+  const lyricCues = useMemo(() => parseLyrics(currentTrack?.lyricsSrt), [currentTrack?.lyricsSrt]);
   const hasCurrentLyrics = lyricCues.length > 0;
+  // Experimental: si la cancion tiene chart de Ritmo, la barra de letras late al ritmo.
+  const songBeats = useSongBeats(currentTrack?.id, lyricsEnabled && hasCurrentLyrics);
   const currentLyric = useMemo<CurrentLyric | null>(
     () => computeCurrentLyric(lyricCues, currentTime, duration),
     [currentTime, duration, lyricCues],
@@ -2935,7 +2917,14 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
 
       {showDesktopPlayer && storageReady && (
       <>
-      <LyricsDisplay lyric={currentLyric} visible={lyricsEnabled && hasCurrentLyrics} />
+      <LyricsDisplay
+        lyric={currentLyric}
+        visible={lyricsEnabled && hasCurrentLyrics}
+        time={currentTime}
+        playing={isPlaying}
+        rate={playbackPitch}
+        beats={songBeats}
+      />
       <div className="playlist-admin__player">
         <div className="playlist-admin__now-playing">
           {currentTrack ? (

@@ -80,7 +80,8 @@ import {
   unfollowGlobalPlaylist,
 } from "@/lib/globalPlaylistFollows";
 import { useHiddenSongs } from "@/lib/useHiddenSongs";
-import { computeCurrentLyric, parseSrt, type CurrentLyric, type LyricCue } from "@/lib/lyrics";
+import { computeCurrentLyric, parseLyrics, type CurrentLyric, type LyricCue } from "@/lib/lyrics";
+import LyricWords from "@/components/LyricWords";
 import {
   calibrateRadioClock,
   getLiveRadioPosition,
@@ -657,7 +658,7 @@ export default function MobilePage() {
   const loopGlobalCards = allGlobalCards.length > 1
     ? [...allGlobalCards, ...allGlobalCards, ...allGlobalCards]
     : allGlobalCards;
-  const lyricCues = useMemo<LyricCue[]>(() => parseSrt(lyricsText || activeTrack?.lyricsSrt || ""), [activeTrack?.lyricsSrt, lyricsText]);
+  const lyricCues = useMemo<LyricCue[]>(() => parseLyrics(lyricsText || activeTrack?.lyricsSrt || ""), [activeTrack?.lyricsSrt, lyricsText]);
   const activeLyric = useMemo(
     () => nativeAvailable
       ? computeCurrentLyric(lyricCues, activeCurrentTime, currentDuration)
@@ -3243,7 +3244,13 @@ export default function MobilePage() {
                         onClick={() => void seekMobileTrack(cue.start)}
                       >
                         <span>{formatTime(cue.start)}</span>
-                        <strong>{cue.text}</strong>
+                        <strong>
+                          {active && cue.words?.length ? (
+                            <LyricWords text={cue.text} words={cue.words} time={activeCurrentTime} playing={activeIsPlaying} rate={activePitch} />
+                          ) : (
+                            cue.text
+                          )}
+                        </strong>
                       </button>
                     );
                   })}
@@ -3257,7 +3264,11 @@ export default function MobilePage() {
                 </div>
               ) : (
                 <p className="mobile-farreo__lyrics-preview">
-                  {activeLyric?.text || (lyricCues.length > 0 || activeTrack.staticLyrics ? "Lyrics disponibles" : "Sin lyrics disponibles")}
+                  {activeLyric?.state === "active" && activeLyric.words?.length ? (
+                    <LyricWords key={activeLyric.id} text={activeLyric.text} words={activeLyric.words} time={activeCurrentTime} playing={activeIsPlaying} rate={activePitch} />
+                  ) : (
+                    activeLyric?.text || (lyricCues.length > 0 || activeTrack.staticLyrics ? "Lyrics disponibles" : "Sin lyrics disponibles")
+                  )}
                 </p>
               )}
             </article>

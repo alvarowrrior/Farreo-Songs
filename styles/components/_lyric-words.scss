@@ -1,0 +1,59 @@
+// Letras ultradinamicas (components/LyricWords.tsx): con tiempos por palabra,
+// la que suena se ilumina mas que el resto de la linea. Sin tiempos por
+// palabra la linea se pinta igual que siempre.
+
+.farreo-lyric-words {
+  display: inline;
+}
+
+.farreo-lyric-word {
+  // Color base de la linea; solo cambia el brillo.
+  transition: opacity 160ms ease, text-shadow 200ms ease, filter 200ms ease;
+
+  &[data-word="next"] {
+    opacity: 0.55;
+  }
+
+  &[data-word="sung"] {
+    opacity: 0.85;
+  }
+
+  &[data-word="now"] {
+    opacity: 1;
+    // Mas brillo al empezar la palabra y se suaviza mientras dura.
+    text-shadow:
+      0 0 calc(14px - var(--word-progress, 0) * 6px) rgba(255, 255, 255, 0.75),
+      0 1px 12px rgba(0, 0, 0, 0.35);
+    filter: brightness(1.15);
+  }
+}
+
+// Efecto experimental al ritmo (LyricsDisplay con los beats del chart de Ritmo):
+// --beat va de 1 (justo en el golpe) a 0. Muy sutil a proposito.
+.playlist-admin__lyrics-bar[data-beat] .playlist-admin__lyrics-window {
+  transform: scale(calc(1 + var(--beat, 0) * 0.022));
+  transform-origin: center;
+  will-change: transform;
+}
+
+.playlist-admin__lyrics-bar[data-beat] .playlist-admin__lyrics-line:not(.playlist-admin__lyrics-line--leaving) {
+  text-shadow:
+    0 0 calc(var(--beat, 0) * 16px) rgba(255, 255, 255, calc(var(--beat, 0) * 0.45)),
+    0 1px 12px rgba(0, 0, 0, 0.35);
+}
+
+.playlist-admin__lyrics-bar[data-beat]::after {
+  // Linea fina en el borde de arriba que respira con el compas (mas en el primer tiempo).
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, calc(var(--beat, 0) * var(--beat-accent, 0.35))), transparent);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .playlist-admin__lyrics-bar[data-beat] .playlist-admin__lyrics-window {
+    transform: none;
+  }
+}

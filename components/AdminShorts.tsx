@@ -60,7 +60,7 @@ import {
   type MusicTrack,
 } from "@/components/MusicPlayerProvider";
 import { getMediaUrl } from "@/lib/radioApi";
-import { computeCurrentLyric, parseSrt } from "@/lib/lyrics";
+import { computeCurrentLyric, hasWordTimings, parseSrt } from "@/lib/lyrics";
 import {
   claimAdminShort,
   getAdminShortSong,
@@ -347,6 +347,7 @@ export default function AdminShorts() {
   const [refreshingSong, setRefreshingSong] = useState(false);
   const [downloadingAudio, setDownloadingAudio] = useState(false);
   const [dynamicFileLineCount, setDynamicFileLineCount] = useState<number | null>(null);
+  const [dynamicFileWordTimings, setDynamicFileWordTimings] = useState(false);
   const [totalEligible, setTotalEligible] = useState(0);
   const [lockedCount, setLockedCount] = useState(0);
   const [changingVersion, setChangingVersion] = useState(false);
@@ -687,7 +688,7 @@ export default function AdminShorts() {
     ) {
       setNotice({
         type: "error",
-        text: "Para aplicar lyrics dinámicas, sube un SRT/VTT o créalas primero en el editor.",
+        text: "Para aplicar lyrics dinámicas, sube un SRT, VTT o LRC o créalas primero en el editor.",
       });
       return null;
     }
@@ -866,8 +867,8 @@ export default function AdminShorts() {
   const chooseDynamicLyricsFile = async (file: File | null) => {
     if (!file || !draft) return;
     const lower = file.name.toLowerCase();
-    if (!lower.endsWith(".srt") && !lower.endsWith(".vtt")) {
-      setNotice({ type: "error", text: "Las lyrics dinámicas deben ser un .srt o .vtt." });
+    if (!lower.endsWith(".srt") && !lower.endsWith(".vtt") && !lower.endsWith(".lrc")) {
+      setNotice({ type: "error", text: "Las lyrics dinámicas deben ser un .srt, .vtt o .lrc." });
       return;
     }
     if (file.size > 2 * 1024 * 1024) {
@@ -875,8 +876,10 @@ export default function AdminShorts() {
       return;
     }
     const text = await file.text().catch(() => "");
-    const lineCount = parseSrt(text).length;
+    const cues = parseSrt(text);
+    const lineCount = cues.length;
     setDynamicFileLineCount(lineCount);
+    setDynamicFileWordTimings(hasWordTimings(cues));
     setDraft({
       ...draft,
       lyricsMode: "dynamic",
@@ -990,10 +993,12 @@ export default function AdminShorts() {
   const selectedThemeNames = currentSong
     ? (draft?.themeIds || []).map((id) => themeNames.get(id)).filter((value): value is string => Boolean(value))
     : [];
-  const currentDynamicLineCount = useMemo(
-    () => parseSrt(currentSong?.lyricsSrt).length,
+  const currentDynamicCues = useMemo(
+    () => parseSrt(currentSong?.lyricsSrt),
     [currentSong?.lyricsSrt],
   );
+  const currentDynamicLineCount = currentDynamicCues.length;
+  const currentDynamicWordTimings = hasWordTimings(currentDynamicCues);
   const hasDynamicLyrics = draft?.lyricsMode === "dynamic";
   const hasStaticLyrics = draft?.lyricsMode === "static";
   const progress = songs.length > 0 ? Math.min(100, (passedIds.size / songs.length) * 100) : 100;
@@ -1296,17 +1301,17 @@ export default function AdminShorts() {
                               </strong>
                               <small>
                                 {draft.dynamicLyricsFile
-                                  ? `${dynamicFileLineCount ?? 0} líneas detectadas en el archivo`
+                                  ? `${dynamicFileLineCount ?? 0} líneas detectadas en el archivo${dynamicFileWordTimings ? " — ultradinámicas (con tiempos por palabra)" : ""}`
                                   : currentSong.lyricsSrt
-                                    ? `${currentDynamicLineCount} líneas sincronizadas`
-                                    : "Sube un SRT/VTT o abre el editor para crearlas desde cero."}
+                                    ? `${currentDynamicLineCount} líneas sincronizadas${currentDynamicWordTimings ? " — ultradinámicas (con tiempos por palabra)" : ""}`
+                                    : "Sube un SRT, VTT o LRC o abre el editor para crearlas desde cero."}
                               </small>
                             </div>
                           </div>
 
                           <div className={styles.lyricsToolRow}>
                             <button className={styles.lyricsUploadButton} onClick={() => lyricsInputRef.current?.click()}>
-                              <PlusIcon size={16} /> {draft.dynamicLyricsFile ? "Cambiar SRT/VTT" : "Subir SRT/VTT"}
+                              <PlusIcon size={16} /> {draft.dynamicLyricsFile ? "Cambiar SRT/VTT/LRC" : "Subir SRT/VTT/LRC"}
                             </button>
                             <button onClick={() => void downloadCurrentSong()} disabled={downloadingAudio} title="Descargar el audio para preparar las lyrics">
                               <DownloadIcon size={16} /> {downloadingAudio ? "Descargando..." : "MP3"}
@@ -1321,7 +1326,7 @@ export default function AdminShorts() {
                           <input
                             ref={lyricsInputRef}
                             type="file"
-                            accept=".srt,.vtt,text/vtt,application/x-subrip"
+                            accept=".srt,.vtt,.lrc,text/vtt,application/x-subrip"
                             hidden
                             onChange={(event) => void chooseDynamicLyricsFile(event.target.files?.[0] || null)}
                           />
