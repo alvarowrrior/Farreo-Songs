@@ -719,11 +719,7 @@ function createSongThemeStore({ storage, songsDirectory }) {
 
         async function publicSongData() {
             const songs = await listAllSongs(true);
-            const hidden = await (await getDb()).collection(HIDDEN_SONGS_COLLECTION).get();
-            const hiddenIds = new Set(hidden.docs.flatMap(doc => {
-                const songId = doc.data() && doc.data().songId;
-                return [doc.id, songId].filter(Boolean).map(String);
-            }));
+            const hiddenIds = await require('./hiddenSongsLive').getHiddenSongsLive().hiddenSongIds(getDb);
 
             return songs
                 .filter(song => !hiddenIds.has(song.id))

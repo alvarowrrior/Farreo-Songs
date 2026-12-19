@@ -2125,28 +2125,10 @@ app.get('/admin/song-analysis/report', albumApi.requireAdmin, async (req, res, n
 // ==========================================
 const { createRitmoCharts } = require('./ritmoCharts');
 
-// Canciones ocultas (coleccion hiddenSongs). Cache corta: ocultar una cancion
-// se nota en segundos. Si Firestore falla se propaga el error y la ruta
-// responde 500: nunca se trata una cancion como visible por defecto.
-const ritmoHiddenCache = { ids: null, expiresAt: 0, pending: null };
-function ritmoHiddenSongIds() {
-    if (ritmoHiddenCache.ids && ritmoHiddenCache.expiresAt > Date.now()) return Promise.resolve(ritmoHiddenCache.ids);
-    if (ritmoHiddenCache.pending) return ritmoHiddenCache.pending;
-    ritmoHiddenCache.pending = (async () => {
-        const db = await getFirebaseAdminDb();
-        const snap = await db.collection('hiddenSongs').get();
-        const ids = new Set();
-        snap.docs.forEach(doc => {
-            ids.add(doc.id);
-            const songId = doc.data()?.songId;
-            if (songId) ids.add(String(songId));
-        });
-        ritmoHiddenCache.ids = ids;
-        ritmoHiddenCache.expiresAt = Date.now() + 15_000;
-        return ids;
-    })().finally(() => { ritmoHiddenCache.pending = null; });
-    return ritmoHiddenCache.pending;
-}
+// Canciones ocultas: la misma escucha en vivo que el resto del servidor
+// (hiddenSongsLive.js). Si Firestore falla sin datos previos, la ruta responde
+// 500: nunca se trata una cancion como visible por defecto.
+const ritmoHiddenSongIds = () => require('./hiddenSongsLive').getHiddenSongsLive().hiddenSongIds(getFirebaseAdminDb);
 const ritmoCharts = createRitmoCharts({
     storageDir: BASE_DIR,
     audiosDir: AUDIOS_DIR,

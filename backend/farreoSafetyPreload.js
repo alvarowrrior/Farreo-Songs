@@ -47,7 +47,6 @@ const stats = {
 const state = {
   albumDocs: { expiresAt: 0, pending: null, items: null },
   albumIndex: { expiresAt: 0, pending: null, bySongId: null },
-  hiddenSongs: { expiresAt: 0, pending: null, ids: null },
   userFollows: new Map(),
   userFollowsPending: new Map(),
   progress: new Map(),
@@ -624,32 +623,11 @@ async function loadAlbumSongIndex() {
   return request;
 }
 
+// Una sola escucha en vivo para todo el proceso (hiddenSongsLive.js): antes se
+// releia la coleccion entera cada 15 s.
 async function hiddenSongIds() {
-  if (state.hiddenSongs.ids && state.hiddenSongs.expiresAt > Date.now()) {
-    stats.hiddenSongsCacheHits += 1;
-    return state.hiddenSongs.ids;
-  }
-  if (state.hiddenSongs.pending) {
-    stats.hiddenSongsCacheHits += 1;
-    return state.hiddenSongs.pending;
-  }
-
-  stats.hiddenSongsCacheMisses += 1;
-  const request = (async () => {
-    const db = await getDb();
-    const snap = await db.collection('hiddenSongs').get();
-    const ids = new Set();
-    snap.docs.forEach((doc) => {
-      ids.add(doc.id);
-      const songId = doc.data()?.songId;
-      if (songId) ids.add(String(songId));
-    });
-    state.hiddenSongs.ids = ids;
-    state.hiddenSongs.expiresAt = Date.now() + 15_000;
-    return ids;
-  })().finally(() => { state.hiddenSongs.pending = null; });
-  state.hiddenSongs.pending = request;
-  return request;
+  stats.hiddenSongsCacheHits += 1;
+  return require('./hiddenSongsLive').getHiddenSongsLive().hiddenSongIds(getDb);
 }
 
 async function userAlbumFollows(uid) {
@@ -1465,6 +1443,18 @@ function installSafety(app) {
   // This intentionally contains only compact list metadata: lyrics and advanced
   // cover payloads are fetched lazily for the single song the user decides to
   // play. Hidden songs are removed server-side before this response is built.
+  // Ids de canciones ocultas para la web: salen de la escucha en vivo del
+  // servidor, asi cada navegador no lee la coleccion de Firestore por su cuenta.
+  app.get('/hidden-songs', async (req, res, next) => {
+    try {
+      const ids = await hiddenSongIds();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ids: [...ids] });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get('/theme-discovery', async (req, res, next) => {
     try {
       const isAdmin = Boolean(await adminUser(req));
@@ -1993,7 +1983,7 @@ function installSafety(app) {
         caches: {
           albumDocs: state.albumDocs.items?.length || 0,
           indexedSongs: state.albumIndex.bySongId?.size || 0,
-          hiddenSongs: state.hiddenSongs.ids?.size || 0,
+          hiddenSongs: require('./hiddenSongsLive').getHiddenSongsLive().stats(),
           responseEntries: state.responseCache.size,
           userFollowEntries: state.userFollows.size,
           progressEntries: state.progress.size,

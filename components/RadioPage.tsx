@@ -55,7 +55,7 @@ type InsertChoice = "last" | "next" | "now";
 type PlaylistChoice =
   | { kind: "private"; id: string; name: string; count: number; iconUrl?: string | null }
   | { kind: "global"; id: string; name: string; count: number; iconUrl?: string | null }
-  | { kind: "album"; id: string; name: string; count: number; entryIds: string[]; iconUrl?: string | null }
+  | { kind: "album"; id: string; name: string; count: number; iconUrl?: string | null }
   | { kind: "external"; id: string; name: string; count: number; url: string; iconUrl?: string | null };
 type SelectedRadioItem =
   | { type: "song"; song: ApiSong }
@@ -140,7 +140,7 @@ export default function RadioPage() {
   const displaySongRef = useRef<(id: string) => boolean>(() => true);
   const [globalPlaylists, setGlobalPlaylists] = useState<ApiPlaylistInfo[]>([]);
   const [privatePlaylists, setPrivatePlaylists] = useState<PrivatePlaylist[]>([]);
-  const [availableAlbums, setAvailableAlbums] = useState<Array<{ id: string; name: string; count: number; entryIds: string[] }>>([]);
+  const [availableAlbums, setAvailableAlbums] = useState<Array<{ id: string; name: string; count: number; iconUrl?: string | null }>>([]);
   const [songQuery, setSongQuery] = useState("");
   const [playlistQuery, setPlaylistQuery] = useState("");
   const [resolvedUrlPlaylist, setResolvedUrlPlaylist] = useState<PlaylistChoice | null>(null);
@@ -209,12 +209,11 @@ export default function RadioPage() {
         ]);
         setSongs(songData);
         setGlobalPlaylists(playlistData);
-        const albumDetails = await Promise.all(albumCards.map((album) => getAlbum(album.id).catch(() => null)));
-        setAvailableAlbums(albumDetails.flatMap((album) => {
-          if (!album) return [];
-          const entries = album.tracks.filter((entry) => entry.song && (entry.state === "revealed" || entry.state === "normal"));
-          return entries.length > 0 ? [{ id: album.id, name: album.nombre, count: entries.length, entryIds: entries.map((entry) => entry.entryId), iconUrl: album.iconUrl }] : [];
-        }));
+        // Solo las tarjetas: el detalle (pistas jugables) se pide al anadir el
+        // album, no el de todos al abrir la pagina (lecturas de Firestore).
+        setAvailableAlbums(albumCards.filter((album) => album.numCanciones > 0).map((album) => ({
+          id: album.id, name: album.nombre, count: album.numCanciones, iconUrl: album.iconUrl,
+        })));
       } catch {
         setMessage({ type: "error", text: "No se pudo cargar el catalogo." });
       }
@@ -409,11 +408,14 @@ export default function RadioPage() {
     const shuffle = playlistShuffle;
 
     if (playlist.kind === "album") {
-      runRadioAction(() => addAlbumToRadio<RadioState>(playlist.id, {
-        entryIds: playlist.entryIds,
-        shuffle,
-        ...addOptions(),
-      }));
+      runRadioAction(async () => {
+        const album = await getAlbum(playlist.id);
+        const entryIds = album.tracks
+          .filter((entry) => entry.song && (entry.state === "revealed" || entry.state === "normal"))
+          .map((entry) => entry.entryId);
+        if (!entryIds.length) throw new Error("Este álbum aún no tiene canciones disponibles para la radio.");
+        return addAlbumToRadio<RadioState>(playlist.id, { entryIds, shuffle, ...addOptions() });
+      });
       return;
     }
 

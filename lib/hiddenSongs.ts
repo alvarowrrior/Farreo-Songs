@@ -9,6 +9,7 @@ import {
   type QuerySnapshot,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { MUSIC_API_URL } from "@/lib/radioApi";
 
 const COLLECTION = "hiddenSongs";
 const CACHE_TTL_MS = 60_000;
@@ -73,8 +74,15 @@ export async function listHiddenSongIds(force = false): Promise<string[]> {
     return pendingHiddenIds.then((ids) => [...ids]);
   }
 
-  const request = getDocs(collection(db, COLLECTION))
-    .then((snapshot) => rememberHiddenIds(hiddenIdsFromSnapshot(snapshot)))
+  // El servidor tiene la lista en memoria (escucha en vivo): no cuesta lecturas
+  // de Firestore. Solo si no responde se lee Firestore directamente.
+  const request = fetch(`${MUSIC_API_URL}/hidden-songs`, { cache: "no-store" })
+    .then(async (response) => {
+      const data = (await response.json()) as { ids?: unknown };
+      if (!response.ok || !Array.isArray(data.ids)) throw new Error("Sin lista de ocultas");
+      return rememberHiddenIds(data.ids.filter((id): id is string => typeof id === "string"));
+    })
+    .catch(() => getDocs(collection(assertDb(), COLLECTION)).then((snapshot) => rememberHiddenIds(hiddenIdsFromSnapshot(snapshot))))
     .finally(() => {
       if (pendingHiddenIds === request) pendingHiddenIds = null;
     });

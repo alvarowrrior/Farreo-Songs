@@ -174,10 +174,35 @@ function registerAlbumRoutes({
         };
     }
 
+    // Pistas de cada album en memoria: leerlas cuesta una lectura por pista
+    // (~40 por album) y solo cambian cuando un admin edita el album, que pasa
+    // por este mismo servidor y vacia la cache (ver el app.use de abajo).
+    const TRACKS_TTL_MS = 30 * 60_000;
+    const tracksCache = new Map(); // albumId -> { expiresAt, entries | pending }
+
     async function albumTracks(albumRef) {
-        const snap = await albumRef.collection('tracks').orderBy('position', 'asc').get();
-        return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        const cached = tracksCache.get(albumRef.id);
+        if (cached && cached.expiresAt > Date.now()) {
+            const entries = await cached.value;
+            return entries.map(entry => ({ ...entry }));
+        }
+        const value = albumRef.collection('tracks').orderBy('position', 'asc').get()
+            .then(snap => snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        tracksCache.set(albumRef.id, { expiresAt: Date.now() + TRACKS_TTL_MS, value });
+        try {
+            return (await value).map(entry => ({ ...entry }));
+        } catch (error) {
+            tracksCache.delete(albumRef.id);
+            throw error;
+        }
     }
+
+    // Cualquier cambio de admin en albumes (crear, editar, pistas, orden,
+    // borrar) vacia la cache de pistas al terminar.
+    app.use('/admin/albums', (req, res, next) => {
+        if (req.method !== 'GET') res.on('finish', () => tracksCache.clear());
+        next();
+    });
 
     const releaseTimerKey = (albumId, entryId) => `${albumId}:${entryId}`;
 
