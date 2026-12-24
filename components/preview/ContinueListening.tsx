@@ -15,6 +15,9 @@ import type { ActTarget, HomePlayer } from "./useStageActs";
 import styles from "./ContinueListening.module.scss";
 
 const GREETING = ["Buenos días", "Buenas tardes", "Buenas noches"];
+/** Con menos listas propias que estas, se completa con otras para que el hueco nunca quede vacío. */
+const MIN = 3;
+export interface FillList { source: MusicPlaylistSource; iconUrl?: string | null; count: number }
 interface Box { left: number; top: number; width: number; height: number }
 
 /** Reparte una fila entre varias según su peso, sin que ninguna se quede en nada. */
@@ -44,8 +47,10 @@ function arrange(list: RankedRecent[], phone: boolean): Box[] {
   ];
 }
 
-export default function ContinueListening({ player, isVisible, ready, phone = false, onOpen, menuProps }: {
+export default function ContinueListening({ player, fill, isVisible, ready, phone = false, onOpen, menuProps }: {
   player: HomePlayer;
+  /** Por orden de preferencia. */
+  fill: FillList[];
   isVisible: (songId: string) => boolean;
   /** Hasta saber qué está oculto no se enseña ninguna canción. */
   ready: boolean;
@@ -54,9 +59,15 @@ export default function ContinueListening({ player, isVisible, ready, phone = fa
   menuProps: (source: MusicPlaylistSource, play: () => void) => HTMLAttributes<HTMLElement>;
 }) {
   // La última ya está arriba, en el escenario.
-  const recents = useRecents().slice(1);
-  if (recents.length === 0) return null;
-  const ranked = rankRecents(recents, 5);
+  const recents = useRecents();
+  const mine = recents.slice(1);
+  const known = new Set(recents.map(({ source }) => `${source.type}:${source.id}`));
+  const ranked: (RankedRecent & { count?: number })[] = [
+    ...(mine.length > 0 ? rankRecents(mine, 5) : []),
+    ...fill.filter(({ source }) => !known.has(`${source.type}:${source.id}`)).slice(0, Math.max(0, MIN - mine.length))
+      .map(({ source, iconUrl, count }) => ({ item: { source, trackId: "", trackName: "", iconUrl: iconUrl ?? null, at: 0 }, weight: 0.3, why: null, count })),
+  ];
+  if (ranked.length === 0) return null;
   const boxes = arrange(ranked, phone);
   // Siempre en el mismo orden en el documento: si un nodo cambia de sitio, su transición se corta.
   const tiles = ranked.map((entry, index) => ({ ...entry, box: boxes[index], lead: index === 0 }))
@@ -65,14 +76,14 @@ export default function ContinueListening({ player, isVisible, ready, phone = fa
   return (
     <section className={styles.section} data-phone={phone || undefined} aria-labelledby="farreo-continue">
       <h2 id="farreo-continue">{GREETING[dayPart()]}</h2>
-      <p>Sigue por donde ibas</p>
+      <p>{mine.length > 0 ? "Sigue por donde ibas" : "Para ponerte algo"}</p>
       <div className={styles.table} data-rows={!phone && ranked.length < 3 ? 1 : 2}>
-        {tiles.map(({ item, box, why, lead }) => {
+        {tiles.map(({ item, box, why, lead, count }) => {
           const { source } = item;
           const active = player.source?.id === source.id && player.source.type === source.type;
           const playing = active && player.playing;
           const shown = ready && isVisible(item.trackId);
-          const play = () => player.playList(source, item.trackId);
+          const play = () => player.playList(source, item.trackId || undefined);
           return (
             <article
               key={`${source.type}:${source.id}`}
@@ -87,10 +98,10 @@ export default function ContinueListening({ player, isVisible, ready, phone = fa
                 <SongArtwork src={shown ? item.iconUrl : null} sizes={lead ? "380px" : "190px"} className={styles.art} />
                 <OpenTarget target={{ type: "list", source }} onOpen={onOpen} className={styles.open}>
                   <strong>{source.name}</strong>
-                  <small>{shown ? `${playing ? "Suena" : "Ibas por"} ${item.trackName}` : "Sigue donde la dejaste"}</small>
+                  <small>{count !== undefined ? `${count} canciones` : shown ? `${playing ? "Suena" : "Ibas por"} ${item.trackName}` : "Sigue donde la dejaste"}</small>
                   {why && <small className={styles.why}>{why}</small>}
                 </OpenTarget>
-                <button type="button" className={styles.play} onClick={play} aria-label={playing ? `Pausar ${source.name}` : `Seguir con ${source.name}`}>
+                <button type="button" className={styles.play} onClick={play} aria-label={playing ? `Pausar ${source.name}` : `${count === undefined ? "Seguir con" : "Reproducir"} ${source.name}`}>
                   <PlayGlyph loading={player.loadingId === source.id} playing={playing} size={lead ? 22 : 18} />
                 </button>
               </div>

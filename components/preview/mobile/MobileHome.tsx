@@ -48,6 +48,8 @@ export default function MobileHome({ data, songs, ready, isVisible, albums, own,
     .sort((a, b) => songCreatedAtMs(b) - songCreatedAtMs(a)), [isVisible, ready, songs]);
   const stage = useStageActs({ data, newest: visible[0] ?? null, albums, isVisible, ready, settled: songs.length > 0, player, sourceOfWeekly });
 
+  const fill = [...own, ...globals, ...albumCards].flatMap(({ id, name, kind, iconUrl, count, revelationEnabled }) => (
+    kind === "recommendation" || count === 0 || revelationEnabled ? [] : [{ source: { id, name, type: kind }, iconUrl, count }]));
   const listMenu = (source: MusicPlaylistSource) => listProps({ id: source.id, name: source.name, kind: source.type as ListKind, count: 0 });
 
   return (
@@ -55,7 +57,7 @@ export default function MobileHome({ data, songs, ready, isVisible, albums, own,
       <MobileStage stage={stage} playback={playback} onOpen={onOpen} songProps={songProps} />
       <div className={styles.blocks}>
         <RevealAlbums albums={albums} player={player} isVisible={isVisible} ready={ready} viewer={viewer} onOpen={onOpen} menuProps={listMenu} />
-        <ContinueListening phone player={player} isVisible={isVisible} ready={ready} onOpen={onOpen} menuProps={listMenu} />
+        <ContinueListening phone player={player} fill={fill} isVisible={isVisible} ready={ready} onOpen={onOpen} menuProps={listMenu} />
         <WeeklyPicks stage={stage} onOpen={onOpen} menuProps={({ source }) => (source?.type === "album" ? listMenu(source) : {})} />
       </div>
       <MobileShelf own={own} globals={globals} albums={albumCards} player={player} signedIn={signedIn} onOpen={onOpenList} onCreate={onCreate} onSignIn={onSignIn} listProps={listProps} />

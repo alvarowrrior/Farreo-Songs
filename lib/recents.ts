@@ -28,9 +28,9 @@ let items: RecentItem[] = EMPTY;
 
 const storageKey = () => `farreo-recents-v1:${auth?.currentUser?.uid || "guest"}`;
 
-function read(): RecentItem[] {
+function read(fresh = false): RecentItem[] {
   const key = storageKey();
-  if (key === loadedKey) return items;
+  if (key === loadedKey && !fresh) return items;
   loadedKey = key;
   try {
     const value = JSON.parse(window.localStorage.getItem(key) || "[]");
@@ -74,7 +74,8 @@ export function rankRecents(list: RecentItem[], limit: number, now = Date.now())
 
 export function recordRecent(source: MusicPlaylistSource | null, track: MusicTrack | null) {
   if (!source || !track || !["global", "private", "album"].includes(source.type)) return;
-  const last = read().find((item) => item.source.id === source.id && item.source.type === source.type);
+  // De nuevo del disco: otra pestaña ha podido apuntar listas que aquí no se conocen, y se perderían.
+  const last = read(true).find((item) => item.source.id === source.id && item.source.type === source.type);
   const now = Date.now();
   const heat = fadedHeat(last, now);
   // Pausar y seguir con la misma canción no cuenta como otra.
@@ -89,11 +90,20 @@ export function recordRecent(source: MusicPlaylistSource | null, track: MusicTra
   listeners.forEach((listener) => listener());
 }
 
+const onOtherTab = (event: StorageEvent) => {
+  if (event.key !== loadedKey) return;
+  read(true);
+  listeners.forEach((listener) => listener());
+};
 const subscribe = (listener: () => void) => {
+  if (listeners.size === 0) window.addEventListener("storage", onOtherTab);
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) window.removeEventListener("storage", onOtherTab);
+  };
 };
 
 export function useRecents(): RecentItem[] {
-  return useSyncExternalStore(subscribe, read, () => EMPTY);
+  return useSyncExternalStore(subscribe, () => read(), () => EMPTY);
 }

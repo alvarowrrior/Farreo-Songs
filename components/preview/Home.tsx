@@ -34,12 +34,12 @@ export default function Home() {
   const [failed, setFailed] = useState(false);
   const [albums, setAlbums] = useState<AlbumCard[]>([]);
   const [albumsReady, setAlbumsReady] = useState(false);
-  const [playlists, setPlaylists] = useState<ApiPlaylistInfo[]>([]);
+  const [playlists, setPlaylists] = useState<ApiPlaylistInfo[] | null>(null);
 
   useEffect(() => {
     let active = true;
     getCatalogue().then((value) => { if (active) setSongs(value); }).catch(() => { if (active) setFailed(true); });
-    radioGet<ApiPlaylistInfo[]>("/playlists").then((value) => { if (active) setPlaylists(value); }).catch(() => undefined);
+    radioGet<ApiPlaylistInfo[]>("/playlists").then((value) => { if (active) setPlaylists(value); }).catch(() => { if (active) setPlaylists([]); });
     return () => { active = false; };
   }, []);
 
@@ -58,8 +58,16 @@ export default function Home() {
     .filter((song) => isVisible(song.id))
     .sort((a, b) => songCreatedAtMs(b) - songCreatedAtMs(a)), [hiddenLoading, isVisible, songs]);
 
-  const settled = !recommendations.loading && albumsReady && (failed || songs.length > 0);
+  const settled = !recommendations.loading && albumsReady && playlists !== null && (failed || songs.length > 0);
   const stage = useStageActs({ data: recommendations.data, newest: visible[0] ?? null, albums, isVisible, ready: !hiddenLoading, settled, player });
+  // Primero lo que se sigue o se ha abierto hace poco.
+  const shelf = albums.filter((album) => !album.revelationEnabled);
+  const touched = (album: AlbumCard) => Number(Boolean(album.isFollowing)) + Number(Boolean(album.lastOpenedAt));
+  const fill = [
+    ...shelf.filter(touched).sort((a, b) => touched(b) - touched(a) || (b.lastOpenedAt ?? "").localeCompare(a.lastOpenedAt ?? "")).map((item) => ({ type: "album" as const, item })),
+    ...(playlists ?? []).map((item) => ({ type: "global" as const, item })),
+    ...shelf.filter((album) => !touched(album)).map((item) => ({ type: "album" as const, item })),
+  ].map(({ type, item }) => ({ source: { id: item.id, name: item.nombre, type }, iconUrl: item.iconUrl, count: item.numCanciones }));
   const listMenu = (source: MusicPlaylistSource, playList: () => void) => ({ onContextMenu: (event: MouseEvent) => openListMenu(event, source, { play: playList }) });
 
   return (
@@ -68,12 +76,12 @@ export default function Home() {
       <div className={styles.body} data-waiting={!stage.open || undefined}>
         <RevealAlbums albums={albums} player={player} isVisible={isVisible} ready={!hiddenLoading && authReady} viewer={viewer} menuProps={listMenu} />
         <div className={styles.mine}>
-          <ContinueListening player={player} isVisible={isVisible} ready={!hiddenLoading} menuProps={listMenu} />
+          <ContinueListening player={player} fill={fill} isVisible={isVisible} ready={!hiddenLoading} menuProps={listMenu} />
           <WeeklyPicks stage={stage} menuProps={({ source, play: playAct, open }) => ({ onContextMenu: (event) => { if (source) openListMenu(event, source, { play: playAct, href: open && targetHref(open) || undefined }); } })} />
         </div>
         <HomeWall songs={visible} loading={!failed && (hiddenLoading || songs.length === 0)} player={player}
           menuProps={(track, playSong, source) => ({ onContextMenu: (event) => openSongMenu(event, track, { play: playSong, source }) })} />
-        <HomeShelf albums={albums.filter((album) => !album.revelationEnabled)} playlists={playlists} />
+        <HomeShelf albums={shelf} playlists={playlists ?? []} />
       </div>
       {menu}
     </main>

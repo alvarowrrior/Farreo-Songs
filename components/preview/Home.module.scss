@@ -145,7 +145,10 @@ main.home {
   // Al hueco se le restan 9cqi, lo que se salen las palabras al girar, crecer y latir: así el
   // fundido solo roza lo que sobra y no se come la última letra.
   --limit: 0px;
-  --lyrics-area: 58px calc(min(42cqi, 580px) * (1 - var(--tuck)) + (var(--limit) + 9cqi) * var(--tuck)) 0 calc(var(--u) * (23 + 9 * var(--tuck)));
+  --lyrics-area: 58px calc(min(42cqi, 580px) * (1 - var(--tuck)) + (var(--limit) + 9cqi) * var(--tuck)) 0 calc(var(--u) * 32);
+  // A la izquierda, lo mismo: el fundido acaba antes de donde empieza el hueco, con o sin panel.
+  --fade-from: calc(var(--u) * 19);
+  --fade-to: calc(var(--u) * 28);
   --fade-right: calc(30cqi * (1 - var(--tuck)) + (var(--limit) + 2.5cqi) * var(--tuck));
   --fade-end: calc(5cqi * (1 - var(--tuck)) + var(--limit) * var(--tuck));
   transition: --tuck var(--panel-time) var(--panel-ease), padding-top var(--panel-time) var(--panel-ease);
