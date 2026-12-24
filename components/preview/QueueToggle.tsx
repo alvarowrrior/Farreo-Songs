@@ -2,15 +2,13 @@
 
 import { ListMusicIcon } from "lucide-react";
 import { useMusicPlayer } from "@/components/MusicPlayerProvider";
-import { usePreview } from "@/lib/preview";
 import { setPanel, usePanel } from "@/lib/uiPanels";
 
-/** Botón «Cola» del reproductor (sustituye a la isla flotante). */
+/** Botón «Cola» del reproductor. */
 export default function QueueToggle() {
-  const enabled = usePreview();
   const open = usePanel("queue");
   const { playerMode } = useMusicPlayer();
-  if (!enabled || playerMode === "radio") return null;
+  if (playerMode === "radio") return null;
   return (
     <button
       type="button"

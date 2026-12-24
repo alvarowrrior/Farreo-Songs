@@ -10,8 +10,7 @@ import { downloadKey, isDownloadable, showDownloadNotice, useDownloads, type Dow
 import { auth } from "@/lib/firebase";
 import { followGlobalPlaylist, isFollowingGlobalPlaylist, unfollowGlobalPlaylist } from "@/lib/globalPlaylistFollows";
 import { listShareUrl, toggleListDownload } from "@/lib/listActions";
-import { SONG_NOTICE_EVENT, runNoRecommendAction, useNoRecommendIds } from "@/lib/noRecommend";
-import { isPreviewOn } from "@/lib/preview";
+import { runNoRecommendAction, useNoRecommendIds } from "@/lib/noRecommend";
 import { addSongToPrivatePlaylist, listOwnPrivatePlaylists, type PrivatePlaylist } from "@/lib/privatePlaylists";
 import { getMediaUrl, type RadioInsertAt } from "@/lib/radioApi";
 import { addListToRadio } from "@/lib/radioLists";
@@ -45,14 +44,9 @@ type Target = { x: number; y: number } & (
 
 const nothing = () => undefined;
 
-/** El aviso del rediseño; en «Actual», el de siempre. */
-const notify = (text: string, options?: { error?: boolean }) => {
-  if (isPreviewOn()) showDownloadNotice(text, options);
-  else window.dispatchEvent(new CustomEvent(SONG_NOTICE_EVENT, { detail: text }));
-};
 const report = (work: Promise<unknown>, done: string | null, failed: string) => void work.then(
-  () => { if (done) notify(done); },
-  (error: unknown) => notify(error instanceof Error && error.message ? error.message : failed, { error: true }),
+  () => { if (done) showDownloadNotice(done); },
+  (error: unknown) => showDownloadNotice(error instanceof Error && error.message ? error.message : failed, { error: true }),
 );
 const copy = (text: string | Promise<string>) =>
   report(Promise.resolve(text).then((value) => navigator.clipboard.writeText(value)), "Enlace copiado.", "No se pudo copiar el enlace.");
@@ -164,7 +158,7 @@ export function useItemMenu(onLeave?: () => void): {
       ...(signedIn ? [{
         label: noRecommendIds.has(track.id) ? "Volver a recomendar" : "No recomendar",
         icon: <ThumbsDownIcon size={15} />,
-        onSelect: () => runNoRecommendAction(track, notify),
+        onSelect: () => runNoRecommendAction(track, showDownloadNotice),
       }] : []),
       ...extra,
     ];
@@ -203,12 +197,11 @@ export function useItemMenu(onLeave?: () => void): {
         disabled: following === null,
         onSelect: () => report(follow(source, !following), following ? `Ya no sigues «${source.name}».` : `Sigues «${source.name}».`, "No se pudo actualizar el seguimiento."),
       }] : []),
-      // «Actual» no tiene dónde enseñar las descargas.
-      ...(isPreviewOn() ? [{
+      {
         label: downloaded ? "Quitar descarga" : "Descargar sin conexión",
         icon: downloaded ? <TrashIcon size={15} /> : <DownloadIcon size={15} />,
         onSelect: () => report(toggleListDownload(source, downloaded, isVisible), null, "No se pudo descargar la lista."),
-      }] : []),
+      },
     ];
   };
 

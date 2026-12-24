@@ -4,7 +4,7 @@ Los números de línea son los de `a4e40ba`.
 
 ## Estado
 
-El rediseño es la interfaz de todos desde el 24/12/2026 y ya no hay selector. En estas notas, «Actual» es la interfaz anterior: su código sigue en el repositorio porque el servidor aún pinta con ella el primer HTML (`lib/preview.ts`, `lib/previewBoot.ts`).
+El rediseño es la interfaz de todos desde el 24/12/2026. El código de la anterior ya no está: el servidor pinta el rediseño desde el primer HTML. `html[data-preview]` sigue marcando todas las páginas menos `/login` y `/offline`, porque de esa marca cuelgan los estilos nuevos. En estas notas, «Actual» es la interfaz anterior.
 
 ## Hecho
 
@@ -59,13 +59,14 @@ Todo cuelga de la misma marca (`data-preview`) y solo cambia la web: no hace fal
 - Tecla con una flecha de vuelta para devolver el pitch a 1 en la radio de PC, la de móvil y el reproductor del móvil. Solo sale cuando el pitch no es 1.
 - El panel de más información del móvil comparte estilos con el de PC.
 - **Clic derecho en PC:** un solo menú para canciones y listas (`useItemMenu.tsx`), en la portada y sus carteles, «Sigue por donde ibas», el muro, la estantería, el buscador, la biblioteca, la radio (plato, caja, cola y «Pon algo»), el reproductor de abajo y el panel derecho. La canción del día sin descubrir no tiene, para no destriparla.
-- Los menús contextuales se cierran si se desplaza lo que tienen debajo (`useCloseOnScroll.ts`), también en «Actual».
+- Los menús contextuales se cierran si se desplaza lo que tienen debajo (`useCloseOnScroll.ts`).
 - **Descubrir la canción del día:** escena de unos 4 s en PC y móvil (`RevealScene.tsx`, dibujo en `revealPainter.ts`). Un pentagrama y cientos de estelas cruzan de derecha a izquierda y arrancan la funda a trozos, que revolotean junto al vinilo y saltan con cada nota. Todos son los píxeles de la portada escondida: caen sobre el disco y la montan; en el golpe sale nítida, con el título. Sonido y dibujo leen la misma partitura (`lib/revealScore.ts`). Con movimiento reducido se revela sin escena.
 - **Panel derecho:** entra y sale deslizándose, y la página se recoloca con la misma curva (`--panel-time`). Se pliega desde un tirador que ocupa todo su borde izquierdo, con un clic o arrastrando; también arrastrando la portada o la cabecera (`usePanelDrag.ts`).
 - **Portada repetida:** si el panel está abierto y enseña la misma portada que Inicio, la funda se mete debajo del panel y deja el sitio al título y a la letra. Con el panel cerrado, o con la cola encima, vuelve.
-- **Colores que se funden:** todos los fondos teñidos por una portada usan `CoverGlow.tsx`: la nueva se funde sobre la anterior al cargar. El disco 3D espera a apagarse para cambiar de portada, también en «Actual».
+- **Colores que se funden:** todos los fondos teñidos por una portada usan `CoverGlow.tsx`: la nueva se funde sobre la anterior al cargar. El disco 3D espera a apagarse para cambiar de portada.
 - **Letra gigante en listas:** en playlists, álbumes y selecciones de PC, junto al título, si lo que suena sale de esa lista (`ListHero.tsx`). Al bajar vuelve la línea del reproductor. Se oculta por debajo de 1100 px, o de 1440 px con el panel de la canción abierto.
-- **Carga:** el servidor manda siempre el HTML de «Actual». `lib/previewBoot.ts` marca `<html>` antes de pintar y `_preview-boot.scss` enseña fondo oscuro y logo hasta que React arranca.
+- **Carga:** `lib/previewBoot.ts` marca `<html>` antes de pintar y `_preview-boot.scss` enseña fondo oscuro y logo hasta que React arranca. Hace falta aunque el HTML ya sea el del rediseño: la barra, el reproductor y el panel derecho dependen de lo guardado en el navegador, y sin la pantalla de carga se verían saltar.
+- **Escenario de Inicio al recargar:** espera a tener catálogo, álbumes y recomendaciones (2,5 s como mucho) y elige una sola vez, para no enseñar una canción y cambiarla enseguida (`useStageActs.ts`). Las ocultas se dan por desconocidas hasta saber quién eres (`useHiddenSongs.ts`).
 
 Las piezas están en `components/preview/mobile/` y se alimentan de lo que suena de verdad, sea el reproductor web o el nativo.
 
@@ -101,7 +102,7 @@ Reabrir la misma lista antes de 10 minutos tampoco escribe. Abrir un álbum ya n
 ## Deuda técnica
 
 - `songToTrack` y añadir listas a la radio ya están en un solo sitio (`lib/sourceTracks.ts`, `lib/radioLists.ts`). Quedan copias de `mapSongToTrack`, del modal de compartir y del editor de playlist.
-- El menú contextual de canción existe en `PlaylistSongTable`, `AlbumPlayer`, `AppSidebar` y `HomeRecommendations`. El nuevo, `components/preview/useSongMenu.tsx`, puede sustituirlos a todos cuando se publique el rediseño.
+- El menú contextual de canción existe todavía en `PlaylistSongTable` y `AlbumPlayer`, además del nuevo (`components/preview/useItemMenu.tsx`), que puede sustituirlos.
 - 13 archivos inyectan interfaz buscando elementos del DOM (`querySelector`, `MutationObserver`). Se rompen al cambiar el marcado.
 
 ## Qué se ha probado
@@ -118,6 +119,8 @@ Reabrir la misma lista antes de 10 minutos tampoco escribe. Abrir un álbum ya n
 - Fundido al pausar y reproducir (`lib/audioFade.ts`), en PC, móvil web y radio simulada: pulsaciones seguidas, volumen y cambio de canción a medio fundido. No llega al reproductor nativo de la APK ni a iPhone y iPad, que no dejan tocar el volumen.
 - Barra izquierda e isla de la radio, a cámara lenta y midiendo cada paso: nada cambia de línea ni de sitio al abrirse o quitarse.
 - **Rejillas al mover los paneles** (muro, temas, cartel, «Sigue por donde ibas» y buscador de la radio): mismas columnas y mismos cortes de línea en los cuatro estados de los paneles. Inicio, de 1300 a 2560 px; Radio, a 1600 y 1920. A mitad del muro la vista no se va de sitio (`useSteadyScroll.ts`).
+- **Arrastrar canciones a la cola** (`lib/songDrag.ts`, `components/preview/SongDragLayer.tsx`), en PC a 1600 px: desde playlist, álbum, muro, buscador, estadísticas, radio y reproductor de abajo; soltar en un puesto, al final y sobre «Sonando»; Escape, soltar fuera y perder el foco; cola cerrada (se asoma y se esconde) y abierta (se queda). La radio, con las órdenes interceptadas. Reordenar una playlist propia, forzando el permiso.
+- **Pitch de la radio** (`lib/useRadioPitchDraft.ts`): valor leído cada 4 ms tras soltar, con el servidor simulado tardando 350-400 ms, en PC y móvil.
 - `tsc` y `npm run build` sin errores.
 
 Sin probar: la APK, abrir la app sin red (el service worker solo funciona en producción) y todo lo que exige sesión iniciada, como las playlists propias y las seguidas.

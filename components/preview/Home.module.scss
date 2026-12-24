@@ -16,6 +16,8 @@ main.home {
   > * + * { margin-top: 52px; }
 }
 :global(body:has(.song-info-sidebar--open, .playback-queue-island)) .body { padding-right: var(--edge); }
+// Mientras se decide la portada, lo de abajo guarda su sitio sin verse; luego aparece ya colocado.
+.body, .phone { transition: opacity 260ms ease; &[data-waiting] { opacity: 0; } }
 .body, .phone { h2 { font-weight: 900; letter-spacing: -0.035em; line-height: 1; } }
 .body h2 { font-size: clamp(1.8rem, 2.6vw, 2.6rem); }
 // A la izquierda, lo que cambia con lo que se escucha; aparte, a la derecha, lo fijo de la semana.

@@ -22,7 +22,6 @@ import {
   setNativeOfflineBackend,
   type OfflinePlaylist,
 } from "@/lib/offlineStore";
-import { isPreviewOn } from "@/lib/preview";
 import type { ApiSong } from "@/lib/radioApi";
 
 export interface DownloadSource {
@@ -124,7 +123,7 @@ export function dismissDownloadNotice() {
 /** De dónde debe sonar una canción: el archivo descargado si existe; si no, la red. */
 export function playableUrl(track: Pick<MusicTrack, "id" | "url"> | null | undefined): string {
   if (!track?.url) return "";
-  return (isPreviewOn() && audioUrls.get(track.id)) || track.url;
+  return audioUrls.get(track.id) || track.url;
 }
 
 const setJob = (key: string, job: DownloadJob | null) => {
@@ -313,7 +312,7 @@ export async function getDownloadedList(source: Pick<DownloadSource, "id" | "typ
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
-  if (isPreviewOn()) void hydrate();
+  void hydrate();
   return () => { listeners.delete(listener); };
 };
 

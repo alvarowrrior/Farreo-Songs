@@ -1,39 +1,25 @@
 "use client";
 
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { TrashIcon, PlusIcon, ListMusicIcon, ArrowLeftIcon, LibraryIcon, SearchIcon, ShuffleIcon, ArrowRightIcon, Volume2Icon, VolumeXIcon, DicesIcon, PencilIcon, XIcon, ShareIcon, PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, LockIcon, GlobeIcon, Mic2Icon, RotateCcwIcon, EyeIcon, EyeOffIcon, Disc3Icon, HeartIcon } from "lucide-react";
+import { TrashIcon, PlusIcon, ListMusicIcon, ArrowLeftIcon, SearchIcon, ShuffleIcon, ArrowRightIcon, Volume2Icon, VolumeXIcon, DicesIcon, PencilIcon, XIcon, ShareIcon, PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, GlobeIcon, Mic2Icon, RotateCcwIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import { auth, isFirebaseConfigured } from "@/lib/firebase";
 import { MusicLyricsBar, PlayerProgressBar, useMusicPlayer } from "@/components/MusicPlayerProvider";
 import {
   addSongToPrivatePlaylist,
-  createPrivatePlaylist,
-  deletePrivatePlaylist,
   listOwnPrivatePlaylists,
-  removeSongFromPrivatePlaylist,
-  reorderPrivatePlaylistSongs,
-  updatePrivatePlaylist,
   type PrivatePlaylist,
-  type PrivatePlaylistVisibility,
 } from "@/lib/privatePlaylists";
-import { listFollowedGlobalPlaylists, unfollowGlobalPlaylist } from "@/lib/globalPlaylistFollows";
 import { useHiddenSongs } from "@/lib/useHiddenSongs";
 import PlaylistSongTable, { type PlaylistSongRow } from "@/components/PlaylistSongTable";
 import SongArtwork from "@/components/SongArtwork";
-import YouTubeSongImport from "@/components/YouTubeSongImport";
-import { lookupYoutubeTracks, youtubeSourceUrl } from "@/lib/youtubeTracks";
+import { youtubeSourceUrl } from "@/lib/youtubeTracks";
 import YouTubeSongAdminPanel from "@/components/YouTubeSongAdminPanel";
-import FarreoContextMenu, { type FarreoContextMenuItem } from "@/components/FarreoContextMenu";
 import { formatPlaylistDuration } from "@/lib/playlistDuration";
-import { playlistActivityTime } from "@/lib/playlistLibraryOrder";
-import { followAlbum, listAlbums, unfollowAlbum, type AlbumCard } from "@/lib/albums";
 import AlbumAdminPanel from "@/components/AlbumAdminPanel";
 import SongThemeSelector from "@/components/SongThemeSelector";
 import { createSongTheme, deleteSongTheme, listAdminSongs, listSongThemes, type SongTheme } from "@/lib/songThemes";
-import HomeRecommendations from "@/components/HomeRecommendations";
-import InfiniteHomeCarousel from "@/components/InfiniteHomeCarousel";
 
 const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "").split(",");
 
@@ -41,23 +27,6 @@ const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "").split(",");
 import { MUSIC_API_URL } from "@/lib/radioApi";
 
 const TUNNEL_URL = MUSIC_API_URL;
-
-const libraryCardGridPosition = (position: number, total: number) => {
-  const safePosition = Math.max(0, position);
-
-  if (total <= 8 || safePosition < 8) {
-    return {
-      gridColumn: (safePosition % 4) + 1,
-      gridRow: Math.floor(safePosition / 4) + 1,
-    };
-  }
-
-  const overflowPosition = safePosition - 8;
-  return {
-    gridColumn: Math.floor(overflowPosition / 2) + 5,
-    gridRow: (overflowPosition % 2) + 1,
-  };
-};
 
 const getMediaUrl = (url?: string | null) => {
   if (!url) return "";
@@ -122,40 +91,26 @@ interface ApiPlaylistInfo extends PlaylistInfo {
 }
 
 type Vista = "playlists" | "canciones";
-type PlaylistScope = "global" | "private";
-
-interface PlaylistLibraryProps {
-  adminMode?: boolean;
-}
-
-export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryProps) {
-  const router = useRouter();
+/** Panel de administración: canciones, álbumes y playlists globales. */
+export default function PlaylistLibrary() {
   const { isVisible, hiddenIds, hide, unhide } = useHiddenSongs();
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [isCheckingAuth, setIsCheckingAuth] = useState(adminMode);
-  const [isAuthorized, setIsAuthorized] = useState(!adminMode);
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [isAuthorized, setIsAuthorized] = useState(false);
 
   // Vista actual
   const [vista, setVista] = useState<Vista>("playlists");
   const [playlistActual, setPlaylistActual] = useState<string | null>(null);
-  const [playlistScope, setPlaylistScope] = useState<PlaylistScope>("global");
 
   // Playlists
   const [playlists, setPlaylists] = useState<PlaylistInfo[]>([]);
-  const [albums, setAlbums] = useState<AlbumCard[]>([]);
   const [privatePlaylists, setPrivatePlaylists] = useState<PrivatePlaylist[]>([]);
-  const [followedGlobalPlaylistIds, setFollowedGlobalPlaylistIds] = useState<string[]>([]);
-  const [followedGlobalActivity, setFollowedGlobalActivity] = useState<Map<string, string | null>>(new Map());
-  const [loadingPrivatePlaylists, setLoadingPrivatePlaylists] = useState(false);
   const [loadingPlaylists, setLoadingPlaylists] = useState(false);
   const [playlistEditorOpen, setPlaylistEditorOpen] = useState(false);
   const [editingPlaylist, setEditingPlaylist] = useState<PlaylistInfo | null>(null);
-  const [editingPrivatePlaylist, setEditingPrivatePlaylist] = useState<PrivatePlaylist | null>(null);
   const [playlistEditorName, setPlaylistEditorName] = useState("");
   const [playlistEditorIconFile, setPlaylistEditorIconFile] = useState<File | null>(null);
   const [playlistEditorIconPreview, setPlaylistEditorIconPreview] = useState("");
-  const [playlistEditorVisibility, setPlaylistEditorVisibility] = useState<PrivatePlaylistVisibility>("private");
-  const [playlistEditorKind, setPlaylistEditorKind] = useState<PlaylistScope>("global");
   const [savingPlaylist, setSavingPlaylist] = useState(false);
 
   // Todas las canciones de la BD (vista principal)
@@ -235,17 +190,9 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
   const [shareInternalLink, setShareInternalLink] = useState("");
   const [shareIsYouTube, setShareIsYouTube] = useState(false);
   const [copiedLink, setCopiedLink] = useState<'normal' | 'internal' | null>(null);
-  const [playlistContextMenu, setPlaylistContextMenu] = useState<{
-    x: number;
-    y: number;
-    items: FarreoContextMenuItem[];
-  } | null>(null);
-
   useEffect(() => {
     if (!auth) {
       loadPlaylists();
-      loadAlbums();
-      if (adminMode) setIsAuthorized(false);
       setIsCheckingAuth(false);
       return;
     }
@@ -253,20 +200,16 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
     const unsub = onAuthStateChanged(auth, (u) => {
       setCurrentUser(u);
       const authorized = Boolean(u?.email && ADMIN_EMAILS.includes(u.email));
-      if (adminMode) setIsAuthorized(authorized);
+      setIsAuthorized(authorized);
 
       loadPlaylists();
-      loadAlbums();
       if (u) {
         loadPrivatePlaylists(u.uid);
-        loadFollowedGlobalPlaylists(u.uid);
       } else {
         setPrivatePlaylists([]);
-        setFollowedGlobalPlaylistIds([]);
-        setFollowedGlobalActivity(new Map());
       }
 
-      if (adminMode && authorized) {
+      if (authorized) {
         loadEtiquetas();
         loadSongThemes();
         loadAllCanciones();
@@ -278,7 +221,7 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
     return () => unsub();
     // loadPlaylists/loadPrivatePlaylists are intentionally triggered from auth state changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adminMode]);
+  }, []);
 
 
   // Ocultar mensajes automáticamente después de 3 segundos
@@ -318,37 +261,9 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
     }
 
     try {
-      setLoadingPrivatePlaylists(true);
       setPrivatePlaylists(await listOwnPrivatePlaylists(ownerId));
     } catch {
       setMessage({ type: "error", text: "No se pudieron cargar tus playlists propias." });
-    } finally {
-      setLoadingPrivatePlaylists(false);
-    }
-  };
-
-  const loadFollowedGlobalPlaylists = async (ownerId = currentUser?.uid) => {
-    if (!ownerId) {
-      setFollowedGlobalPlaylistIds([]);
-      setFollowedGlobalActivity(new Map());
-      return;
-    }
-
-    try {
-      const followed = await listFollowedGlobalPlaylists(ownerId);
-      setFollowedGlobalPlaylistIds(followed.map((item) => item.playlistId));
-      setFollowedGlobalActivity(new Map(followed.map((item) => [item.playlistId, item.lastOpenedAt || item.followedAt])));
-    } catch {
-      setFollowedGlobalPlaylistIds([]);
-      setFollowedGlobalActivity(new Map());
-    }
-  };
-
-  const loadAlbums = async () => {
-    try {
-      setAlbums(await listAlbums());
-    } catch {
-      setAlbums([]);
     }
   };
 
@@ -383,14 +298,12 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
   const loadAllCanciones = async () => {
     try {
       setLoadingAllCanciones(true);
-      const data = adminMode
-        ? await listAdminSongs()
-        : await fetch(`${TUNNEL_URL}/canciones`).then(async res => res.ok ? res.json() : Promise.reject());
-      const absoluteData = data.map((item: PlaylistItem) => ({
+      const data = await listAdminSongs();
+      const absoluteData = data.map((item) => ({
         ...item,
         url: getMediaUrl(item.url)
       }));
-      setAllCanciones(absoluteData);
+      setAllCanciones(absoluteData as PlaylistItem[]);
     } catch {
       setMessage({ type: "error", text: "No se pudo cargar la lista de canciones." });
     } finally {
@@ -405,39 +318,11 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
   const volverAPlaylists = () => {
     setVista("playlists");
     setPlaylistActual(null);
-    setPlaylistScope("global");
     setPlaylist([]);
 
     loadPlaylists();
     loadAllCanciones();
     loadPrivatePlaylists();
-    loadFollowedGlobalPlaylists();
-  };
-
-  const loadPrivatePlaylistCanciones = async (songIds: string[]) => {
-    try {
-      setLoading(true);
-      const [res, youtubeSongs] = await Promise.all([
-        fetch(`${TUNNEL_URL}/canciones`),
-        lookupYoutubeTracks(songIds),
-      ]);
-      if (res.ok) {
-        const data = (await res.json()) as PlaylistItem[];
-        const songsById = new Map([...data, ...youtubeSongs].map((item) => [item.id, item as PlaylistItem]));
-        const absoluteData = songIds
-          .map((songId) => songsById.get(songId))
-          .filter((item): item is PlaylistItem => Boolean(item))
-          .map((item) => ({
-            ...item,
-            url: getMediaUrl(item.url),
-          }));
-        setPlaylist(absoluteData);
-      }
-    } catch {
-      setMessage({ type: "error", text: "No se pudo cargar esta playlist." });
-    } finally {
-      setLoading(false);
-    }
   };
 
   const loadSongThemes = async () => {
@@ -468,42 +353,14 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
 
   const openAdminPlaylistSongs = (playlist: PlaylistInfo) => {
     setPlaylistActual(playlist.id);
-    setPlaylistScope("global");
     setVista("canciones");
     setSearchPlaylistCanciones("");
     setShowSongPicker(false);
     loadPlaylistCanciones(playlist.id);
   };
 
-  const openPrivatePlaylistSongs = (playlist: PrivatePlaylist) => {
-    setPlaylistActual(playlist.id);
-    setPlaylistScope("private");
-    setVista("canciones");
-    setSearchPlaylistCanciones("");
-    setShowSongPicker(false);
-    loadPrivatePlaylistCanciones(playlist.songIds);
-  };
-
   const openCreatePlaylist = () => {
     setEditingPlaylist(null);
-    setEditingPrivatePlaylist(null);
-    setPlaylistEditorKind("global");
-    setPlaylistEditorName("");
-    setPlaylistEditorIconFile(null);
-    setPlaylistEditorIconPreview("");
-    setPlaylistEditorOpen(true);
-  };
-
-  const openCreatePrivatePlaylist = () => {
-    if (!currentUser) {
-      setMessage({ type: "error", text: "Inicia sesión para crear playlists propias." });
-      return;
-    }
-
-    setEditingPlaylist(null);
-    setEditingPrivatePlaylist(null);
-    setPlaylistEditorKind("private");
-    setPlaylistEditorVisibility("private");
     setPlaylistEditorName("");
     setPlaylistEditorIconFile(null);
     setPlaylistEditorIconPreview("");
@@ -512,22 +369,9 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
 
   const openEditPlaylist = (playlist: PlaylistInfo) => {
     setEditingPlaylist(playlist);
-    setEditingPrivatePlaylist(null);
-    setPlaylistEditorKind("global");
     setPlaylistEditorName(playlist.nombre);
     setPlaylistEditorIconFile(null);
     setPlaylistEditorIconPreview(getMediaUrl(playlist.iconUrl));
-    setPlaylistEditorOpen(true);
-  };
-
-  const openEditPrivatePlaylist = (playlist: PrivatePlaylist) => {
-    setEditingPlaylist(null);
-    setEditingPrivatePlaylist(playlist);
-    setPlaylistEditorKind("private");
-    setPlaylistEditorVisibility(playlist.visibility);
-    setPlaylistEditorName(playlist.nombre);
-    setPlaylistEditorIconFile(null);
-    setPlaylistEditorIconPreview(playlist.iconUrl || "");
     setPlaylistEditorOpen(true);
   };
 
@@ -555,36 +399,6 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
 
     setSavingPlaylist(true);
     try {
-      if (playlistEditorKind === "private") {
-        if (!currentUser) throw new Error("Inicia sesión para guardar playlists propias.");
-
-        if (editingPrivatePlaylist) {
-          await updatePrivatePlaylist(editingPrivatePlaylist.id, {
-            nombre: displayName,
-            iconUrl: playlistEditorIconPreview || null,
-            visibility: playlistEditorVisibility,
-          });
-          setMessage({ type: "success", text: "Playlist propia actualizada." });
-        } else {
-          await createPrivatePlaylist({
-            ownerId: currentUser.uid,
-            ownerEmail: currentUser.email,
-            nombre: displayName,
-            iconUrl: playlistEditorIconPreview || null,
-            visibility: playlistEditorVisibility,
-          });
-          setMessage({ type: "success", text: "Playlist propia creada." });
-        }
-
-        setPlaylistEditorOpen(false);
-        setEditingPrivatePlaylist(null);
-        setPlaylistEditorName("");
-        setPlaylistEditorIconFile(null);
-        setPlaylistEditorIconPreview("");
-        loadPrivatePlaylists(currentUser.uid);
-        return;
-      }
-
       const formData = new FormData();
       formData.append("nombre", displayName);
       if (playlistEditorIconFile) {
@@ -616,7 +430,6 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
 
       setPlaylistEditorOpen(false);
       setEditingPlaylist(null);
-      setEditingPrivatePlaylist(null);
       setPlaylistEditorName("");
       setPlaylistEditorIconFile(null);
       setPlaylistEditorIconPreview("");
@@ -639,18 +452,6 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
       }
     } catch {
       setMessage({ type: "error", text: "Error eliminando playlist." });
-    }
-  };
-
-  const eliminarPrivatePlaylist = async (playlist: PrivatePlaylist) => {
-    if (!window.confirm(`¿Eliminar la playlist propia "${playlist.nombre}"?`)) return;
-    try {
-      await deletePrivatePlaylist(playlist.id);
-      setMessage({ type: "success", text: "Playlist propia eliminada." });
-      if (playlistActual === playlist.id) volverAPlaylists();
-      else loadPrivatePlaylists();
-    } catch {
-      setMessage({ type: "error", text: "Error eliminando playlist propia." });
     }
   };
 
@@ -685,24 +486,6 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
 
   const addSongToPlaylist = async (nombreCancion: string) => {
     if (!playlistActual) return;
-    if (playlistScope === "private") {
-      try {
-        await addSongToPrivatePlaylist(playlistActual, nombreCancion);
-        const updated = privatePlaylists.map((item) =>
-          item.id === playlistActual && !item.songIds.includes(nombreCancion)
-            ? { ...item, songIds: [...item.songIds, nombreCancion] }
-            : item
-        );
-        setPrivatePlaylists(updated);
-        const active = updated.find((item) => item.id === playlistActual);
-        if (active) loadPrivatePlaylistCanciones(active.songIds);
-        setMessage({ type: "success", text: "Canción añadida." });
-      } catch {
-        setMessage({ type: "error", text: "Error añadiendo canción." });
-      }
-      return;
-    }
-
     try {
       const res = await fetch(`${TUNNEL_URL}/playlist/${encodeURIComponent(playlistActual)}/add-song`, {
         method: 'POST',
@@ -865,52 +648,6 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
     }
   };
 
-  const handleSharePrivatePlaylist = (playlist: PrivatePlaylist) => {
-    if (playlist.visibility !== "public") {
-      setMessage({ type: "error", text: "No puedes compartir una playlist privada. Hazla pública primero." });
-      return;
-    }
-
-    const url = `${window.location.origin}/user-playlist/${encodeURIComponent(playlist.id)}`;
-    navigator.clipboard.writeText(url)
-      .then(() => setMessage({ type: "success", text: "Enlace copiado al portapapeles." }))
-      .catch(() => setMessage({ type: "error", text: "Error copiando el enlace." }));
-  };
-
-  const handleUnfollowGlobalPlaylist = async (playlist: PlaylistInfo) => {
-    if (!currentUser) return;
-
-    try {
-      await unfollowGlobalPlaylist(currentUser.uid, playlist.id);
-      setFollowedGlobalPlaylistIds((current) => current.filter((id) => id !== playlist.id));
-      setMessage({ type: "success", text: "Has dejado de seguir la playlist." });
-    } catch {
-      setMessage({ type: "error", text: "No se pudo dejar de seguir la playlist." });
-    }
-  };
-
-  const openPlaylistContextMenu = (
-    event: MouseEvent,
-    items: FarreoContextMenuItem[]
-  ) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setPlaylistContextMenu({ x: event.clientX, y: event.clientY, items });
-  };
-
-  const privatePlaylistContextItems = (playlist: PrivatePlaylist): FarreoContextMenuItem[] => [
-    { label: "Compartir", icon: <ShareIcon size={15} />, onSelect: () => handleSharePrivatePlaylist(playlist) },
-    { label: "Editar", icon: <PencilIcon size={15} />, onSelect: () => openEditPrivatePlaylist(playlist) },
-    { label: "Borrar", icon: <TrashIcon size={15} />, danger: true, onSelect: () => void eliminarPrivatePlaylist(playlist) },
-  ];
-
-  const globalPlaylistContextItems = (playlist: PlaylistInfo, followed = false): FarreoContextMenuItem[] => [
-    { label: "Compartir", icon: <ShareIcon size={15} />, onSelect: () => handleShare("playlist", playlist.id) },
-    ...(followed
-      ? [{ label: "Dejar de seguir", icon: <TrashIcon size={15} />, danger: true, onSelect: () => void handleUnfollowGlobalPlaylist(playlist) }]
-      : []),
-  ];
-
   // ==========================================
   // EDITAR CANCIÓN
   // ==========================================
@@ -1020,35 +757,6 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
   const currentPlaylist = playlistActual
     ? playlists.find((item) => item.id === playlistActual) ?? null
     : null;
-  const currentPrivatePlaylist = playlistActual
-    ? privatePlaylists.find((item) => item.id === playlistActual) ?? null
-    : null;
-  const followedGlobalPlaylists = playlists.filter((playlist) =>
-    followedGlobalPlaylistIds.includes(playlist.id)
-  );
-  const followedAlbums = albums.filter((album) => album.isFollowing);
-  const libraryEntries: Array<
-    | { kind: "private"; playlist: PrivatePlaylist; activity: number }
-    | { kind: "global"; playlist: PlaylistInfo; activity: number }
-    | { kind: "album"; playlist: AlbumCard; activity: number }
-  > = [
-    ...privatePlaylists.map((item) => ({
-      kind: "private" as const,
-      playlist: item,
-      activity: playlistActivityTime(item.lastOpenedAt, item.createdAt),
-    })),
-    ...followedGlobalPlaylists.map((item) => ({
-      kind: "global" as const,
-      playlist: item,
-      activity: playlistActivityTime(followedGlobalActivity.get(item.id)),
-    })),
-    ...followedAlbums.map((item) => ({
-      kind: "album" as const,
-      playlist: item,
-      activity: playlistActivityTime(item.lastOpenedAt, item.followedAt || item.createdAt),
-    })),
-  ];
-  libraryEntries.sort((left, right) => right.activity - left.activity);
   const shareSongModal = shareModalOpen ? (
     <div className="playlist-admin__modal-overlay" onClick={() => setShareModalOpen(false)}>
       <div className="playlist-admin__modal" onClick={(e) => e.stopPropagation()}>
@@ -1138,25 +846,6 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
   // Quitar canción SOLO de la playlist actual (no borra de la BD)
   const handleRemoveFromPlaylist = async (item: PlaylistItem) => {
     if (!playlistActual) return;
-    if (playlistScope === "private") {
-      try {
-        await removeSongFromPrivatePlaylist(playlistActual, item.id);
-        const updated = privatePlaylists.map((playlistItem) =>
-          playlistItem.id === playlistActual
-            ? { ...playlistItem, songIds: playlistItem.songIds.filter((songId) => songId !== item.id) }
-            : playlistItem
-        );
-        setPrivatePlaylists(updated);
-        const active = updated.find((playlistItem) => playlistItem.id === playlistActual);
-        if (active) loadPrivatePlaylistCanciones(active.songIds);
-        if (currentTrack?.id === item.id) stop();
-        setMessage({ type: "success", text: `"${item.name}" quitada de la playlist.` });
-      } catch {
-        setMessage({ type: "error", text: "Error quitando canción de la playlist." });
-      }
-      return;
-    }
-
     try {
       const res = await fetch(
         `${TUNNEL_URL}/playlist/${encodeURIComponent(playlistActual)}/song?cancion=${encodeURIComponent(item.name)}`,
@@ -1180,34 +869,19 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
     setPlaylist(nextPlaylist);
 
     try {
-      if (playlistScope === "private") {
-        await reorderPrivatePlaylistSongs(playlistActual, nextRows.map((track) => track.id));
-        const updated = privatePlaylists.map((item) =>
-          item.id === playlistActual
-            ? { ...item, songIds: nextRows.map((track) => track.id) }
-            : item
-        );
-        setPrivatePlaylists(updated);
-      } else {
-        const res = await fetch(`${TUNNEL_URL}/playlist/${encodeURIComponent(playlistActual)}/reorder`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ songIds: nextRows.map((track) => track.id) }),
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(typeof err.error === "string" ? err.error : "No se pudo guardar el orden.");
-        }
+      const res = await fetch(`${TUNNEL_URL}/playlist/${encodeURIComponent(playlistActual)}/reorder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ songIds: nextRows.map((track) => track.id) }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(typeof err.error === "string" ? err.error : "No se pudo guardar el orden.");
       }
       window.dispatchEvent(new Event("farreo:library-updated"));
     } catch (err: unknown) {
       setMessage({ type: "error", text: err instanceof Error ? err.message : "No se pudo guardar el orden." });
-      if (playlistScope === "private") {
-        const active = privatePlaylists.find((item) => item.id === playlistActual);
-        if (active) loadPrivatePlaylistCanciones(active.songIds);
-      } else {
-        loadPlaylistCanciones(playlistActual);
-      }
+      loadPlaylistCanciones(playlistActual);
     }
   };
 
@@ -1227,7 +901,7 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
   // ==========================================
 
   if (isCheckingAuth) return <main className="playlist-admin playlist-admin--loading"><p className="playlist-admin__subtitle">Cargando...</p></main>;
-  if (adminMode && !isFirebaseConfigured) {
+  if (!isFirebaseConfigured) {
     return (
       <main className="playlist-admin">
         <div style={{ textAlign: "center", marginTop: "100px" }}>
@@ -1237,7 +911,7 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
       </main>
     );
   }
-  if (adminMode && !isAuthorized) return <main className="playlist-admin"><div style={{ textAlign: "center", marginTop: "100px" }}><h2>Acceso Denegado</h2><p>Solo personal autorizado.</p></div></main>;
+  if (!isAuthorized) return <main className="playlist-admin"><div style={{ textAlign: "center", marginTop: "100px" }}><h2>Acceso Denegado</h2><p>Solo personal autorizado.</p></div></main>;
 
   // ==========================================
   // VISTA 1: LISTA DE PLAYLISTS
@@ -1246,15 +920,13 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
     return (
       <main className="playlist-admin">
         <div className="playlist-admin__content">
-          {adminMode && (
-            <header className="playlist-admin__header">
-              <div>
-                <Link href="/" className="playlist-admin__nav-back">← Volver a la biblioteca</Link>
-                <h1 className="playlist-admin__title">Admin</h1>
-                <p className="playlist-admin__subtitle">Gestiona canciones y playlists</p>
-              </div>
-            </header>
-          )}
+          <header className="playlist-admin__header">
+            <div>
+              <Link href="/" className="playlist-admin__nav-back">← Volver a la biblioteca</Link>
+              <h1 className="playlist-admin__title">Admin</h1>
+              <p className="playlist-admin__subtitle">Gestiona canciones y playlists</p>
+            </div>
+          </header>
 
           {message && (
             <div className={`playlist-admin__message playlist-admin__message--${message.type}`}>
@@ -1262,389 +934,149 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
             </div>
           )}
 
-          {adminMode && (
-            <section className="playlist-admin__section">
-              <Link href="/admin/lyrics" className="playlist-admin__lyrics-editor-link">
-                <Mic2Icon size={18} /> Editor de Lyrics
-              </Link>
-              <button
-                type="button"
-                className="playlist-admin__lyrics-editor-link"
-                onClick={() => setShowYoutubeAdmin((visible) => !visible)}
-                aria-expanded={showYoutubeAdmin}
+          <section className="playlist-admin__section">
+            <Link href="/admin/lyrics" className="playlist-admin__lyrics-editor-link">
+              <Mic2Icon size={18} /> Editor de Lyrics
+            </Link>
+            <button
+              type="button"
+              className="playlist-admin__lyrics-editor-link"
+              onClick={() => setShowYoutubeAdmin((visible) => !visible)}
+              aria-expanded={showYoutubeAdmin}
+            >
+              <PlayIcon size={18} /> {showYoutubeAdmin ? "Ocultar canciones YouTube" : "Gestionar canciones YouTube"}
+            </button>
+            {showYoutubeAdmin && <YouTubeSongAdminPanel />}
+          </section>
+
+          <section className="playlist-admin__section">
+            <h2 className="playlist-admin__section-title">
+              <PlusIcon size={20} /> Subir Canción
+            </h2>
+
+            {!pendingUpload ? (
+              <div
+                className={`playlist-admin__upload-section ${dragActive ? "playlist-admin__upload-section--active" : ""}`}
+                onDragEnter={handleDrag} onDragLeave={handleDrag} onDragOver={handleDrag} onDrop={handleDrop}
               >
-                <PlayIcon size={18} /> {showYoutubeAdmin ? "Ocultar canciones YouTube" : "Gestionar canciones YouTube"}
-              </button>
-              {showYoutubeAdmin && <YouTubeSongAdminPanel />}
-            </section>
-          )}
-
-          {adminMode && (
-            <section className="playlist-admin__section">
-              <h2 className="playlist-admin__section-title">
-                <PlusIcon size={20} /> Subir Canción
-              </h2>
-
-              {!pendingUpload ? (
-                <div
-                  className={`playlist-admin__upload-section ${dragActive ? "playlist-admin__upload-section--active" : ""}`}
-                  onDragEnter={handleDrag} onDragLeave={handleDrag} onDragOver={handleDrag} onDrop={handleDrop}
-                >
-                  <label className="playlist-admin__upload-label">
-                    <span className="playlist-admin__upload-icon">🎧</span>
-                    <span className="playlist-admin__upload-text">Subir nueva canción</span>
-                    <span className="playlist-admin__upload-sub">Arrastra un MP3 o haz clic</span>
-                    <button className="playlist-admin__upload-btn" onClick={(e) => { e.preventDefault(); document.getElementById("file-upload")?.click(); }}>
-                      Seleccionar Archivo
-                    </button>
-                    <input id="file-upload" type="file" accept="audio/mpeg,audio/mp3" onChange={handleFileUpload} className="playlist-admin__upload-input" />
-                  </label>
-                </div>
-              ) : (
-                <div className="playlist-admin__upload-form">
-                  <div className="playlist-admin__upload-form-header">
-                    <span className="playlist-admin__upload-form-file">🎵 {pendingUpload.name}</span>
-                    <button onClick={() => { setPendingUpload(null); setUploadThemeIds([]); setUploadLyricsFile(null); setUploadIconFile(null); setUploadAdvancedCoverFile(null); }} className="playlist-admin__upload-form-change">Cambiar</button>
-                  </div>
-
-                  <div className="playlist-admin__upload-form-group">
-                    <label className="playlist-admin__upload-form-label">Nombre</label>
-                    <input type="text" value={uploadNombre} onChange={(e) => setUploadNombre(e.target.value)} className="playlist-admin__upload-form-input" />
-                  </div>
-
-                  <div className="playlist-admin__upload-form-group">
-                    <label className="playlist-admin__upload-form-label">Nombres alternativos</label>
-                    <div className="playlist-admin__chips">
-                      {uploadVariantes.map((v, i) => (
-                        <span key={i} className="playlist-admin__chip">
-                          {v}
-                          <button onClick={() => removeVariante(i)} className="playlist-admin__chip-remove">×</button>
-                        </span>
-                      ))}
-                    </div>
-                    <div className="playlist-admin__upload-form-row">
-                      <input
-                        type="text" value={nuevaVarianteInput}
-                        onChange={(e) => { setNuevaVarianteInput(e.target.value); setVarianteError(null); }}
-                        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); anadirVariante(); } }}
-                        placeholder="Ej: La base de david"
-                        className={`playlist-admin__upload-form-input ${varianteError ? "playlist-admin__upload-form-input--error" : ""}`}
-                      />
-                      <button onClick={anadirVariante} className="playlist-admin__upload-form-add">Añadir</button>
-                    </div>
-                    {varianteError && <p className="playlist-admin__upload-form-error">{varianteError}</p>}
-                  </div>
-
-                  <div className="playlist-admin__upload-form-group">
-                    <SongThemeSelector
-                      themes={songThemes}
-                      selectedIds={uploadThemeIds}
-                      onChange={setUploadThemeIds}
-                      onCreate={handleCreateSongTheme}
-                      onDelete={handleDeleteSongTheme}
-                    />
-                  </div>
-
-                  <div className="playlist-admin__upload-form-group">
-                    <label className="playlist-admin__upload-form-label">Lyrics SRT/VTT/LRC</label>
-                    <input
-                      type="file"
-                      accept=".srt,.vtt,.lrc,application/x-subrip,text/vtt,text/plain"
-                      onChange={(e) => selectLyricsFile(e.target.files?.[0] ?? null, setUploadLyricsFile)}
-                      className="playlist-admin__upload-form-input"
-                    />
-                    <p className="playlist-admin__item-date">
-                      {uploadLyricsFile ? `Archivo seleccionado: ${uploadLyricsFile.name}` : "Opcional. Puedes subir SRT, VTT o LRC."}
-                    </p>
-                  </div>
-
-                  <div className="playlist-admin__upload-form-group">
-                    <label className="playlist-admin__upload-form-label">Carátula</label>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => setUploadIconFile(e.target.files?.[0] ?? null)}
-                      className="playlist-admin__upload-form-input"
-                    />
-                    <p className="playlist-admin__item-date">
-                      {uploadIconFile ? `Archivo seleccionado: ${uploadIconFile.name}` : "Opcional. Si no subes una, se intentará usar la portada del MP3."}
-                    </p>
-                  </div>
-
-                  <div className="playlist-admin__upload-form-group">
-                    <label className="playlist-admin__upload-form-label">Caratula avanzada</label>
-                    <input
-                      type="file"
-                      accept="image/*,video/*"
-                      onChange={(e) => setUploadAdvancedCoverFile(e.target.files?.[0] ?? null)}
-                      className="playlist-admin__upload-form-input"
-                    />
-                    <p className="playlist-admin__item-date">
-                      {uploadAdvancedCoverFile ? `Archivo seleccionado: ${uploadAdvancedCoverFile.name}` : "Opcional. Imagen, gif o video vertical para el panel lateral."}
-                    </p>
-                  </div>
-
-                  <button onClick={confirmUpload} disabled={isUploading} className="playlist-admin__upload-btn">
-                    {isUploading ? "Subiendo..." : "Subir Canción"}
+                <label className="playlist-admin__upload-label">
+                  <span className="playlist-admin__upload-icon">🎧</span>
+                  <span className="playlist-admin__upload-text">Subir nueva canción</span>
+                  <span className="playlist-admin__upload-sub">Arrastra un MP3 o haz clic</span>
+                  <button className="playlist-admin__upload-btn" onClick={(e) => { e.preventDefault(); document.getElementById("file-upload")?.click(); }}>
+                    Seleccionar Archivo
                   </button>
+                  <input id="file-upload" type="file" accept="audio/mpeg,audio/mp3" onChange={handleFileUpload} className="playlist-admin__upload-input" />
+                </label>
+              </div>
+            ) : (
+              <div className="playlist-admin__upload-form">
+                <div className="playlist-admin__upload-form-header">
+                  <span className="playlist-admin__upload-form-file">🎵 {pendingUpload.name}</span>
+                  <button onClick={() => { setPendingUpload(null); setUploadThemeIds([]); setUploadLyricsFile(null); setUploadIconFile(null); setUploadAdvancedCoverFile(null); }} className="playlist-admin__upload-form-change">Cambiar</button>
                 </div>
-              )}
-            </section>
-          )}
 
-          {currentUser && !adminMode && (
-            <section className="playlist-admin__section">
-              <div className="playlist-admin__section-header playlist-admin__section-header--library">
-                <h2 className="playlist-admin__section-title">
-                  <LibraryIcon size={20} /> Librería
-                </h2>
-                <button
-                  onClick={openCreatePrivatePlaylist}
-                  className="playlist-admin__btn-create playlist-admin__btn-create--icon"
-                  title="Nueva playlist propia"
-                  aria-label="Nueva playlist propia"
-                >
-                  <PlusIcon size={18} />
+                <div className="playlist-admin__upload-form-group">
+                  <label className="playlist-admin__upload-form-label">Nombre</label>
+                  <input type="text" value={uploadNombre} onChange={(e) => setUploadNombre(e.target.value)} className="playlist-admin__upload-form-input" />
+                </div>
+
+                <div className="playlist-admin__upload-form-group">
+                  <label className="playlist-admin__upload-form-label">Nombres alternativos</label>
+                  <div className="playlist-admin__chips">
+                    {uploadVariantes.map((v, i) => (
+                      <span key={i} className="playlist-admin__chip">
+                        {v}
+                        <button onClick={() => removeVariante(i)} className="playlist-admin__chip-remove">×</button>
+                      </span>
+                    ))}
+                  </div>
+                  <div className="playlist-admin__upload-form-row">
+                    <input
+                      type="text" value={nuevaVarianteInput}
+                      onChange={(e) => { setNuevaVarianteInput(e.target.value); setVarianteError(null); }}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); anadirVariante(); } }}
+                      placeholder="Ej: La base de david"
+                      className={`playlist-admin__upload-form-input ${varianteError ? "playlist-admin__upload-form-input--error" : ""}`}
+                    />
+                    <button onClick={anadirVariante} className="playlist-admin__upload-form-add">Añadir</button>
+                  </div>
+                  {varianteError && <p className="playlist-admin__upload-form-error">{varianteError}</p>}
+                </div>
+
+                <div className="playlist-admin__upload-form-group">
+                  <SongThemeSelector
+                    themes={songThemes}
+                    selectedIds={uploadThemeIds}
+                    onChange={setUploadThemeIds}
+                    onCreate={handleCreateSongTheme}
+                    onDelete={handleDeleteSongTheme}
+                  />
+                </div>
+
+                <div className="playlist-admin__upload-form-group">
+                  <label className="playlist-admin__upload-form-label">Lyrics SRT/VTT/LRC</label>
+                  <input
+                    type="file"
+                    accept=".srt,.vtt,.lrc,application/x-subrip,text/vtt,text/plain"
+                    onChange={(e) => selectLyricsFile(e.target.files?.[0] ?? null, setUploadLyricsFile)}
+                    className="playlist-admin__upload-form-input"
+                  />
+                  <p className="playlist-admin__item-date">
+                    {uploadLyricsFile ? `Archivo seleccionado: ${uploadLyricsFile.name}` : "Opcional. Puedes subir SRT, VTT o LRC."}
+                  </p>
+                </div>
+
+                <div className="playlist-admin__upload-form-group">
+                  <label className="playlist-admin__upload-form-label">Carátula</label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setUploadIconFile(e.target.files?.[0] ?? null)}
+                    className="playlist-admin__upload-form-input"
+                  />
+                  <p className="playlist-admin__item-date">
+                    {uploadIconFile ? `Archivo seleccionado: ${uploadIconFile.name}` : "Opcional. Si no subes una, se intentará usar la portada del MP3."}
+                  </p>
+                </div>
+
+                <div className="playlist-admin__upload-form-group">
+                  <label className="playlist-admin__upload-form-label">Caratula avanzada</label>
+                  <input
+                    type="file"
+                    accept="image/*,video/*"
+                    onChange={(e) => setUploadAdvancedCoverFile(e.target.files?.[0] ?? null)}
+                    className="playlist-admin__upload-form-input"
+                  />
+                  <p className="playlist-admin__item-date">
+                    {uploadAdvancedCoverFile ? `Archivo seleccionado: ${uploadAdvancedCoverFile.name}` : "Opcional. Imagen, gif o video vertical para el panel lateral."}
+                  </p>
+                </div>
+
+                <button onClick={confirmUpload} disabled={isUploading} className="playlist-admin__upload-btn">
+                  {isUploading ? "Subiendo..." : "Subir Canción"}
                 </button>
               </div>
+            )}
+          </section>
 
-              {loadingPrivatePlaylists ? (
-                <p className="playlist-admin__empty">Cargando tus playlists...</p>
-              ) : privatePlaylists.length === 0 && followedGlobalPlaylists.length === 0 && followedAlbums.length === 0 ? (
-                <p className="playlist-admin__empty">No tienes playlists propias.</p>
-              ) : (
-                <div className={adminMode
-                  ? "playlist-admin__list"
-                  : `playlist-admin__grid playlist-admin__grid--library${libraryEntries.length <= 4 ? " playlist-admin__grid--library-single-row" : ""}`}
-                >
-                  {adminMode && (
-                    <div className="playlist-admin__list-header playlist-admin__list-header--playlists">
-                      <div>#</div>
-                      <div>Playlist</div>
-                      <div>Canciones</div>
-                      <div style={{ textAlign: "right" }}>Acciones</div>
-                    </div>
-                  )}
-                  {privatePlaylists.map((pl) => (
-                    <div
-                      key={pl.id}
-                      style={libraryCardGridPosition(libraryEntries.findIndex((entry) => entry.kind === "private" && entry.playlist.id === pl.id), libraryEntries.length)}
-                      className={adminMode ? "playlist-admin__item playlist-admin__item--playlist" : "playlist-admin__card playlist-admin__card--library"}
-                      onContextMenu={(event) => {
-                        if (!adminMode) openPlaylistContextMenu(event, privatePlaylistContextItems(pl));
-                      }}
-                      onClick={() => {
-                        if (adminMode) openPrivatePlaylistSongs(pl);
-                        else router.push(`/user-playlist/${encodeURIComponent(pl.id)}`);
-                      }}
-                    >
-                      {adminMode ? (
-                        <>
-                          <div className="playlist-admin__item-index">
-                            {pl.iconUrl ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={pl.iconUrl} alt="" className="playlist-admin__playlist-icon" />
-                            ) : (
-                              <span className="playlist-admin__item-num"><ListMusicIcon size={16} /></span>
-                            )}
-                          </div>
-                          <div className="playlist-admin__item-info">
-                            <span className="playlist-admin__item-title">{pl.nombre}</span>
-                            <span className="playlist-admin__item-date">{pl.visibility === "public" ? "Pública" : "Privada"}</span>
-                          </div>
-                          <div className="playlist-admin__item-date">{pl.songIds.length} canciones</div>
-                          <div className="playlist-admin__item-actions">
-                            <button className="playlist-admin__item-edit" onClick={(e) => { e.stopPropagation(); handleSharePrivatePlaylist(pl); }} title="Compartir playlist">
-                              <ShareIcon size={16} />
-                            </button>
-                            <button className="playlist-admin__item-edit" onClick={(e) => { e.stopPropagation(); openEditPrivatePlaylist(pl); }} title="Editar playlist">
-                              <PencilIcon size={16} />
-                            </button>
-                            <button className="playlist-admin__item-delete" onClick={(e) => { e.stopPropagation(); eliminarPrivatePlaylist(pl); }} title="Eliminar playlist">
-                              <TrashIcon size={16} />
-                            </button>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="playlist-admin__card-icon">
-                            {pl.iconUrl ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={pl.iconUrl} alt="" className="playlist-admin__playlist-icon playlist-admin__playlist-icon--large" />
-                            ) : (
-                              <ListMusicIcon size={32} />
-                            )}
-                          </div>
-                          <div className="playlist-admin__card-info">
-                            <span className="playlist-admin__card-name">{pl.nombre}</span>
-                            <span className="playlist-admin__card-count">
-                              {pl.songIds.length} canciones · {pl.visibility === "public" ? "Pública" : "Privada"}
-                            </span>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  ))}
-                  {followedGlobalPlaylists.map((pl) => (
-                    <div
-                      key={`followed-${pl.id}`}
-                      style={libraryCardGridPosition(libraryEntries.findIndex((entry) => entry.kind === "global" && entry.playlist.id === pl.id), libraryEntries.length)}
-                      className="playlist-admin__card playlist-admin__card--library"
-                      onContextMenu={(event) => openPlaylistContextMenu(event, globalPlaylistContextItems(pl, true))}
-                      onClick={() => router.push(`/playlist/${encodeURIComponent(pl.id)}`)}
-                    >
-                      <div className="playlist-admin__card-icon">
-                        {pl.iconUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={getMediaUrl(pl.iconUrl)} alt="" className="playlist-admin__playlist-icon playlist-admin__playlist-icon--large" />
-                        ) : (
-                          <ListMusicIcon size={32} />
-                        )}
-                      </div>
-                      <div className="playlist-admin__card-info">
-                        <span className="playlist-admin__card-name">{pl.nombre}</span>
-                        <span className="playlist-admin__card-count">{pl.numCanciones} canciones · Siguiendo</span>
-                      </div>
-                    </div>
-                  ))}
-                  {followedAlbums.map((album) => (
-                    <div
-                      key={`followed-album-${album.id}`}
-                      style={libraryCardGridPosition(libraryEntries.findIndex((entry) => entry.kind === "album" && entry.playlist.id === album.id), libraryEntries.length)}
-                      className="playlist-admin__card playlist-admin__card--library"
-                      onContextMenu={(event) => {
-                        event.preventDefault();
-                        setPlaylistContextMenu({
-                          x: event.clientX,
-                          y: event.clientY,
-                          items: [
-                            { label: "Compartir", icon: <ShareIcon size={15} />, onSelect: () => void navigator.clipboard.writeText(`${window.location.origin}/album/${encodeURIComponent(album.id)}`) },
-                            { label: "Dejar de seguir", icon: <HeartIcon size={15} fill="currentColor" />, danger: true, onSelect: () => void unfollowAlbum(album.id).then(loadAlbums) },
-                          ],
-                        });
-                      }}
-                      onClick={() => router.push(`/album/${encodeURIComponent(album.id)}`)}
-                    >
-                      <div className="playlist-admin__card-icon">
-                        <SongArtwork src={getMediaUrl(album.iconUrl)} alt={album.nombre} className="playlist-admin__playlist-icon playlist-admin__playlist-icon--large" />
-                      </div>
-                      <div className="playlist-admin__card-info">
-                        <span className="playlist-admin__card-name">{album.nombre}</span>
-                        <span className="playlist-admin__card-count">{album.numCanciones} canciones · Álbum seguido</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-
-          {!adminMode && <HomeRecommendations userId={currentUser?.uid} />}
-
-          {!adminMode && albums.some((album) => album.revelationEnabled) && (
-            <section className="playlist-admin__section playlist-admin__section--news">
-              <div className="playlist-admin__section-header">
-                <h2 className="playlist-admin__section-title"><Disc3Icon size={20} /> Novedades</h2>
-              </div>
-              <InfiniteHomeCarousel className="infinite-home-carousel--news" ariaLabel="Álbumes en revelación">
-                {albums.filter((album) => album.revelationEnabled).map((album) => (
-                  <div
-                    key={`news-${album.id}`}
-                    className="playlist-admin__card playlist-admin__card--global album-home-card"
-                    onClick={() => router.push(`/album/${encodeURIComponent(album.id)}`)}
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      setPlaylistContextMenu({
-                        x: event.clientX,
-                        y: event.clientY,
-                        items: [
-                          { label: "Compartir", icon: <ShareIcon size={15} />, onSelect: () => void navigator.clipboard.writeText(`${window.location.origin}/album/${encodeURIComponent(album.id)}`) },
-                          {
-                            label: album.isFollowing ? "Dejar de seguir" : "Seguir",
-                            icon: <HeartIcon size={15} fill={album.isFollowing ? "currentColor" : "none"} />,
-                            disabled: !currentUser,
-                            onSelect: () => void (album.isFollowing ? unfollowAlbum(album.id) : followAlbum(album.id)).then(loadAlbums),
-                          },
-                        ],
-                      });
-                    }}
-                  >
-                    <div className="playlist-admin__card-icon">
-                      <SongArtwork src={getMediaUrl(album.iconUrl)} alt={album.nombre} className="playlist-admin__playlist-icon playlist-admin__playlist-icon--large" />
-                      <span className="album-home-card__badge">Revelación</span>
-                    </div>
-                    <div className="playlist-admin__card-info">
-                      <span className="playlist-admin__card-name">{album.nombre}</span>
-                      <span className="playlist-admin__card-count">{album.numCanciones} canciones</span>
-                    </div>
-                  </div>
-                ))}
-              </InfiniteHomeCarousel>
-            </section>
-          )}
-
-          {/* Sección Playlists */}
-          {!adminMode && albums.length > 0 && (
-            <section className="playlist-admin__section">
-              <div className="playlist-admin__section-header">
-                <h2 className="playlist-admin__section-title"><Disc3Icon size={20} /> Álbumes</h2>
-              </div>
-              <InfiniteHomeCarousel className="infinite-home-carousel--albums" ariaLabel="Álbumes" autoDirection="right">
-                  {albums.map((album) => (
-                    <div
-                      key={album.id}
-                      className="playlist-admin__card playlist-admin__card--global album-home-card"
-                      onClick={() => router.push(`/album/${encodeURIComponent(album.id)}`)}
-                      onContextMenu={(event) => {
-                        event.preventDefault();
-                        setPlaylistContextMenu({
-                          x: event.clientX,
-                          y: event.clientY,
-                          items: [
-                            { label: "Compartir", icon: <ShareIcon size={15} />, onSelect: () => void navigator.clipboard.writeText(`${window.location.origin}/album/${encodeURIComponent(album.id)}`) },
-                            {
-                              label: album.isFollowing ? "Dejar de seguir" : "Seguir",
-                              icon: <HeartIcon size={15} fill={album.isFollowing ? "currentColor" : "none"} />,
-                              disabled: !currentUser,
-                              onSelect: () => void (album.isFollowing ? unfollowAlbum(album.id) : followAlbum(album.id)).then(loadAlbums),
-                            },
-                          ],
-                        });
-                      }}
-                    >
-                      <div className="playlist-admin__card-icon">
-                        <SongArtwork src={getMediaUrl(album.iconUrl)} alt={album.nombre} className="playlist-admin__playlist-icon playlist-admin__playlist-icon--large" />
-                        {album.revelationEnabled && <span className="album-home-card__badge">Revelación</span>}
-                      </div>
-                      <div className="playlist-admin__card-info">
-                        <span className="playlist-admin__card-name">{album.nombre}</span>
-                        <span className="playlist-admin__card-count">{album.numCanciones} canciones · {album.followerCount} seguidores</span>
-                      </div>
-                    </div>
-                  ))}
-              </InfiniteHomeCarousel>
-            </section>
-          )}
-
-          {adminMode && <AlbumAdminPanel songs={allCanciones} onMessage={(type, text) => setMessage({ type, text })} onChanged={loadAlbums} />}
+          <AlbumAdminPanel songs={allCanciones} onMessage={(type, text) => setMessage({ type, text })} />
 
           <section className="playlist-admin__section playlist-admin__section--globals">
             <div className="playlist-admin__section-header">
               <h2 className="playlist-admin__section-title">
                 <GlobeIcon size={20} /> Playlists Globales
               </h2>
-              {adminMode && (
-                <button onClick={openCreatePlaylist} className="playlist-admin__btn-create">
-                  <PlusIcon size={16} /> Nueva Playlist
-                </button>
-              )}
+              <button onClick={openCreatePlaylist} className="playlist-admin__btn-create">
+                <PlusIcon size={16} /> Nueva Playlist
+              </button>
             </div>
 
             {loadingPlaylists ? (
               <p className="playlist-admin__empty">Cargando playlists...</p>
             ) : playlists.length === 0 ? (
               <p className="playlist-admin__empty">No hay playlists. ¡Crea una!</p>
-            ) : adminMode ? (
+            ) : (
                 <div className="playlist-admin__list">
                   <div className="playlist-admin__list-header playlist-admin__list-header--playlists">
                     <div>#</div>
@@ -1692,138 +1124,114 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
                   </div>
                   ))}
                 </div>
-              ) : (
-                <InfiniteHomeCarousel className="infinite-home-carousel--globals" ariaLabel="Playlists globales" autoDirection="left">
-                  {playlists.map((pl) => (
-                    <div
-                      key={pl.id}
-                      className="playlist-admin__card playlist-admin__card--global"
-                      onContextMenu={(event) => openPlaylistContextMenu(event, globalPlaylistContextItems(pl))}
-                      onClick={() => router.push(`/playlist/${encodeURIComponent(pl.id)}`)}
-                    >
-                      <div className="playlist-admin__card-icon">
-                        {pl.iconUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={getMediaUrl(pl.iconUrl)} alt="" className="playlist-admin__playlist-icon playlist-admin__playlist-icon--large" />
-                        ) : <ListMusicIcon size={32} />}
-                      </div>
-                      <div className="playlist-admin__card-info">
-                        <span className="playlist-admin__card-name">{pl.nombre}</span>
-                        <span className="playlist-admin__card-count">{pl.numCanciones} canciones</span>
-                      </div>
-                    </div>
-                  ))}
-                </InfiniteHomeCarousel>
               )
             }
           </section>
 
-          {adminMode && (
-            <section className="playlist-admin__section">
-            <div className="playlist-admin__section-header">
-              <h2 className="playlist-admin__section-title">
-                🎧 Todas las Canciones ({allCanciones.length})
-              </h2>
-            </div>
+          <section className="playlist-admin__section">
+          <div className="playlist-admin__section-header">
+            <h2 className="playlist-admin__section-title">
+              🎧 Todas las Canciones ({allCanciones.length})
+            </h2>
+          </div>
 
-            {/* Buscador */}
-            <div className="playlist-admin__search-bar">
-              <SearchIcon size={16} />
-              <input
-                type="text"
-                value={searchAllCanciones}
-                onChange={(e) => setSearchAllCanciones(e.target.value)}
-                placeholder="Buscar canción..."
-                className="playlist-admin__search-input"
-              />
-              {searchAllCanciones && (
-                <button onClick={() => setSearchAllCanciones("")} className="playlist-admin__search-clear">
-                  <XIcon size={14} />
-                </button>
-              )}
-            </div>
+          {/* Buscador */}
+          <div className="playlist-admin__search-bar">
+            <SearchIcon size={16} />
+            <input
+              type="text"
+              value={searchAllCanciones}
+              onChange={(e) => setSearchAllCanciones(e.target.value)}
+              placeholder="Buscar canción..."
+              className="playlist-admin__search-input"
+            />
+            {searchAllCanciones && (
+              <button onClick={() => setSearchAllCanciones("")} className="playlist-admin__search-clear">
+                <XIcon size={14} />
+              </button>
+            )}
+          </div>
 
-            {loadingAllCanciones ? (
-              <p className="playlist-admin__empty">Cargando canciones...</p>
-            ) : filteredAllCanciones.length === 0 ? (
-              <p className="playlist-admin__empty">{searchAllCanciones ? "Sin resultados." : "No hay canciones en la base de datos."}</p>
-            ) : (
-              <div className="playlist-admin__list">
-                <div className="playlist-admin__list-header" style={{ gridTemplateColumns: "54px minmax(0, 1.5fr) 160px 100px 150px" }}>
-                  <div>#</div>
-                  <div>Título</div>
-                  <div style={{ textAlign: "center" }}>Fecha añadida</div>
-                  <div style={{ textAlign: "center" }}>Duración</div>
-                  <div style={{ textAlign: "center" }}>Acciones</div>
-                </div>
-                {filteredAllCanciones.map((track, i) => (
-                  <div
-                    key={track.id}
-                    className={`playlist-admin__item ${currentTrack?.id === track.id ? "playlist-admin__item--active" : ""}`}
-                    style={{ gridTemplateColumns: "54px minmax(0, 1.5fr) 160px 100px 150px" }}
-                    onClick={() => toggleTrack(track, [track], { id: track.id, name: "Cancion suelta", type: "song" })}
-                  >
-                    <div className="playlist-admin__item-index">
-                      <span className="playlist-admin__item-num">{i + 1}</span>
-                    </div>
-                    <div className="playlist-song-table__title-cell">
-                      <SongArtwork src={track.iconUrl} alt={track.name} />
-                      <div className="playlist-admin__item-info">
-                      <span className="playlist-admin__item-title">
-                        {track.name}
-                        {hiddenIds.has(track.id) && (
-                          <span className="playlist-admin__item-hidden-badge">Oculta</span>
-                        )}
-                      </span>
-                      {track.variantes && track.variantes.length > 0 && (
-                        <span className="playlist-admin__item-date">{track.variantes.join(", ")}</span>
+          {loadingAllCanciones ? (
+            <p className="playlist-admin__empty">Cargando canciones...</p>
+          ) : filteredAllCanciones.length === 0 ? (
+            <p className="playlist-admin__empty">{searchAllCanciones ? "Sin resultados." : "No hay canciones en la base de datos."}</p>
+          ) : (
+            <div className="playlist-admin__list">
+              <div className="playlist-admin__list-header" style={{ gridTemplateColumns: "54px minmax(0, 1.5fr) 160px 100px 150px" }}>
+                <div>#</div>
+                <div>Título</div>
+                <div style={{ textAlign: "center" }}>Fecha añadida</div>
+                <div style={{ textAlign: "center" }}>Duración</div>
+                <div style={{ textAlign: "center" }}>Acciones</div>
+              </div>
+              {filteredAllCanciones.map((track, i) => (
+                <div
+                  key={track.id}
+                  className={`playlist-admin__item ${currentTrack?.id === track.id ? "playlist-admin__item--active" : ""}`}
+                  style={{ gridTemplateColumns: "54px minmax(0, 1.5fr) 160px 100px 150px" }}
+                  onClick={() => toggleTrack(track, [track], { id: track.id, name: "Cancion suelta", type: "song" })}
+                >
+                  <div className="playlist-admin__item-index">
+                    <span className="playlist-admin__item-num">{i + 1}</span>
+                  </div>
+                  <div className="playlist-song-table__title-cell">
+                    <SongArtwork src={track.iconUrl} alt={track.name} />
+                    <div className="playlist-admin__item-info">
+                    <span className="playlist-admin__item-title">
+                      {track.name}
+                      {hiddenIds.has(track.id) && (
+                        <span className="playlist-admin__item-hidden-badge">Oculta</span>
                       )}
-                      </div>
-                    </div>
-                    <div className="playlist-admin__item-date" style={{ textAlign: "center" }}>{formatDate(track.addedAt || track.createdAt)}</div>
-                    <div className="playlist-admin__item-date" style={{ textAlign: "center" }}>{formatDuration(track.duration)}</div>
-                    <div className="playlist-admin__item-actions" style={{ justifyContent: "center" }}>
-                      <button
-                        onClick={(event) => { event.stopPropagation(); void toggleHidden(track); }}
-                        className="playlist-admin__item-edit"
-                        title={hiddenIds.has(track.id) ? "Mostrar a todos" : "Ocultar (solo admins la verán)"}
-                      >
-                        {hiddenIds.has(track.id) ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
-                      </button>
-                      <button
-                        onClick={(event) => { event.stopPropagation(); handleShare('song', track.id); }}
-                        className="playlist-admin__item-edit"
-                        title="Compartir enlace de reproduccion"
-                      >
-                        <ShareIcon size={16} />
-                      </button>
-                      <button
-                        onClick={(event) => { event.stopPropagation(); openEditModal(track); }}
-                        className="playlist-admin__item-edit"
-                        title="Editar canción"
-                      >
-                        <PencilIcon size={16} />
-                      </button>
-                      <button
-                        onClick={(event) => { event.stopPropagation(); void handleDeleteFromDB(track); }}
-                        className="playlist-admin__item-delete"
-                        title="Eliminar permanentemente de la BD"
-                      >
-                        <TrashIcon size={16} />
-                      </button>
+                    </span>
+                    {track.variantes && track.variantes.length > 0 && (
+                      <span className="playlist-admin__item-date">{track.variantes.join(", ")}</span>
+                    )}
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
-            </section>
+                  <div className="playlist-admin__item-date" style={{ textAlign: "center" }}>{formatDate(track.addedAt || track.createdAt)}</div>
+                  <div className="playlist-admin__item-date" style={{ textAlign: "center" }}>{formatDuration(track.duration)}</div>
+                  <div className="playlist-admin__item-actions" style={{ justifyContent: "center" }}>
+                    <button
+                      onClick={(event) => { event.stopPropagation(); void toggleHidden(track); }}
+                      className="playlist-admin__item-edit"
+                      title={hiddenIds.has(track.id) ? "Mostrar a todos" : "Ocultar (solo admins la verán)"}
+                    >
+                      {hiddenIds.has(track.id) ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+                    </button>
+                    <button
+                      onClick={(event) => { event.stopPropagation(); handleShare('song', track.id); }}
+                      className="playlist-admin__item-edit"
+                      title="Compartir enlace de reproduccion"
+                    >
+                      <ShareIcon size={16} />
+                    </button>
+                    <button
+                      onClick={(event) => { event.stopPropagation(); openEditModal(track); }}
+                      className="playlist-admin__item-edit"
+                      title="Editar canción"
+                    >
+                      <PencilIcon size={16} />
+                    </button>
+                    <button
+                      onClick={(event) => { event.stopPropagation(); void handleDeleteFromDB(track); }}
+                      className="playlist-admin__item-delete"
+                      title="Eliminar permanentemente de la BD"
+                    >
+                      <TrashIcon size={16} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
+          </section>
 
-          {playlistEditorOpen && (adminMode || playlistEditorKind === "private") && (
+          {playlistEditorOpen && (
             <div className="playlist-admin__modal-overlay" onClick={() => setPlaylistEditorOpen(false)}>
               <div className="playlist-admin__modal" onClick={(e) => e.stopPropagation()}>
                 <div className="playlist-admin__modal-header">
-                  <h3>{editingPlaylist || editingPrivatePlaylist ? "Editar Playlist" : "Crear Playlist"}</h3>
+                  <h3>{editingPlaylist ? "Editar Playlist" : "Crear Playlist"}</h3>
                   <button onClick={() => setPlaylistEditorOpen(false)} className="playlist-admin__btn-cancel-small">✕</button>
                 </div>
 
@@ -1860,49 +1268,21 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
                   </div>
                 </div>
 
-                {playlistEditorKind === "private" && (
-                  <div className="playlist-admin__upload-form-group">
-                    <label className="playlist-admin__upload-form-label">Visibilidad</label>
-                    <div className="playlist-admin__chips">
-                      <button
-                        type="button"
-                        className={`playlist-admin__chip ${playlistEditorVisibility === "private" ? "" : "playlist-admin__chip--muted"}`}
-                        onClick={() => setPlaylistEditorVisibility("private")}
-                      >
-                        <LockIcon size={14} /> Privada
-                      </button>
-                      <button
-                        type="button"
-                        className={`playlist-admin__chip ${playlistEditorVisibility === "public" ? "" : "playlist-admin__chip--muted"}`}
-                        onClick={() => setPlaylistEditorVisibility("public")}
-                      >
-                        <GlobeIcon size={14} /> Pública
-                      </button>
-                    </div>
-                  </div>
-                )}
-
                 {editingPlaylist && (
                   <p className="playlist-admin__item-date">
                     La URL se mantiene: /playlist/{editingPlaylist.id}
                   </p>
                 )}
 
-                {editingPrivatePlaylist && (
-                  <p className="playlist-admin__item-date">
-                    La URL se mantiene: /user-playlist/{editingPrivatePlaylist.id}
-                  </p>
-                )}
-
                 <button onClick={savePlaylist} disabled={savingPlaylist} className="playlist-admin__upload-btn">
-                  {savingPlaylist ? "Guardando..." : editingPlaylist || editingPrivatePlaylist ? "Guardar Cambios" : "Crear Playlist"}
+                  {savingPlaylist ? "Guardando..." : editingPlaylist ? "Guardar Cambios" : "Crear Playlist"}
                 </button>
               </div>
             </div>
           )}
 
           {/* Modal de edición */}
-          {adminMode && editingTrack && (
+          {editingTrack && (
             <div className="playlist-admin__modal-overlay" onClick={closeEditModal}>
               <div className="playlist-admin__modal" onClick={(e) => e.stopPropagation()}>
                 <div className="playlist-admin__modal-header">
@@ -2053,14 +1433,6 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
               </div>
             </div>
           )}
-          {playlistContextMenu && (
-            <FarreoContextMenu
-              x={playlistContextMenu.x}
-              y={playlistContextMenu.y}
-              items={playlistContextMenu.items}
-              onClose={() => setPlaylistContextMenu(null)}
-            />
-          )}
           {shareSongModal}
         </div>
       </main>
@@ -2078,18 +1450,15 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
             <button onClick={volverAPlaylists} className="playlist-admin__nav-back">
               <ArrowLeftIcon size={16} /> Volver a Playlists
             </button>
-            <h1 className="playlist-admin__title">{currentPlaylist?.nombre ?? currentPrivatePlaylist?.nombre ?? playlistActual}</h1>
+            <h1 className="playlist-admin__title">{currentPlaylist?.nombre ?? playlistActual}</h1>
             <p className="playlist-admin__subtitle">
-              {playlist.length} canciones, {formatPlaylistDuration(playlist)} · {playlistScope === "private"
-                ? currentPrivatePlaylist?.visibility === "public" ? "Pública" : "Privada"
-                : "Pública"}
+              {playlist.length} canciones, {formatPlaylistDuration(playlist)} · Pública
             </p>
           </div>
           <div className="playlist-admin__header-actions">
             <button
               onClick={() => {
-                if (playlistScope === "private" && currentPrivatePlaylist) handleSharePrivatePlaylist(currentPrivatePlaylist);
-                else if (playlistActual) handleShare('playlist', playlistActual);
+                if (playlistActual) handleShare('playlist', playlistActual);
               }}
               className="playlist-admin__btn-action"
               title="Compartir playlist completa"
@@ -2102,8 +1471,7 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
             </button>
             <button
               onClick={() => {
-                if (playlistScope === "private" && currentPrivatePlaylist) eliminarPrivatePlaylist(currentPrivatePlaylist);
-                else if (currentPlaylist) eliminarPlaylist(currentPlaylist);
+                if (currentPlaylist) eliminarPlaylist(currentPlaylist);
               }}
               className="playlist-admin__btn-action playlist-admin__btn-action--danger"
               title="Eliminar playlist"
@@ -2132,28 +1500,6 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
                 </div>
                 <button onClick={() => setShowSongPicker(false)} className="playlist-admin__btn-cancel-small">✕</button>
               </div>
-              {playlistScope === "private" && (
-                <YouTubeSongImport
-                  value={songSearchQuery}
-                  label="Importar y añadir a la playlist"
-                  onImported={async (song) => {
-                    if (!playlistActual) throw new Error("Playlist no encontrada.");
-                    await addSongToPrivatePlaylist(playlistActual, song.id);
-                    const updated = privatePlaylists.map((item) =>
-                      item.id === playlistActual && !item.songIds.includes(song.id)
-                        ? { ...item, songIds: [...item.songIds, song.id] }
-                        : item
-                    );
-                    setPrivatePlaylists(updated);
-                    const current = updated.find((item) => item.id === playlistActual);
-                    if (current) await loadPrivatePlaylistCanciones(current.songIds);
-                    setShowSongPicker(false);
-                    setSongSearchQuery("");
-                    setMessage({ type: "success", text: `"${song.name}" añadida.` });
-                    window.dispatchEvent(new Event("farreo:library-updated"));
-                  }}
-                />
-              )}
               <div className="playlist-admin__song-picker-list">
                 {filteredPickerSongs.length === 0 ? (
                   <p className="playlist-admin__empty">No hay canciones disponibles para añadir.</p>
@@ -2162,7 +1508,7 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
                     <div
                       key={song.id}
                       className="playlist-admin__song-picker-item"
-                      onClick={() => { addSongToPlaylist(playlistScope === "private" ? song.id : song.name); }}
+                      onClick={() => { addSongToPlaylist(song.name); }}
                     >
                       <div className="playlist-admin__song-picker-item-info">
                         <span className="playlist-admin__song-picker-item-name">{song.name}</span>
@@ -2207,11 +1553,7 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
             tracks={filteredPlaylist as PlaylistSongRow[]}
             currentTrackId={currentTrack?.id}
             isPlaying={isPlaying}
-            source={playlistScope === "private" && currentPrivatePlaylist ? {
-              id: currentPrivatePlaylist.id,
-              name: currentPrivatePlaylist.nombre,
-              type: "private",
-            } : currentPlaylist ? {
+            source={currentPlaylist ? {
               id: currentPlaylist.id,
               name: currentPlaylist.nombre,
               type: "admin",
@@ -2229,66 +1571,6 @@ export default function PlaylistLibrary({ adminMode = false }: PlaylistLibraryPr
             allowAddToPlaylist={Boolean(currentUser)}
           />
 
-          {false && (
-          <>
-          <div className="playlist-admin__list-header">
-            <div>#</div>
-            <div>Título</div>
-            <div style={{ textAlign: "right" }}>Acciones</div>
-          </div>
-
-          {loading ? (
-            <p className="playlist-admin__empty">Cargando canciones...</p>
-          ) : filteredPlaylist.length === 0 ? (
-            <p className="playlist-admin__empty">{searchPlaylistCanciones ? "Sin resultados." : "No hay canciones. ¡Usa \"Añadir Canción\" para llenarla!"}</p>
-          ) : (
-            filteredPlaylist.map((track, i) => (
-              <div
-                key={track.id}
-                className={`playlist-admin__item ${currentTrack?.id === track.id ? "playlist-admin__item--active" : ""}`}
-                onClick={() => toggleTrack(track, playlist, playlistScope === "private" && currentPrivatePlaylist ? {
-                  id: currentPrivatePlaylist.id,
-                  name: currentPrivatePlaylist.nombre,
-                  type: "private",
-                } : currentPlaylist ? {
-                  id: currentPlaylist.id,
-                  name: currentPlaylist.nombre,
-                  type: "admin",
-                } : null)}
-              >
-                <div className="playlist-admin__item-index">
-                  <span className="playlist-admin__item-play-icon"><PlayIcon size={14} /></span>
-                  <span className="playlist-admin__item-num">{i + 1}</span>
-                </div>
-                <div className="playlist-admin__item-info">
-                  <span className="playlist-admin__item-title">{track.name}</span>
-                  {track.variantes && track.variantes.length > 0 && (
-                    <span className="playlist-admin__item-date">
-                      {track.variantes.join(", ")}
-                    </span>
-                  )}
-                </div>
-                <div className="playlist-admin__item-actions">
-                  <button
-                    onClick={(e) => { e.stopPropagation(); handleShare('song', track.id); }}
-                    className="playlist-admin__item-edit"
-                    title="Compartir enlace de reproduccion"
-                  >
-                    <ShareIcon size={16} />
-                  </button>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); handleRemoveFromPlaylist(track); }}
-                    className="playlist-admin__item-delete"
-                    title="Quitar de esta playlist"
-                  >
-                    <TrashIcon size={16} />
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
-          </>
-          )}
         </section>
       </div>
 

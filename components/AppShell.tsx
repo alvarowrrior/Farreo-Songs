@@ -14,16 +14,13 @@ import MobileAppUpdateLegacyFeedback from "@/components/MobileAppUpdateLegacyFee
 import MobileThemeSearchEnhancer from "@/components/MobileThemeSearchEnhancer";
 import MusicWaveHeader from "@/components/MusicWaveHeader";
 import DesktopSongInfoSidebar from "@/components/DesktopSongInfoSidebar";
-import ThemeDiscoverySidebarEnhancer from "@/components/ThemeDiscoverySidebarEnhancer";
 import OfflineServiceWorker from "@/components/OfflineServiceWorker";
 import PreviewShell from "@/components/preview/PreviewShell";
-import { usePreview } from "@/lib/preview";
 import RitmoHost from "@/components/ritmo/RitmoHost";
 import { useRitmoPhone } from "@/lib/ritmo/touch";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const preview = usePreview();
   const isMobilePage = pathname.startsWith("/mobile");
   // Ritmo en el movil ocupa toda la pantalla: sin barra lateral ni reproductor de escritorio.
   const isPhone = useRitmoPhone();
@@ -50,8 +47,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       {!isSimplePage && <DesktopYoutubeVideoToggle />}
       {!isSimplePage && <AppSidebar />}
       {!isSimplePage && <PlaybackQueueIsland />}
-      {/* El rediseño lleva los temas al buscador y Estadísticas a la barra: no hace falta inyectarlos. */}
-      {!isSimplePage && !preview && <ThemeDiscoverySidebarEnhancer />}
       {!pathname.startsWith("/login") && <PreviewShell mobile={isMobilePage} bare={isRitmoPhone} />}
       {!isSimplePage && <DesktopSongRadioContextEnhancer />}
       {!isSimplePage && <DesktopRadioClientLayer />}

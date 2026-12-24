@@ -21,6 +21,7 @@ import { getThemeDiscovery, type ThemeDiscoveryPayload } from "@/lib/themeDiscov
 import { setPanel, usePanel } from "@/lib/uiPanels";
 import { useHiddenSongs } from "@/lib/useHiddenSongs";
 import { youtubeVideoId } from "@/lib/youtubeTracks";
+import { songDragProps } from "@/lib/songDrag";
 import { useItemMenu } from "./useItemMenu";
 import { usePlaySource } from "./usePlaySource";
 import styles from "./CommandPalette.module.scss";
@@ -227,6 +228,7 @@ function Palette() {
               <div id={`farreo-palette-${index}`} data-index={index} role="option" aria-selected={index === current}
                 className={`${styles.row} ${index === current ? styles.selected : ""}`}
                 onPointerMove={() => { if (index !== current) setSelected(index); }} onClick={entry.run}
+                {...(entry.song ? songDragProps(songToTrack(entry.song)) : {})}
                 onContextMenu={(event) => {
                   const { list } = entry;
                   if (entry.song || list) setSelected(index);

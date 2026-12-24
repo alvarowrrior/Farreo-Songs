@@ -3,34 +3,15 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { onAuthStateChanged, type User } from "firebase/auth";
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  ChevronRightIcon,
-  ChevronsUpIcon,
-  DicesIcon,
-  EyeOffIcon,
-  GripVerticalIcon,
-  ListPlusIcon,
-  PauseIcon,
-  PlayIcon,
-  RadioIcon,
-  SearchIcon,
-  ShuffleIcon,
-  SkipForwardIcon,
-  TrashIcon,
-} from "lucide-react";
+import { GripVerticalIcon } from "lucide-react";
 import { useMusicPlayer } from "@/components/MusicPlayerProvider";
 import { auth } from "@/lib/firebase";
 import { getPrivatePlaylist, listOwnPrivatePlaylists, type PrivatePlaylist } from "@/lib/privatePlaylists";
 import { useHiddenSongs } from "@/lib/useHiddenSongs";
-import YouTubeSongImport from "@/components/YouTubeSongImport";
 import SongArtwork from "@/components/SongArtwork";
 import type { Binned } from "@/components/preview/RadioBin";
 import RadioStudio from "@/components/preview/RadioStudio";
-import { usePreview } from "@/lib/preview";
-import { setRadioPitch, useRadioPitch } from "@/lib/radioPitch";
-import { formatTime, useRadioProgress } from "@/lib/useRadioProgress";
+import { useRadioPitch } from "@/lib/radioPitch";
 import {
   radioDelete,
   radioGet,
@@ -44,7 +25,6 @@ import {
 } from "@/lib/radioApi";
 import { listAlbums } from "@/lib/albums";
 import { addListToRadio } from "@/lib/radioLists";
-import styles from "./RadioPageAdminControls.module.scss";
 import queueStyles from "./RadioQueueEditorial.module.scss";
 
 const RADIO_ADMIN_HIDDEN_KEY = "farreo-radio-admin-show-hidden-v1";
@@ -55,7 +35,7 @@ export type PlaylistChoice =
   | { kind: "global"; id: string; name: string; count: number; iconUrl?: string | null }
   | { kind: "album"; id: string; name: string; count: number; iconUrl?: string | null }
   | { kind: "external"; id: string; name: string; count: number; url: string; iconUrl?: string | null };
-type SelectedRadioItem =
+type RadioItem =
   | { type: "song"; song: ApiSong }
   | { type: "playlist"; playlist: PlaylistChoice };
 
@@ -78,20 +58,6 @@ export type RadioQueueDrag = {
   /** Funda cogida de la caja del estudio: solo va al plato o a la papelera. */
   crate?: boolean;
 };
-
-function RadioProgress() {
-  const { position, total, progress } = useRadioProgress();
-
-  return (
-    <div className="radio-page__progress">
-      <span>{formatTime(position)}</span>
-      <div className="radio-page__progress-track">
-        <span style={{ width: `${progress * 100}%` }} />
-      </div>
-      <span>{formatTime(total)}</span>
-    </div>
-  );
-}
 
 const extractUserPlaylistId = (value: string) => {
   const raw = value.trim();
@@ -142,10 +108,8 @@ export default function RadioPage() {
   const [resolvedUrlPlaylist, setResolvedUrlPlaylist] = useState<PlaylistChoice | null>(null);
   const [resolvedUrlSource, setResolvedUrlSource] = useState("");
   const [isResolvingUrl, setIsResolvingUrl] = useState(false);
-  const [selectedItem, setSelectedItem] = useState<SelectedRadioItem | null>(null);
   const [insertChoice, setInsertChoice] = useState<InsertChoice>("last");
   const { pitch, random: randomPitch } = useRadioPitch();
-  const preview = usePreview();
   const [playlistShuffle, setPlaylistShuffle] = useState(false);
   const [showHiddenForAdmin, setShowHiddenForAdmin] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -391,7 +355,7 @@ export default function RadioPage() {
     }
   };
 
-  const addItem = (item: SelectedRadioItem, success?: string, place?: { insertAt?: RadioInsertAt; shuffle?: boolean }) => {
+  const addItem = (item: RadioItem, success?: string, place?: { insertAt?: RadioInsertAt; shuffle?: boolean }) => {
     if (item.type === "song") {
       return runRadioAction(() => radioPost<RadioState>("/radio/queue/songs", {
         songIds: [item.song.id],
@@ -412,12 +376,10 @@ export default function RadioPage() {
     setMessage({ type: "success", text: `"${song.name}" añadida a la radio.` });
   };
 
-  const updateQueuePitch = (item: RadioQueueItem, value: number) => {
-    runRadioAction(
-      () => radioPatch<RadioState>(`/radio/queue/${encodeURIComponent(item.itemId)}`, { pitch: value }),
-      "Pitch actualizado."
-    );
-  };
+  const updateQueuePitch = (item: RadioQueueItem, value: number) => runRadioAction(
+    () => radioPatch<RadioState>(`/radio/queue/${encodeURIComponent(item.itemId)}`, { pitch: value }),
+    "Pitch actualizado."
+  );
 
   const removeQueueItem = (item: RadioQueueItem) => {
     void runRadioAction(
@@ -569,419 +531,44 @@ export default function RadioPage() {
     </div>
   ), document.body);
 
-  if (preview) {
-    return (
-      <>
-        <RadioStudio
-          item={currentItem}
-          pending={pendingQueue}
-          playing={radioButtonPlaying}
-          awaiting={isRadioAwaitingUserGesture}
-          buffering={isRadioBuffering}
-          message={message}
-          onPlayPause={handleRadioPlayPause}
-          onSkip={playNext}
-          onPitch={updateQueuePitch}
-          onRemove={removeQueueItem}
-          onPlayNow={(item) => void commitVisibleQueueOrder([item.itemId, ...pendingQueue.map((entry) => entry.itemId).filter((id) => id !== item.itemId)], true)}
-          onMove={movePendingItem}
-          onShuffle={reorderQueue}
-          onClear={clearQueue}
-          drag={drag}
-          binned={binned}
-          onDragStart={beginRadioDrag}
-          queueRef={queueAreaRef}
-          query={songQuery}
-          onQuery={(value) => { setSongQuery(value); setPlaylistQuery(value); }}
-          songs={filteredSongs}
-          lists={filteredPlaylists}
-          resolving={isResolvingUrl}
-          hiddenIds={isAdmin ? hiddenIds : null}
-          showHidden={showHiddenForAdmin}
-          onShowHidden={setShowHiddenForAdmin}
-          insertAt={insertChoice}
-          onInsertAt={setInsertChoice}
-          shuffleLists={playlistShuffle}
-          onShuffleLists={setPlaylistShuffle}
-          onAddSong={(song, insertAt) => addItem({ type: "song", song }, `«${song.name}» va a la radio.`, { insertAt })}
-          onAddList={(playlist, insertAt, shuffle) => addItem({ type: "playlist", playlist }, `«${playlist.name}» va a la radio.`, { insertAt, shuffle })}
-          onImported={importSong}
-        />
-        {dragGhost}
-      </>
-    );
-  }
-
   return (
     <>
-    <main className={`playlist-admin radio-page ${queueStyles.page}`}>
-      <div className="playlist-admin__content radio-page__content">
-        <header className="playlist-admin__header radio-page__header">
-          <div>
-            <h1 className="playlist-admin__title radio-page__title">
-              <RadioIcon size={29} strokeWidth={1.9} /> Radio
-            </h1>
-            <p className="playlist-admin__subtitle">
-              Estación compartida · sincronizada en tiempo real
-            </p>
-          </div>
-          <div className="playlist-admin__header-actions">
-            {isAdmin && (
-              <label className={styles.hiddenToggle} title="Preferencia local de este navegador">
-                <span className={styles.hiddenToggleCopy}>
-                  <EyeOffIcon size={15} />
-                  <span>Mostrar ocultas</span>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={showHiddenForAdmin}
-                  onChange={(event) => setShowHiddenForAdmin(event.target.checked)}
-                />
-                <i aria-hidden="true"><span /></i>
-              </label>
-            )}
-            <button onClick={clearQueue} className="playlist-admin__btn-action playlist-admin__btn-action--danger">
-              <TrashIcon size={16} /> Vaciar
-            </button>
-          </div>
-        </header>
-
-        {message && (
-          <div className={`playlist-admin__message playlist-admin__message--${message.type}`}>
-            {message.text}
-          </div>
-        )}
-
-        <div className="radio-page__workspace">
-          <aside className="radio-page__left">
-            <section className={`radio-page__current-card ${queueStyles.currentPanel}`}>
-              <div className={queueStyles.currentIdentity}>
-                <span className={queueStyles.currentCover}>
-                  {currentItem ? <SongArtwork src={currentItem.song.iconUrl} alt="" /> : <RadioIcon size={25} strokeWidth={1.5} />}
-                </span>
-              <div className="radio-page__now-info">
-                <span className="radio-page__eyebrow">
-                  {isRadioAwaitingUserGesture
-                    ? "Listo para unirte"
-                    : isRadioBuffering ? "Sincronizando" : state?.status === "playing" ? "En directo" : "Pausada"}
-                </span>
-                <h2>{currentItem?.song.name || "Sin canción en radio"}</h2>
-                <p>
-                  {isRadioAwaitingUserGesture
-                    ? "La radio sigue sonando. Pulsa play para entrar exactamente al directo."
-                    : isRadioBuffering
-                    ? "Cargando audio y ajustando el punto exacto de la radio..."
-                    : currentItem ? `${currentItem.source.name} - Pitch ${currentItem.pitch.toFixed(2)}x` : "Añade canciones para empezar la sesión compartida."}
-                </p>
-              </div>
-              </div>
-
-              <div className="radio-page__controls">
-                <button className="playlist-admin__control-btn playlist-admin__control-btn--play" onClick={handleRadioPlayPause} title={radioButtonPlaying ? "Pausar radio" : "Reproducir radio"}>
-                  {radioButtonPlaying ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
-                </button>
-                <button className="playlist-admin__control-btn" onClick={playNext} title="Siguiente">
-                  <SkipForwardIcon size={18} />
-                </button>
-              </div>
-
-              <RadioProgress />
-
-              {currentItem && (
-                <div className="radio-page__current-pitch">
-                  <label htmlFor="radio-current-pitch">Pitch actual</label>
-                  <input
-                    id="radio-current-pitch"
-                    type="range"
-                    min={0.5}
-                    max={1.5}
-                    step={0.01}
-                    value={currentItem.pitch}
-                    onChange={(e) => updateQueuePitch(currentItem, Number(e.target.value))}
-                  />
-                  <strong>{currentItem.pitch.toFixed(2)}x</strong>
-                </div>
-              )}
-            </section>
-
-            <section className={`radio-page__queue ${queueStyles.queue}`}>
-              <div className={queueStyles.heading}>
-                <div>
-                  <span className={queueStyles.eyebrow}><RadioIcon size={13}/> RADIO · COLA COMPARTIDA</span>
-                  <h2>Cola de reproducción</h2>
-                </div>
-                <div className={queueStyles.headingActions}>
-                  <span>{queue.length} canciones</span>
-                  <button onClick={reorderQueue} title="Mezclar próximas canciones" disabled={pendingQueue.length < 2}>
-                    <ShuffleIcon size={14} /> Mezclar
-                  </button>
-                </div>
-              </div>
-
-              {queue.length === 0 ? (
-                <p className="playlist-admin__empty">La cola está vacía. Añade una canción o playlist.</p>
-              ) : (
-                <div className="radio-page__queue-list" ref={queueAreaRef}>
-                  {currentItem && (
-                    <QueueRow
-                      item={currentItem}
-                      index={0}
-                      current
-                      dropNow={Boolean(drag?.active && drag.playNow)}
-                      onRemove={removeQueueItem}
-                      onPitch={updateQueuePitch}
-                    />
-                  )}
-                  {pendingQueue.map((item, index) => (
-                    <div key={item.itemId} className={queueStyles.dragSlot}>
-                      {drag?.active && !drag.playNow && drag.targetIndex === index && <div className={queueStyles.dropLine} />}
-                      <QueueRow
-                      dragId={item.itemId}
-                      dragging={drag?.active && drag.id === item.itemId}
-                      onDragStart={(event) => beginRadioDrag(event, item.itemId)}
-                      item={item}
-                      index={index + 1}
-                      onRemove={removeQueueItem}
-                      onPitch={updateQueuePitch}
-                      onMoveUp={() => movePendingItem(index, index - 1)}
-                      onMoveDown={() => movePendingItem(index, index + 1)}
-                      canMoveUp={index > 0}
-                      canMoveDown={index < pendingQueue.length - 1}
-                      />
-                    </div>
-                  ))}
-                  {drag?.active && !drag.playNow && drag.targetIndex === pendingQueue.length && (
-                    <div className={queueStyles.dropLine} />
-                  )}
-                </div>
-              )}
-            </section>
-          </aside>
-
-          <section className={`radio-page__add-card ${queueStyles.addPanel}`}>
-            <div className="radio-page__add-grid">
-              <div className="radio-page__add-panel">
-                <h2 className="playlist-admin__section-title">
-                  <SearchIcon size={18} /> Añadir canciones
-                </h2>
-                <div className="radio-page__form-row">
-                  <input
-                    value={songQuery}
-                    onChange={(e) => setSongQuery(e.target.value)}
-                    className="playlist-admin__upload-form-input"
-                    placeholder="Buscar por nombre o etiqueta"
-                  />
-                </div>
-                <YouTubeSongImport
-                  value={songQuery}
-                  label="Importar y añadir a la radio"
-                  onImported={importSong}
-                />
-                <div className="radio-page__song-results">
-                  {filteredSongs.map((song) => (
-                    <button
-                      key={song.id}
-                      type="button"
-                      className={selectedItem?.type === "song" && selectedItem.song.id === song.id
-                        ? "radio-page__song-result radio-page__result--selected"
-                        : "radio-page__song-result"}
-                      onClick={() => setSelectedItem({ type: "song", song })}
-                    >
-                      <span className={queueStyles.resultCover}><SongArtwork src={song.iconUrl} alt="" /></span>
-                      <div>
-                        <strong>{song.name}</strong>
-                        <span>
-                          {song.duration ? formatTime(song.duration) : "Sin duración"}
-                          {isAdmin && hiddenIds.has(song.id) ? " · Oculta" : ""}
-                        </span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="radio-page__add-panel">
-                <h2 className="playlist-admin__section-title">
-                  <SearchIcon size={18} /> Añadir playlists
-                </h2>
-                <div className="radio-page__form-row">
-                  <input
-                    value={playlistQuery}
-                    onChange={(e) => setPlaylistQuery(e.target.value)}
-                    className="playlist-admin__upload-form-input"
-                    placeholder="Buscar playlist o pegar URL pública"
-                  />
-                </div>
-                <div className="radio-page__playlist-results">
-                  {filteredPlaylists.map((playlist) => (
-                    <button
-                      key={`${playlist.kind}:${playlist.id}`}
-                      type="button"
-                      className={selectedItem?.type === "playlist" &&
-                        `${selectedItem.playlist.kind}:${selectedItem.playlist.id}` === `${playlist.kind}:${playlist.id}`
-                        ? "radio-page__playlist-result radio-page__result--selected"
-                        : "radio-page__playlist-result"}
-                      onClick={() => setSelectedItem({ type: "playlist", playlist })}
-                    >
-                      {playlist.iconUrl ? (
-                        <span className={queueStyles.resultCover}><SongArtwork src={playlist.iconUrl} alt="" /></span>
-                      ) : (
-                        <span className={queueStyles.resultCoverPlaceholder} aria-hidden="true"><ListPlusIcon size={19} strokeWidth={1.6}/></span>
-                      )}
-                      <div>
-                        <strong>{playlist.name}</strong>
-                        <span>
-                          {playlist.kind === "private" ? "Propia pública" : playlist.kind === "external" ? "URL pública" : playlist.kind === "album" ? "Álbum disponible" : "Global"} - {playlist.count} canciones
-                        </span>
-                      </div>
-                    </button>
-                  ))}
-                  {isResolvingUrl && (
-                    <p className="playlist-admin__empty">Buscando playlist pública...</p>
-                  )}
-                  {!isResolvingUrl && filteredPlaylists.length === 0 && (
-                    <p className="playlist-admin__empty">No hay playlists disponibles.</p>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="radio-page__options-bar">
-              <div className="radio-page__option-group">
-                <span>Posicion</span>
-                <div className="radio-page__position-buttons">
-                  <button className={insertChoice === "last" ? "radio-page__option-icon radio-page__option-icon--active" : "radio-page__option-icon"} onClick={() => setInsertChoice("last")} title="Añadir última">
-                    <ListPlusIcon size={16} />
-                  </button>
-                  <button className={insertChoice === "next" ? "radio-page__option-icon radio-page__option-icon--active" : "radio-page__option-icon"} onClick={() => setInsertChoice("next")} title="Siguiente">
-                    <ChevronRightIcon size={17} />
-                  </button>
-                  <button className={insertChoice === "now" ? "radio-page__option-icon radio-page__option-icon--active" : "radio-page__option-icon"} onClick={() => setInsertChoice("now")} title="Reproducir ahora">
-                    <ChevronsUpIcon size={17} />
-                  </button>
-                </div>
-              </div>
-              <button
-                type="button"
-                className={randomPitch ? "radio-page__random-pitch radio-page__random-pitch--active" : "radio-page__random-pitch"}
-                onClick={() => setRadioPitch({ random: !randomPitch })}
-              >
-                <DicesIcon size={16} /> Pitch aleatorio
-              </button>
-              {!randomPitch && (
-                <label className="radio-page__compact-field radio-page__pitch-box">
-                  Pitch
-                  <input
-                    type="number"
-                    min={0.5}
-                    max={1.5}
-                    step={0.01}
-                    value={pitch}
-                    onChange={(e) => setRadioPitch({ pitch: Number(e.target.value) })}
-                    className="playlist-admin__upload-form-input"
-                  />
-                </label>
-              )}
-              {selectedItem?.type === "playlist" && (
-                <button
-                  type="button"
-                  className={playlistShuffle ? "radio-page__playlist-shuffle radio-page__playlist-shuffle--active" : "radio-page__playlist-shuffle"}
-                  onClick={() => setPlaylistShuffle((value) => !value)}
-                  title={playlistShuffle ? "Playlist en shuffle" : "Playlist en orden"}
-                >
-                  <ShuffleIcon size={16} />
-                </button>
-              )}
-              <button
-                type="button"
-                className="radio-page__add-selected"
-                onClick={() => { if (selectedItem) void addItem(selectedItem); }}
-                disabled={!selectedItem}
-              >
-                Añadir
-              </button>
-            </div>
-          </section>
-        </div>
-      </div>
-    </main>
-    {dragGhost}
+      <RadioStudio
+        item={currentItem}
+        pending={pendingQueue}
+        playing={radioButtonPlaying}
+        awaiting={isRadioAwaitingUserGesture}
+        buffering={isRadioBuffering}
+        message={message}
+        onPlayPause={handleRadioPlayPause}
+        onSkip={playNext}
+        onPitch={updateQueuePitch}
+        onRemove={removeQueueItem}
+        onPlayNow={(item) => void commitVisibleQueueOrder([item.itemId, ...pendingQueue.map((entry) => entry.itemId).filter((id) => id !== item.itemId)], true)}
+        onMove={movePendingItem}
+        onShuffle={reorderQueue}
+        onClear={clearQueue}
+        drag={drag}
+        binned={binned}
+        onDragStart={beginRadioDrag}
+        queueRef={queueAreaRef}
+        query={songQuery}
+        onQuery={(value) => { setSongQuery(value); setPlaylistQuery(value); }}
+        songs={filteredSongs}
+        lists={filteredPlaylists}
+        resolving={isResolvingUrl}
+        hiddenIds={isAdmin ? hiddenIds : null}
+        showHidden={showHiddenForAdmin}
+        onShowHidden={setShowHiddenForAdmin}
+        insertAt={insertChoice}
+        onInsertAt={setInsertChoice}
+        shuffleLists={playlistShuffle}
+        onShuffleLists={setPlaylistShuffle}
+        onAddSong={(song, insertAt) => addItem({ type: "song", song }, `«${song.name}» va a la radio.`, { insertAt })}
+        onAddList={(playlist, insertAt, shuffle) => addItem({ type: "playlist", playlist }, `«${playlist.name}» va a la radio.`, { insertAt, shuffle })}
+        onImported={importSong}
+      />
+      {dragGhost}
     </>
-  );
-}
-
-function QueueRow({
-  item,
-  index,
-  current = false,
-  canMoveUp = false,
-  canMoveDown = false,
-  dragId,
-  dragging = false,
-  dropNow = false,
-  onDragStart,
-  onMoveUp,
-  onMoveDown,
-  onRemove,
-  onPitch,
-}: {
-  item: RadioQueueItem;
-  index: number;
-  current?: boolean;
-  canMoveUp?: boolean;
-  canMoveDown?: boolean;
-  dragId?: string;
-  dragging?: boolean;
-  dropNow?: boolean;
-  onDragStart?: (event: ReactPointerEvent<HTMLElement>) => void;
-  onMoveUp?: () => void;
-  onMoveDown?: () => void;
-  onRemove: (item: RadioQueueItem) => void;
-  onPitch: (item: RadioQueueItem, value: number) => void;
-}) {
-  return (
-    <div className={`${queueStyles.row} ${current ? queueStyles.rowCurrent : ""} ${dragging ? queueStyles.rowDragging : ""} ${dropNow ? queueStyles.rowDropNow : ""} ${!current ? queueStyles.rowDraggable : ""}`}
-      data-radio-queue-row={dragId} data-radio-queue-current={current ? "true" : undefined}
-      onPointerDown={onDragStart}>
-      {!current && <GripVerticalIcon size={13} className={queueStyles.grip} />}
-      <span className={queueStyles.cover}><SongArtwork src={item.song.iconUrl} alt="" /></span>
-      <div className={queueStyles.songInfo}>
-        <strong title={item.song.name}>{item.song.name}</strong>
-        <span title={item.source.name}>{item.source.name}</span>
-      </div>
-      {current && <RadioIcon size={15} className={queueStyles.liveIcon} aria-label="Sonando ahora" />}
-      <label className={queueStyles.pitch} title="Pitch de esta canción">
-        <span>PITCH</span>
-        <input key={`${item.itemId}-${item.pitch}`} type="number"
-          min={0.5} max={1.5} step={0.01} defaultValue={item.pitch}
-          onBlur={(event) => {
-            const value = Number(event.currentTarget.value);
-            if (Number.isFinite(value) && value >= 0.5 && value <= 1.5 && Math.abs(value - item.pitch) >= .005) onPitch(item, value);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              const value = Number(event.currentTarget.value);
-              if (Number.isFinite(value) && value >= .5 && value <= 1.5) onPitch(item, value);
-              event.currentTarget.blur();
-            }
-          }}
-        />
-        <span>×</span>
-      </label>
-      <div className={queueStyles.actions}>
-        {!current && <>
-          <button type="button" onClick={onMoveUp} disabled={!canMoveUp} title="Subir">
-            <ArrowUpIcon size={14}/>
-          </button>
-          <button type="button" onClick={onMoveDown} disabled={!canMoveDown} title="Bajar">
-            <ArrowDownIcon size={14}/>
-          </button>
-        </>}
-        <button type="button" onClick={() => onRemove(item)}
-          title={current ? "Saltar canción actual" : "Quitar de la cola"}>
-          <TrashIcon size={14}/>
-        </button>
-      </div>
-    </div>
   );
 }

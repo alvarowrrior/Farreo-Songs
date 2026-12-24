@@ -39,6 +39,7 @@ import {
   type ThemeDiscoverySong,
 } from "@/lib/themeDiscovery";
 import { getMediaUrl, type ApiSong } from "@/lib/radioApi";
+import { songDragProps } from "@/lib/songDrag";
 import styles from "./StatisticsDashboard.module.scss";
 
 type FilterMode = "blacklist" | "whitelist";
@@ -505,6 +506,7 @@ export default function StatisticsDashboard() {
                   type="button"
                   key={song.id}
                   className={`${styles.songRow} ${currentTrack?.id === song.id ? styles.songRowActive : ""}`}
+                  {...songDragProps(song, null, { resolve: () => getThemeDiscoverySong(song.id).then(songToTrack) })}
                   onClick={() => void playSong(song.id)}
                   onContextMenu={(event) => openContext(event, song)}
                   disabled={playingLoadingId === song.id}

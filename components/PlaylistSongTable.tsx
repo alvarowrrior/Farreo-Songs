@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDownIcon, ChevronUpIcon, Gamepad2Icon, GripVerticalIcon, LibraryIcon, ListMusicIcon, MoreHorizontalIcon, PauseIcon, PlayIcon, RadioIcon, ShareIcon, ThumbsDownIcon } from "lucide-react";
 import { DownloadedMark } from "@/components/preview/DownloadButton";
@@ -9,8 +9,8 @@ import { useMusicPlayer, type MusicPlaylistSource, type MusicTrack } from "@/com
 import type { PrivatePlaylist } from "@/lib/privatePlaylists";
 import { openRitmoChooser, ritmoChooserPoint } from "@/lib/ritmo/launch";
 import { auth } from "@/lib/firebase";
-import { usePreview } from "@/lib/preview";
 import { runNoRecommendAction, useNoRecommendIds } from "@/lib/noRecommend";
+import { dropLine, songDragProps, useSongPlace } from "@/lib/songDrag";
 import { useCloseOnScroll } from "@/lib/useCloseOnScroll";
 
 type SortKey = "index" | "title" | "addedAt" | "duration";
@@ -88,35 +88,13 @@ export default function PlaylistSongTable({
   showActions = true,
 }: PlaylistSongTableProps) {
   const { playerMode } = useMusicPlayer();
-  const preview = usePreview();
   const noRecommendIds = useNoRecommendIds();
   const [sort, setSort] = useState<{ key: SortKey; direction: SortDirection }>({ key: "index", direction: "desc" });
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{ trackId: string; x: number; y: number } | null>(null);
   useCloseOnScroll(contextMenu, () => setContextMenu(null));
-  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const landing = useSongPlace("list");
   const reorderEnabled = canReorder && sort.key === "index" && sort.direction === "desc";
-
-  useEffect(() => {
-    // Native HTML drag can enter dragstart after a tiny pointer jitter even
-    // when the user intended only to hold-click. Some browsers then skip the
-    // row's normal drop path if the pointer is released without moving.
-    // Always clear the visual drag state at every possible gesture end.
-    const clearDrag = () => setDraggedId(null);
-    window.addEventListener("dragend", clearDrag);
-    window.addEventListener("drop", clearDrag);
-    window.addEventListener("pointerup", clearDrag);
-    window.addEventListener("mouseup", clearDrag);
-    window.addEventListener("blur", clearDrag);
-
-    return () => {
-      window.removeEventListener("dragend", clearDrag);
-      window.removeEventListener("drop", clearDrag);
-      window.removeEventListener("pointerup", clearDrag);
-      window.removeEventListener("mouseup", clearDrag);
-      window.removeEventListener("blur", clearDrag);
-    };
-  }, []);
 
   const sortedTracks = useMemo(() => {
     const indexed = tracks.map((track, index) => ({ track, index }));
@@ -170,26 +148,16 @@ export default function PlaylistSongTable({
     return sort.direction === "asc" ? <ChevronUpIcon size={13} /> : <ChevronDownIcon size={13} />;
   };
 
-  const handleDrop = async (targetId: string) => {
-    if (!draggedId || draggedId === targetId || !reorderEnabled || !onReorder) {
-      setDraggedId(null);
-      return;
-    }
-
-    const visibleOrder = sort.direction === "desc" ? [...tracks].reverse() : [...tracks];
-    const from = visibleOrder.findIndex((track) => track.id === draggedId);
-    const to = visibleOrder.findIndex((track) => track.id === targetId);
-    if (from < 0 || to < 0) {
-      setDraggedId(null);
-      return;
-    }
-
-    const nextVisible = [...visibleOrder];
-    const [moved] = nextVisible.splice(from, 1);
-    nextVisible.splice(to, 0, moved);
-    const nextStoredOrder = sort.direction === "desc" ? nextVisible.reverse() : nextVisible;
-    setDraggedId(null);
-    await onReorder(nextStoredOrder);
+  /** Pone la canción delante de `before`, o al final. */
+  const moveTrack = (id: string, before: string | null) => {
+    if (id === before) return;
+    const next = sortedTracks.filter((track) => track.id !== id);
+    const at = before ? next.findIndex((track) => track.id === before) : next.length;
+    const moved = sortedTracks.find((track) => track.id === id);
+    if (!moved || at < 0) return;
+    next.splice(at, 0, moved);
+    // Se enseña de la última a la primera; se guarda al revés.
+    if (next.some((track, index) => track.id !== sortedTracks[index].id)) void onReorder?.(next.reverse());
   };
 
   const renderMenu = (track: PlaylistSongRow, fixedPosition?: { x: number; y: number }) => (
@@ -291,7 +259,7 @@ export default function PlaylistSongTable({
   }
 
   return (
-    <div className={`playlist-song-table ${preview ? "playlist-song-table--saved" : ""}`} onMouseLeave={() => setOpenMenuId(null)}>
+    <div className="playlist-song-table playlist-song-table--saved" data-song-drop={reorderEnabled ? "list" : undefined} onMouseLeave={() => setOpenMenuId(null)}>
       <div className="playlist-song-table__header">
         <button type="button" onClick={() => requestSort("index")}>
           # {sortIcon("index")}
@@ -299,7 +267,7 @@ export default function PlaylistSongTable({
         <button type="button" onClick={() => requestSort("title")}>
           Título {sortIcon("title")}
         </button>
-        {preview && <span aria-hidden="true" className="playlist-song-table__saved" />}
+        <span aria-hidden="true" className="playlist-song-table__saved" />
         <button type="button" onClick={() => requestSort("addedAt")}>
           Fecha añadida {sortIcon("addedAt")}
         </button>
@@ -319,18 +287,10 @@ export default function PlaylistSongTable({
           <div
             key={track.id}
             data-farreo-song-id={track.id}
-            className={`playlist-song-table__row ${active ? "playlist-song-table__row--active" : ""} ${draggedId === track.id ? "playlist-song-table__row--dragging" : ""}`}
-            draggable={reorderEnabled}
-            onDragStart={(event) => {
-              if (!reorderEnabled) return;
-              setDraggedId(track.id);
-              event.dataTransfer.effectAllowed = "move";
-            }}
-            onDragEnd={() => setDraggedId(null)}
-            onDragOver={(event) => {
-              if (reorderEnabled) event.preventDefault();
-            }}
-            onDrop={() => handleDrop(track.id)}
+            className={`playlist-song-table__row ${active ? "playlist-song-table__row--active" : ""}`}
+            data-song-slot={track.id}
+            data-drop={reorderEnabled ? dropLine(landing, visibleIndex, sortedTracks.length) : undefined}
+            {...songDragProps(track, source, reorderEnabled && onReorder ? { reorder: (before) => moveTrack(track.id, before) } : undefined)}
             onContextMenu={(event) => {
               event.preventDefault();
               setOpenMenuId(null);
@@ -361,7 +321,7 @@ export default function PlaylistSongTable({
               </div>
             </div>
 
-            {preview && <div className="playlist-song-table__saved"><DownloadedMark songId={track.id} /></div>}
+            <div className="playlist-song-table__saved"><DownloadedMark songId={track.id} /></div>
             <div className="playlist-song-table__muted">{meta?.addedAtLabel ?? ""}</div>
             <div className="playlist-song-table__muted playlist-song-table__duration">{meta?.durationLabel ?? ""}</div>
 

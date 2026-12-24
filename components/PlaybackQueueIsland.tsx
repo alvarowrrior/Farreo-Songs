@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import {
-  CheckIcon, ChevronDownIcon, ChevronUpIcon, GripVerticalIcon, ListMusicIcon,
+  CheckIcon, ChevronDownIcon, GripVerticalIcon, ListMusicIcon,
   PauseIcon, PlayIcon, ShuffleIcon, Trash2Icon, XIcon, ZapIcon,
 } from "lucide-react";
 import FarreoContextMenu, { type FarreoContextMenuItem } from "@/components/FarreoContextMenu";
@@ -14,8 +14,9 @@ import {
   type MusicPlaylistSource,
 } from "@/components/MusicPlayerProvider";
 import { addSongToPrivatePlaylist } from "@/lib/privatePlaylists";
-import { usePreview } from "@/lib/preview";
+import { dropLine, setSongDrag, songDragProps, useSongDrag } from "@/lib/songDrag";
 import { setPanel, usePanel } from "@/lib/uiPanels";
+import { usePresence } from "@/lib/usePresence";
 import { loadSourceSongs, songToTrack } from "@/lib/sourceTracks";
 import styles from "./PlaybackQueueIsland.module.scss";
 
@@ -67,12 +68,13 @@ export default function PlaybackQueueIsland() {
     removeFromPlaybackQueue, clearPlaybackHistory,
     clearPlaybackUpcoming, addToPlaybackQueue,
   } = useMusicPlayer();
-  // En el rediseño la cola no flota: es un panel que abre el reproductor.
-  const docked = usePreview();
-  const panelOpen = usePanel("queue");
-  const [islandExpanded, setIslandExpanded] = useState(false);
-  const expanded = docked ? panelOpen : islandExpanded;
-  const toggleExpanded = () => (docked ? setPanel("queue", (value) => !value) : setIslandExpanded((value) => !value));
+  // Es un panel que abre el botón «Cola» del reproductor.
+  const open = usePanel("queue");
+  // También se asoma, sin mover la página, mientras se arrastra una canción desde cualquier sitio.
+  const { peek, place } = useSongDrag();
+  const shown = open || peek;
+  const present = usePresence(shown, 200);
+  const incoming = place?.zone === "personal" ? place : null;
   const [historyLimit, setHistoryLimit] = useState(3);
   const [menu, setMenu] = useState<LocalMenu | null>(null);
   const [notice, setNotice] = useState("");
@@ -285,14 +287,17 @@ export default function PlaybackQueueIsland() {
       || (drag.targetIndex > drag.sourceIndex && index <= drag.targetIndex && index > drag.sourceIndex)
     ));
     const shift = drag && isShifted ? (drag.targetIndex < drag.sourceIndex ? drag.rowHeight : -drag.rowHeight) : 0;
-    const before = Boolean(isFuture && drag?.active && !drag.dropNow
+    const line = isFuture ? dropLine(incoming, index, playbackUpcoming.length) : undefined;
+    const before = line === "before" || Boolean(isFuture && drag?.active && !drag.dropNow
       && drag.targetIndex <= drag.sourceIndex && index === drag.targetIndex);
-    const after = Boolean(isFuture && drag?.active && !drag.dropNow
+    const after = line === "after" || Boolean(isFuture && drag?.active && !drag.dropNow
       && drag.targetIndex > drag.sourceIndex && index === drag.targetIndex);
     return (
       <div
         key={item.key}
         data-queue-row={isFuture ? "true" : undefined}
+        data-song-slot={isFuture ? item.key : undefined}
+        {...(isFuture ? {} : songDragProps(item.track, item.source))}
         className={`${styles.song} ${!isFuture ? styles.songPlayed : ""} ${isDragging ? styles.dragOrigin : ""} ${before ? styles.dropBefore : ""} ${after ? styles.dropAfter : ""}`}
         style={shift ? { transform: `translateY(${shift}px)` } : undefined}
         onContextMenu={(event) => openMenu(event, item, section)}
@@ -350,122 +355,120 @@ export default function PlaybackQueueIsland() {
   ] : [];
 
   // Desktop only. Radio has its own shared queue, not this personal queue.
-  if (playerMode === "radio" || pathname.startsWith("/admin") || (docked && !expanded)) return null;
+  if (playerMode === "radio" || pathname.startsWith("/admin") || !present) return null;
 
+  const dropNow = incoming?.at === "now" || Boolean(drag?.active && drag.dropNow);
   const draggedEntry = drag?.active ? playbackUpcoming.find((item) => item.key === drag.key) : null;
 
   return (
-    <aside className={`playback-queue-island ${styles.island} ${expanded ? styles.open : ""} ${docked ? styles.docked : ""}`} aria-label="Cola de reproducción">
+    <aside className={`${open ? "playback-queue-island" : ""} ${styles.island} ${styles.open} ${styles.docked}`} data-leaving={!shown || undefined} data-song-drop="personal" aria-label="Cola de reproducción">
       <button type="button" className={styles.toggle}
-        onClick={() => { toggleExpanded(); setMenu(null); cancelDrag(); }}
-        aria-expanded={expanded} title={expanded ? "Plegar cola" : "Abrir cola"}>
+        onClick={() => { setPanel("queue", false); setSongDrag({ peek: false }); setMenu(null); cancelDrag(); }}
+        aria-expanded title="Plegar cola">
         <ListMusicIcon size={20} className={styles.logo} strokeWidth={1.8} />
-        <span className={styles.toggleName}>{expanded ? "Cola de reproducción" : "Cola"}</span>
-        {docked ? <XIcon size={18} className={styles.toggleArrow} /> : expanded ? <ChevronUpIcon size={18} className={styles.toggleArrow} />
-          : <ChevronDownIcon size={18} className={styles.toggleArrow} />}
+        <span className={styles.toggleName}>Cola de reproducción</span>
+        <XIcon size={18} className={styles.toggleArrow} />
       </button>
 
-      {expanded && (
-        <div className={styles.body}>
-          <div className={styles.scroll} ref={scrollRef}>
-            <section className={styles.history} aria-label="Canciones anteriores">
-              <div className={styles.sectionHeading}>
-                <span>ANTERIORES</span>
-                <button type="button" className={styles.clearButton} disabled={!playbackHistory.length}
-                  onClick={clearPlaybackHistory}>Limpiar</button>
-              </div>
-              {shownHistory.length ? shownHistory.map((entry, index) => itemView(entry, "history", index))
-                : <p className={styles.empty}>Todavía no hay canciones anteriores.</p>}
-              {playbackHistory.length > historyLimit && (
-                <button type="button" className={styles.more} onClick={() => setHistoryLimit((n) => n + 8)}>
-                  Mostrar anteriores ({playbackHistory.length - historyLimit} más)
-                </button>
-              )}
-              {historyLimit > 3 && playbackHistory.length > 3 && (
-                <button type="button" className={styles.less} onClick={() => setHistoryLimit(3)}>Ver menos</button>
-              )}
-            </section>
-
-            <section ref={nowRef} className={`${styles.nowSection} ${drag?.active && drag.dropNow ? styles.nowDrop : ""}`} aria-label="Sonando ahora">
-              <div className={styles.sectionHeading}><span className={styles.playingLabel}>SONANDO</span></div>
-              {drag?.active && drag.dropNow && (
-                <div className={styles.nowDropLine}><PlayIcon size={12} /> Soltar para reproducir ahora</div>
-              )}
-              {currentTrack ? (
-                <div className={styles.current}>
-                  <span className={styles.heroCover}>
-                    <SongArtwork src={currentTrack.iconUrl} alt="" />
-                    <button type="button" className={styles.coverPlayback}
-                      title={isPlaying ? "Pausar canción" : "Reanudar canción"}
-                      aria-label={isPlaying ? "Pausar canción" : "Reanudar canción"}
-                      onClick={togglePlayPause}>
-                      {isPlaying ? <PauseIcon size={19} fill="currentColor" /> : <PlayIcon size={19} fill="currentColor" />}
-                    </button>
-                  </span>
-                  <span className={styles.heroCopy}>
-                    <strong title={currentTrack.name}>{currentTrack.name}</strong>
-                    <small title={currentSource?.name || ""}>{currentSource?.name || "Canción"}</small>
-                  </span>
-                  <span className={`${styles.equalizer} ${!isPlaying ? styles.equalizerPaused : ""}`} aria-label={isPlaying ? "Reproduciendo" : "En pausa"}>
-                    <i /><i /><i />
-                  </span>
-                </div>
-              ) : <p className={styles.empty}>Elige una canción para empezar.</p>}
-            </section>
-
-            <section className={styles.upNext} aria-label="A continuación">
-              <div className={styles.sectionHeading}>
-                <span>A CONTINUACIÓN</span>
-                <button type="button" className={styles.clearButton} disabled={!playbackUpcoming.length}
-                  title="Vaciar la cola futura" onClick={clearPlaybackUpcoming}>Vaciar</button>
-              </div>
-              <div className={styles.songList}>
-                {playbackUpcoming.length
-                  ? playbackUpcoming.map((entry, index) => itemView(entry, "future", index))
-                  : <p className={styles.empty}>{playbackQueueCleared
-                    ? "La cola está vacía. Añade una canción cuando quieras."
-                    : "Preparando las siguientes canciones…"}</p>}
-              </div>
-            </section>
-          </div>
-
-          {isShuffle && playbackShuffleSources.length > 0 && (
-            <div className={styles.sourcePanel} ref={pickerRef}>
-              <ShuffleIcon size={15} aria-hidden="true" />
-              <span className={styles.sourceTitle}>Mezclar desde</span>
-              <button type="button" className={styles.sourcePickerButton}
-                aria-haspopup="listbox" aria-expanded={sourcePickerOpen}
-                disabled={switchingSource}
-                title="Seleccionar playlist para las próximas canciones aleatorias"
-                onClick={() => setSourcePickerOpen((open) => !open)}>
-                <span>{switchingSource ? "Cargando…" : selectedSourceKey === ALL_SHUFFLE_SOURCE_KEY
-                  ? "Todas" : playbackShuffleSources.find(({source}) => sourceKey(source) === selectedSourceKey)?.source.name || "Elegir playlist"}</span>
-                <ChevronDownIcon size={13} className={sourcePickerOpen ? styles.chevronOpen : ""} />
-              </button>
-              {sourcePickerOpen && (
-                <div className={styles.sourcePickerMenu} role="listbox" aria-label="Origen de la mezcla">
-                  <button type="button" role="option" aria-selected={selectedSourceKey === ALL_SHUFFLE_SOURCE_KEY}
-                    className={`${styles.sourceOption} ${selectedSourceKey === ALL_SHUFFLE_SOURCE_KEY ? styles.sourceOptionActive : ""}`}
-                    onClick={() => void switchSource(ALL_SHUFFLE_SOURCE_KEY)}>
-                    <span><strong>Todas</strong><small>Mezclar las playlists de esta sesión</small></span>
-                    {selectedSourceKey === ALL_SHUFFLE_SOURCE_KEY && <CheckIcon size={15}/>}
-                  </button>
-                  {playbackShuffleSources.map(({source}) => (
-                    <button type="button" role="option" key={sourceKey(source)}
-                      aria-selected={selectedSourceKey === sourceKey(source)}
-                      className={`${styles.sourceOption} ${selectedSourceKey === sourceKey(source) ? styles.sourceOptionActive : ""}`}
-                      onClick={() => void switchSource(sourceKey(source))}>
-                      <span><strong>{source.name}</strong><small>{source.type === "private" ? "Playlist personal" : source.type === "album" ? "Álbum" : "Playlist"}</small></span>
-                      {selectedSourceKey === sourceKey(source) && <CheckIcon size={15}/>}
-                    </button>
-                  ))}
-                </div>
-              )}
+      <div className={styles.body}>
+        <div className={styles.scroll} ref={scrollRef} data-song-scroll>
+          <section className={styles.history} aria-label="Canciones anteriores">
+            <div className={styles.sectionHeading}>
+              <span>ANTERIORES</span>
+              <button type="button" className={styles.clearButton} disabled={!playbackHistory.length}
+                onClick={clearPlaybackHistory}>Limpiar</button>
             </div>
-          )}
-          {notice && <button type="button" className={styles.notice} onClick={() => setNotice("")}>{notice} ×</button>}
+            {shownHistory.length ? shownHistory.map((entry, index) => itemView(entry, "history", index))
+              : <p className={styles.empty}>Todavía no hay canciones anteriores.</p>}
+            {playbackHistory.length > historyLimit && (
+              <button type="button" className={styles.more} onClick={() => setHistoryLimit((n) => n + 8)}>
+                Mostrar anteriores ({playbackHistory.length - historyLimit} más)
+              </button>
+            )}
+            {historyLimit > 3 && playbackHistory.length > 3 && (
+              <button type="button" className={styles.less} onClick={() => setHistoryLimit(3)}>Ver menos</button>
+            )}
+          </section>
+
+          <section ref={nowRef} data-song-now="" className={`${styles.nowSection} ${dropNow ? styles.nowDrop : ""}`} aria-label="Sonando ahora">
+            <div className={styles.sectionHeading}><span className={styles.playingLabel}>SONANDO</span></div>
+            {dropNow && (
+              <div className={styles.nowDropLine}><PlayIcon size={12} /> Soltar para reproducir ahora</div>
+            )}
+            {currentTrack ? (
+              <div className={styles.current}>
+                <span className={styles.heroCover}>
+                  <SongArtwork src={currentTrack.iconUrl} alt="" />
+                  <button type="button" className={styles.coverPlayback}
+                    title={isPlaying ? "Pausar canción" : "Reanudar canción"}
+                    aria-label={isPlaying ? "Pausar canción" : "Reanudar canción"}
+                    onClick={togglePlayPause}>
+                    {isPlaying ? <PauseIcon size={19} fill="currentColor" /> : <PlayIcon size={19} fill="currentColor" />}
+                  </button>
+                </span>
+                <span className={styles.heroCopy}>
+                  <strong title={currentTrack.name}>{currentTrack.name}</strong>
+                  <small title={currentSource?.name || ""}>{currentSource?.name || "Canción"}</small>
+                </span>
+                <span className={`${styles.equalizer} ${!isPlaying ? styles.equalizerPaused : ""}`} aria-label={isPlaying ? "Reproduciendo" : "En pausa"}>
+                  <i /><i /><i />
+                </span>
+              </div>
+            ) : <p className={styles.empty}>Elige una canción para empezar.</p>}
+          </section>
+
+          <section className={styles.upNext} aria-label="A continuación">
+            <div className={styles.sectionHeading}>
+              <span>A CONTINUACIÓN</span>
+              <button type="button" className={styles.clearButton} disabled={!playbackUpcoming.length}
+                title="Vaciar la cola futura" onClick={clearPlaybackUpcoming}>Vaciar</button>
+            </div>
+            <div className={styles.songList}>
+              {playbackUpcoming.length
+                ? playbackUpcoming.map((entry, index) => itemView(entry, "future", index))
+                : <p className={`${styles.empty} ${incoming?.at === 0 ? styles.emptyDrop : ""}`}>{playbackQueueCleared
+                  ? "La cola está vacía. Añade una canción cuando quieras."
+                  : "Preparando las siguientes canciones…"}</p>}
+            </div>
+          </section>
         </div>
-      )}
+
+        {isShuffle && playbackShuffleSources.length > 0 && (
+          <div className={styles.sourcePanel} ref={pickerRef}>
+            <ShuffleIcon size={15} aria-hidden="true" />
+            <span className={styles.sourceTitle}>Mezclar desde</span>
+            <button type="button" className={styles.sourcePickerButton}
+              aria-haspopup="listbox" aria-expanded={sourcePickerOpen}
+              disabled={switchingSource}
+              title="Seleccionar playlist para las próximas canciones aleatorias"
+              onClick={() => setSourcePickerOpen((open) => !open)}>
+              <span>{switchingSource ? "Cargando…" : selectedSourceKey === ALL_SHUFFLE_SOURCE_KEY
+                ? "Todas" : playbackShuffleSources.find(({source}) => sourceKey(source) === selectedSourceKey)?.source.name || "Elegir playlist"}</span>
+              <ChevronDownIcon size={13} className={sourcePickerOpen ? styles.chevronOpen : ""} />
+            </button>
+            {sourcePickerOpen && (
+              <div className={styles.sourcePickerMenu} role="listbox" aria-label="Origen de la mezcla">
+                <button type="button" role="option" aria-selected={selectedSourceKey === ALL_SHUFFLE_SOURCE_KEY}
+                  className={`${styles.sourceOption} ${selectedSourceKey === ALL_SHUFFLE_SOURCE_KEY ? styles.sourceOptionActive : ""}`}
+                  onClick={() => void switchSource(ALL_SHUFFLE_SOURCE_KEY)}>
+                  <span><strong>Todas</strong><small>Mezclar las playlists de esta sesión</small></span>
+                  {selectedSourceKey === ALL_SHUFFLE_SOURCE_KEY && <CheckIcon size={15}/>}
+                </button>
+                {playbackShuffleSources.map(({source}) => (
+                  <button type="button" role="option" key={sourceKey(source)}
+                    aria-selected={selectedSourceKey === sourceKey(source)}
+                    className={`${styles.sourceOption} ${selectedSourceKey === sourceKey(source) ? styles.sourceOptionActive : ""}`}
+                    onClick={() => void switchSource(sourceKey(source))}>
+                    <span><strong>{source.name}</strong><small>{source.type === "private" ? "Playlist personal" : source.type === "album" ? "Álbum" : "Playlist"}</small></span>
+                    {selectedSourceKey === sourceKey(source) && <CheckIcon size={15}/>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {notice && <button type="button" className={styles.notice} onClick={() => setNotice("")}>{notice} ×</button>}
+      </div>
       {menu && <FarreoContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />}
       {drag?.active && draggedEntry && typeof document !== "undefined" && createPortal(
         <div className={styles.dragGhost} style={{

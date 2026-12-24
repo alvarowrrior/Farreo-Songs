@@ -26,6 +26,7 @@ import { createPortal } from "react-dom";
 import { openRitmoChooser, ritmoChooserPoint } from "@/lib/ritmo/launch";
 import { runNoRecommendAction, useNoRecommendIds } from "@/lib/noRecommend";
 import { useCloseOnScroll } from "@/lib/useCloseOnScroll";
+import { songDragProps } from "@/lib/songDrag";
 
 const mapSong = (song: ApiSong): MusicTrack => ({
   ...song,
@@ -385,7 +386,7 @@ export default function AlbumPlayer({ albumId }: { albumId: string }) {
             const track = mapSong(entry.song);
             const current = currentTrack?.albumEntryId === entry.entryId || (active && currentTrack?.id === track.id);
             return (
-              <article key={entry.entryId} className={`album-track ${current ? "album-track--current" : ""} ${revealState ? `album-track--revealing album-track--reveal-${revealState.variant}` : ""}`} onClick={() => toggleTrack(track, playable, source)} onContextMenu={(event) => { event.preventDefault(); openSongMenu(entry.entryId, event.clientX, event.clientY); }}>
+              <article key={entry.entryId} className={`album-track ${current ? "album-track--current" : ""} ${revealState ? `album-track--revealing album-track--reveal-${revealState.variant}` : ""}`} onClick={() => toggleTrack(track, playable, source)} {...songDragProps(track, source)} onContextMenu={(event) => { event.preventDefault(); openSongMenu(entry.entryId, event.clientX, event.clientY); }}>
                 <span className="album-track__number">{current && isPlaying ? <PauseIcon size={16} /> : <PlayIcon size={16} />}</span>
                 <SongArtwork src={track.iconUrl} alt={track.name} className="album-track__art" />
                 <div className="album-track__copy"><strong>{track.name}</strong>{track.variantes?.length ? <small>{track.variantes.join(", ")}</small> : null}</div>

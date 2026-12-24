@@ -6,7 +6,7 @@ export default function AdminPage() {
   return (
     <>
       <AdminShortsEntry />
-      <PlaylistLibrary adminMode />
+      <PlaylistLibrary />
       <AdminSongContextEnhancer />
     </>
   );

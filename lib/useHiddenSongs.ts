@@ -31,6 +31,8 @@ export function useHiddenSongs(): UseHiddenSongs {
   const [isAdmin, setIsAdmin] = useState(false);
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  // Sin saber quién es no se sabe qué ve: un admin pasaría de la lista de invitado a la suya.
+  const [authKnown, setAuthKnown] = useState(!auth);
 
   const load = useCallback(async (force = false) => {
     try {
@@ -60,6 +62,7 @@ export function useHiddenSongs(): UseHiddenSongs {
       ? onAuthStateChanged(auth, (user) => {
         const email = user?.email?.trim().toLowerCase() || "";
         setIsAdmin(Boolean(email && ADMIN_EMAILS.includes(email)));
+        setAuthKnown(true);
       })
       : () => undefined;
 
@@ -97,5 +100,5 @@ export function useHiddenSongs(): UseHiddenSongs {
     });
   }, []);
 
-  return { isAdmin, hiddenIds, loading, isVisible, hide, unhide, refresh };
+  return { isAdmin, hiddenIds, loading: loading || !authKnown, isVisible, hide, unhide, refresh };
 }

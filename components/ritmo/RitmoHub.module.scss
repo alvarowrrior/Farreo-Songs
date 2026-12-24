@@ -768,8 +768,6 @@ a.card:hover .foot svg {
 
 // --- Rediseño (html[data-preview]): mismo juego, con el fondo y los tonos de Inicio ---
 
-:global(html:not([data-preview])) .glow { display: none; }
-
 .glow {
   position: fixed;
   z-index: -1;

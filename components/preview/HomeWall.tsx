@@ -5,6 +5,7 @@ import { AudioLinesIcon, DicesIcon, ListRestartIcon, PauseIcon } from "lucide-re
 import type { MusicPlaylistSource, MusicTrack } from "@/components/MusicPlayerProvider";
 import SongArtwork from "@/components/SongArtwork";
 import type { ApiSong } from "@/lib/radioApi";
+import { songDragProps } from "@/lib/songDrag";
 import { songToTrack } from "@/lib/sourceTracks";
 import { getThemeDiscovery, type ThemeDiscoveryPayload } from "@/lib/themeDiscovery";
 import type { HomePlayer } from "./useStageActs";
@@ -134,6 +135,7 @@ export default function HomeWall({ songs, loading, player, menuProps, first = 64
               className={`${styles.tile} ${index < BIG ? styles.big : ""} ${current ? styles.current : ""} ${lit === song.id ? styles.lit : ""}`}
               aria-label={current && isPlaying ? `Pausar ${song.name}` : `Reproducir ${song.name}`}
               onClick={playSong}
+              {...songDragProps(tracks[index], source)}
               {...menuProps(tracks[index], playSong, source)}
             >
               <SongArtwork src={song.iconUrl} alt="" sizes={index < BIG ? "(min-width: 1400px) 300px, 240px" : "120px"} />

@@ -19,14 +19,8 @@ $ease: cubic-bezier(0.3, 0.75, 0.15, 1);
     padding-top: calc(2rem + 130px);
   }
 
-  :global(html[data-farreo-radio-island="true"]).radioStyleMarker :global(.app-main--with-sidebar > .home-main),
   :global(html[data-farreo-radio-island="true"]).radioStyleMarker :global(.app-main--with-sidebar > .profile-page) {
     padding-top: calc(4rem + 130px);
-  }
-
-  // La transición vive en la regla base para que la página también vuelva suave al quitar la isla.
-  .radioStyleMarker :global(.app-main--with-sidebar) > :is(:global(.playlist-admin), :global(.home-main), :global(.profile-page)) {
-    transition: padding-top 440ms $ease, left 180ms ease;
   }
 
   // Al cambiar de reproductor de abajo (el tuyo o el que espera a la radio), fundido corto.

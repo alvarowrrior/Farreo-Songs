@@ -1,14 +1,14 @@
 "use client";
 
-import { radioPost, type RadioState } from "@/lib/radioApi";
+import { radioPost, type RadioInsertAt, type RadioState } from "@/lib/radioApi";
 
-export type RadioSongInsertMode = "last" | "next" | "now";
 export type RadioSongPitchMode =
   | { kind: "random" }
   | { kind: "fixed"; pitch: number };
 
 export interface AddSongToRadioOptions {
-  insertAt: RadioSongInsertMode;
+  /** Un número es el puesto exacto; el 0 es la que suena. */
+  insertAt: RadioInsertAt;
   pitch: RadioSongPitchMode;
 }
 

@@ -33,6 +33,7 @@ export default function Home() {
   const [songs, setSongs] = useState<ApiSong[]>([]);
   const [failed, setFailed] = useState(false);
   const [albums, setAlbums] = useState<AlbumCard[]>([]);
+  const [albumsReady, setAlbumsReady] = useState(false);
   const [playlists, setPlaylists] = useState<ApiPlaylistInfo[]>([]);
 
   useEffect(() => {
@@ -47,7 +48,8 @@ export default function Home() {
   useEffect(() => {
     if (!authReady) return;
     let active = true;
-    listAlbums().then((value) => { if (active) setAlbums(value); }).catch(() => undefined);
+    listAlbums().then((value) => { if (active) setAlbums(value); }).catch(() => undefined)
+      .finally(() => { if (active) setAlbumsReady(true); });
     return () => { active = false; };
   }, [authReady, viewer]);
 
@@ -56,13 +58,14 @@ export default function Home() {
     .filter((song) => isVisible(song.id))
     .sort((a, b) => songCreatedAtMs(b) - songCreatedAtMs(a)), [hiddenLoading, isVisible, songs]);
 
-  const stage = useStageActs({ data: recommendations.data, newest: visible[0] ?? null, albums, isVisible, ready: !hiddenLoading, player });
+  const settled = !recommendations.loading && albumsReady && (failed || songs.length > 0);
+  const stage = useStageActs({ data: recommendations.data, newest: visible[0] ?? null, albums, isVisible, ready: !hiddenLoading, settled, player });
   const listMenu = (source: MusicPlaylistSource, playList: () => void) => ({ onContextMenu: (event: MouseEvent) => openListMenu(event, source, { play: playList }) });
 
   return (
     <main className={`playlist-admin ${styles.home}`}>
       <HomeStage stage={stage} loading={recommendations.loading} player={player} />
-      <div className={styles.body}>
+      <div className={styles.body} data-waiting={!stage.open || undefined}>
         <RevealAlbums albums={albums} player={player} isVisible={isVisible} ready={!hiddenLoading && authReady} viewer={viewer} menuProps={listMenu} />
         <div className={styles.mine}>
           <ContinueListening player={player} isVisible={isVisible} ready={!hiddenLoading} menuProps={listMenu} />

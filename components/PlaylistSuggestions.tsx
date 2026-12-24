@@ -12,6 +12,7 @@ import { useMusicPlayer, type MusicTrack } from "@/components/MusicPlayerProvide
 import { getMediaUrl, type ApiSong } from "@/lib/radioApi";
 import { dismissPlaylistSuggestion, getPlaylistSuggestions } from "@/lib/playlistSuggestions";
 import { useNoRecommendIds } from "@/lib/noRecommend";
+import { songDragProps } from "@/lib/songDrag";
 import type { PrivatePlaylist } from "@/lib/privatePlaylists";
 import styles from "./PlaylistSuggestions.module.scss";
 
@@ -130,6 +131,7 @@ export default function PlaylistSuggestions({ playlistId, songsKey, onAdd, onSha
                 className={`playlist-suggestions__row ${styles.row}`}
                 data-farreo-song-id={song.id}
                 data-active={active || undefined}
+                {...songDragProps(toTrack(song), SOURCE)}
                 onClick={() => play(song)}
                 onContextMenu={(event) => openMenu(event, song)}
               >

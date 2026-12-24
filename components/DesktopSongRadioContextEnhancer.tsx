@@ -25,9 +25,7 @@ import styles from "./DesktopSongRadioContextEnhancer.module.scss";
 const STRICT_HOSTS = [
   ".playlist-song-table__row",
   ".album-track",
-  ".app-sidebar__song-result",
   ".song-discovery__row",
-  ".playlist-admin__recommendation-card--daily",
   ".playlist-admin__now-playing-title",
   ".playlist-suggestions__row",
 ].join(",");
@@ -56,8 +54,7 @@ type PendingContext = {
 
 function getCandidateNames(host: HTMLElement) {
   const selectors = [".playlist-song-table__song-title", ".album-track__copy strong",
-    ".app-sidebar__song-result-text > span", ".song-discovery__play-row strong",
-    ".playlist-admin__recommendation-copy small", "strong"];
+    ".song-discovery__play-row strong", "strong"];
   const names = new Set<string>();
   if (host.matches(".playlist-admin__now-playing-title")) names.add(host.textContent?.trim() || "");
   host.querySelectorAll<HTMLImageElement>("img[alt]").forEach((img) => names.add(img.alt.trim()));
@@ -402,13 +399,11 @@ export default function DesktopSongRadioContextEnhancer() {
       setFallback(null);
       if (!(event.target instanceof Element) || event.target.closest(`${MENU_SELECTOR}, [role='dialog'], [aria-label='Cola de reproducción']`)) return;
       const host = event.target.closest<HTMLElement>(HOSTS);
-      if (!host || host.closest(".playlist-admin__recommendation-card--concealed")) return;
+      if (!host) return;
       const strict = Boolean(event.target.closest(STRICT_HOSTS));
       if (strict) event.preventDefault();
       const serial = ++serialRef.current;
-      const source = host.closest(".app-sidebar__song-result")
-        ? { id: "search", name: "Resultados de búsqueda", type: "song" as const }
-        : sourceFromPage(location.pathname);
+      const source = sourceFromPage(location.pathname);
       const request: PendingContext = {
         x: event.clientX, y: event.clientY, source, host, serial,
       };

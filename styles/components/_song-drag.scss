@@ -1,0 +1,10 @@
+// Arrastrar canciones a una cola (components/preview/SongDragLayer.tsx).
+html[data-song-dragging] {
+  &, * { cursor: grabbing !important; user-select: none !important; }
+}
+// Reordenar una playlist propia: raya donde caería la canción.
+.playlist-song-table__row[data-drop] {
+  position: relative;
+  &::after { content: ""; position: absolute; left: 1rem; right: 1rem; top: -1px; height: 3px; border-radius: 3px; background: #1ed760; pointer-events: none; }
+  &[data-drop="after"]::after { top: auto; bottom: -1px; }
+}

@@ -305,12 +305,6 @@
   &:hover { color: #fff; }
 }
 .less { font-size: 10px; color: #767676; }
-.dragHint {
-  color: #777;
-  font-size: 10px;
-  line-height: 1.5;
-  margin: 13px 0 0 1px;
-}
 .sourcePanel {
   flex: 0 0 auto;
   display: flex;
@@ -468,7 +462,7 @@
 .coverPlayback:focus-visible { outline: 2px solid #1ed760; outline-offset: -3px; }
 @media (hover: none) { .coverPlayback { opacity: .78; background: rgba(0,0,0,.35); } }
 
-/* Vista previa: la cola es un panel a la derecha, no una isla sobre el contenido. */
+/* La cola es un panel a la derecha, no una isla sobre el contenido. */
 .island.docked.open,
 :global(body:has(.app-sidebar--expanded)) .island.docked.open {
   display: block;
@@ -493,5 +487,9 @@
   .sectionHeading > span { display: inline-block; text-transform: lowercase; &::first-letter { text-transform: uppercase; } }
   .current { border: 0; background: rgba(255, 255, 255, .08); }
 }
-@keyframes dockIn { from { transform: translateX(24px); } }
-@media (prefers-reduced-motion: reduce) { .island.docked.open { animation: none; } }
+@keyframes dockIn { from { transform: translateX(24px); opacity: 0; } }
+.island.docked.open[data-leaving] { pointer-events: none; animation: dockOut 200ms ease-in forwards; }
+@keyframes dockOut { to { transform: translateX(24px); opacity: 0; } }
+// Cola vacía con una canción encima.
+.emptyDrop { border-top: 2px solid #1ed760; color: #fff; }
+@media (prefers-reduced-motion: reduce) { .island.docked.open, .island.docked.open[data-leaving] { animation: none; } }

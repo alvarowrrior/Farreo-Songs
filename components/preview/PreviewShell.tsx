@@ -2,38 +2,45 @@
 
 import { useEffect, useLayoutEffect } from "react";
 import { useMusicPlayer } from "@/components/MusicPlayerProvider";
-import { isPreviewOn, usePreview } from "@/lib/preview";
 import { recordRecent } from "@/lib/recents";
 import CommandPalette from "./CommandPalette";
 import DownloadsDock from "./DownloadsDock";
 import NowPlayingMenu from "./NowPlayingMenu";
+import SongDragLayer from "./SongDragLayer";
 
 /** Piezas globales del rediseño, montadas una vez en AppShell. */
 export default function PreviewShell({ mobile, bare = false }: { mobile: boolean; bare?: boolean }) {
-  const enabled = usePreview();
   const { currentSource, currentTrack, isPlaying } = useMusicPlayer();
 
   useEffect(() => {
-    if (enabled && isPlaying) recordRecent(currentSource, currentTrack);
-  }, [enabled, isPlaying, currentSource, currentTrack]);
+    if (isPlaying) recordRecent(currentSource, currentTrack);
+  }, [isPlaying, currentSource, currentTrack]);
 
-  // Los estilos del rediseño cuelgan de data-preview: sin ella no cambia nada. La pone antes
-  // lib/previewBoot.ts, así que al hidratar (enabled aún en false) hay que respetarla.
-  // data-preview-ready quita la pantalla de carga cuando lo que hay pintado ya es el rediseño.
+  // data-preview (la pone antes lib/previewBoot.ts) da los estilos a todo menos a /login y
+  // /offline. data-preview-ready quita la pantalla de carga: espera a que lo que solo sabe el
+  // navegador (barra abierta, reproductor, panel) esté en su sitio, para que nada se mueva.
   useLayoutEffect(() => {
     const root = document.documentElement;
-    root.toggleAttribute("data-preview", isPreviewOn());
-    root.toggleAttribute("data-preview-ready", enabled);
-    return () => { root.removeAttribute("data-preview"); root.removeAttribute("data-preview-ready"); };
-  }, [enabled]);
+    root.setAttribute("data-preview", "");
+    const frame = requestAnimationFrame(() => {
+      void document.body.offsetWidth; // fija las medidas mientras aún no hay transiciones
+      root.setAttribute("data-preview-ready", "");
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      root.removeAttribute("data-preview");
+      root.removeAttribute("data-preview-ready");
+    };
+  }, []);
 
   // Ritmo en el móvil es solo el juego: los estilos, sin nada encima de las notas.
   if (bare) return null;
   return (
     <>
-      {enabled && <DownloadsDock mobile={mobile} />}
-      {enabled && !mobile && <CommandPalette />}
-      {enabled && !mobile && <NowPlayingMenu />}
+      <DownloadsDock mobile={mobile} />
+      {!mobile && <CommandPalette />}
+      {!mobile && <NowPlayingMenu />}
+      {!mobile && <SongDragLayer />}
     </>
   );
 }

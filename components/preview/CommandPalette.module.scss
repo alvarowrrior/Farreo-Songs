@@ -8,7 +8,10 @@
   padding: 11vh 16px 16px;
   background: rgba(0, 0, 0, 0.62);
   animation: fade 120ms ease-out;
+  transition: opacity 140ms ease;
 }
+// Al sacar una canción arrastrándola, el buscador se aparta; si se cancela, vuelve.
+:global(html[data-song-dragging]) .overlay { opacity: 0; pointer-events: none; }
 .panel {
   width: min(660px, 100%);
   max-height: 74vh;

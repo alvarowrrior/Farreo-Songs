@@ -145,91 +145,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
     font-weight: 850;
   }
 
-  &__tabs {
-    position: fixed;
-    left: 0.85rem;
-    right: 0.85rem;
-    bottom: 0.75rem;
-    z-index: 40;
-    height: 66px;
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    align-items: center;
-    gap: 0.24rem;
-    padding: 0.38rem;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 22px;
-    background: #0a0a0a;
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.46);
-  }
-
-  &__tab,
-  &__home-tab {
-    border: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: #ababab;
-    background: transparent;
-
-    span {
-      display: none;
-    }
-
-    &--active {
-      color: #1ed760;
-    }
-  }
-
-  &__tab {
-    height: 48px;
-    border-radius: 16px;
-
-    &--radio {
-      grid-column: 1;
-    }
-
-    &--playlist {
-      grid-column: 2;
-    }
-
-    &--search {
-      grid-column: 4;
-    }
-
-    &--account {
-      grid-column: 5;
-    }
-
-    &--active {
-      background: rgba(30, 215, 96, 0.12);
-    }
-  }
-
-  &__tabs--no-playlist {
-    .mobile-farreo__tab--radio {
-      grid-column: 2;
-    }
-  }
-
-  &__home-tab {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 62px;
-    height: 62px;
-    border-radius: 999px;
-    color: #050505;
-    background: #fff;
-    transform: translate(-50%, -57%);
-    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.42);
-
-    &--active {
-      color: #050505;
-      background: #ffffff;
-    }
-  }
-
   &__section {
     display: flex;
     flex-direction: column;
@@ -237,333 +152,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
 
     &--account {
       min-height: calc(100dvh - 10rem);
-    }
-  }
-
-  &__section-title {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-
-    h2 {
-      margin: 0;
-      font-size: 1.23rem;
-      line-height: 1.1;
-    }
-
-    &--spaced {
-      margin-top: 1.45rem;
-    }
-
-    &--library {
-      min-height: 32px;
-    }
-  }
-
-  &__section-create {
-    min-width: 30px;
-    height: 32px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 999px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.3rem;
-    padding: 0 0.68rem 0 0.55rem;
-    color: #fff;
-    background: rgba(255, 255, 255, 0.09);
-    font-size: 0.76rem;
-    font-weight: 780;
-    white-space: nowrap;
-    transition: color 150ms ease, background 150ms ease, transform 150ms ease;
-
-    &:active {
-      color: #071109;
-      background: #1ed760;
-      transform: scale(0.94);
-    }
-  }
-
-  &__own-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.65rem;
-  }
-
-  &__own-scroll-shell {
-    position: relative;
-  }
-
-  &__own-scroll {
-    max-height: calc(228px + 1.3rem);
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-
-    &::-webkit-scrollbar {
-      display: none;
-    }
-  }
-
-  &__own-scroll-hint {
-    position: absolute;
-    left: 50%;
-    bottom: -0.08rem;
-    z-index: 2;
-    width: 38px;
-    height: 24px;
-    border: 0;
-    border-radius: 14px 14px 5px 5px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    color: rgba(255, 255, 255, 0.84);
-    background: rgba(12, 13, 12, 0.88);
-    box-shadow: 0 -9px 20px 12px rgba(8, 9, 8, 0.78);
-    transform: translateX(-50%);
-    backdrop-filter: blur(5px);
-
-    &:active {
-      color: #1ed760;
-    }
-  }
-
-  &__recommendation-block {
-    margin-top: 0.15rem;
-  }
-
-  // Acceso al minijuego Ritmo (version tactil en /ritmo).
-  &__ritmo {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    margin: 0.2rem 0 0.9rem;
-    padding: 0.75rem 0.85rem;
-    border-radius: 14px;
-    border: 1px solid rgba(30, 215, 96, 0.28);
-    background: linear-gradient(120deg, rgba(30, 215, 96, 0.16), rgba(18, 18, 18, 0.9) 70%);
-    color: #fff;
-    text-decoration: none;
-  }
-
-  &__ritmo-icon {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 2.6rem;
-    height: 2.6rem;
-    border-radius: 12px;
-    background: #1ed760;
-    color: #000;
-    transform: skewX(-8deg);
-  }
-
-  &__ritmo-text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
-
-    strong {
-      font-size: 1.05rem;
-      font-style: italic;
-      font-weight: 900;
-    }
-
-    small {
-      color: rgba(255, 255, 255, 0.62);
-      font-size: 0.78rem;
-    }
-  }
-
-  &__ritmo-arrow {
-    flex: none;
-    color: #1ed760;
-    transform: rotate(90deg);
-  }
-
-  &__recommendations {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(128px, 35vw);
-    gap: 0.55rem;
-    margin-right: -1rem;
-    padding: 0.05rem 1.8rem 0.25rem 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-    scroll-snap-type: x proximity;
-
-    &::-webkit-scrollbar {
-      display: none;
-    }
-  }
-
-  &__recommendation {
-    position: relative;
-    overflow: hidden;
-    height: 62px;
-    min-width: 0;
-    padding: 0.35rem;
-    border: 1px solid rgba(255, 255, 255, 0.075);
-    border-radius: 9px;
-    display: grid;
-    grid-template-columns: 48px minmax(0, 1fr);
-    align-items: center;
-    gap: 0.48rem;
-    background: rgba(255, 255, 255, 0.065);
-    color: #fff;
-    text-align: left;
-    scroll-snap-align: start;
-
-    &:active {
-      transform: scale(0.97);
-    }
-
-    > .song-artwork,
-    > img,
-    > .mobile-farreo__recommendation-artwork,
-    .mobile-farreo__recommendation-collage {
-      width: 48px;
-      height: 48px;
-      border-radius: 6px;
-      object-fit: cover;
-    }
-
-    > span:last-child,
-    > .mobile-farreo__recommendation-copy {
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 0.12rem;
-      overflow: hidden;
-    }
-
-    strong,
-    small {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    strong {
-      font-size: 0.78rem;
-      line-height: 1.08;
-    }
-
-    small {
-      color: #a8a8a8;
-      font-size: 0.67rem;
-    }
-
-    &--daily {
-      border-color: rgba(30, 215, 96, 0.28);
-      background: rgba(30, 215, 96, 0.08);
-    }
-  }
-
-  &__recommendation-artwork {
-    position: relative;
-    display: block;
-    overflow: hidden;
-
-    .song-artwork {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-  }
-
-  &__recommendation-play-state {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    color: #fff;
-    background: rgba(0, 0, 0, 0.36);
-    opacity: 0.82;
-  }
-
-  &__recommendation--playing &__recommendation-play-state {
-    opacity: 1;
-  }
-
-  &__recommendation-reveal {
-    position: absolute;
-    z-index: 3;
-    inset: 0;
-    // Misma geometria que la tarjeta inferior durante todo el fundido.
-    padding: 0.35rem;
-    border-radius: inherit;
-    display: grid !important;
-    grid-template-columns: 48px minmax(0, 1fr);
-    align-items: center;
-    gap: 0.48rem;
-    overflow: hidden;
-    color: #fff;
-    background: linear-gradient(100deg, rgba(11, 38, 23, 0.99), rgba(10, 17, 13, 0.99));
-
-    > svg {
-      justify-self: center;
-      color: #42e982;
-      filter: drop-shadow(0 0 8px rgba(66, 233, 130, 0.44));
-    }
-
-    > span:not(.mobile-farreo__recommendation-reveal-particles) {
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 0.1rem;
-    }
-  }
-
-  &__recommendation--revealing &__recommendation-reveal {
-    animation: daily-recommendation-reveal 1.35s ease both;
-
-    > svg {
-      animation: daily-recommendation-disc 1.15s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-    }
-  }
-
-  &__recommendation-reveal-particles {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-
-    i {
-      position: absolute;
-      width: 3px;
-      height: 3px;
-      border-radius: 50%;
-      background: #49ed8a;
-      opacity: 0.45;
-    }
-
-    i:nth-child(1) { left: 13%; top: 70%; }
-    i:nth-child(2) { left: 39%; top: 27%; }
-    i:nth-child(3) { left: 68%; top: 72%; }
-    i:nth-child(4) { left: 88%; top: 25%; }
-  }
-
-  &__recommendation--revealing &__recommendation-reveal-particles i {
-    animation: daily-recommendation-particle 1.05s ease-out both;
-  }
-
-  &__recommendation-collage {
-    overflow: hidden;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
-    background: #080808;
-
-    .song-artwork {
-      width: 100%;
-      height: 100%;
-      border-radius: 0;
-      object-fit: cover;
     }
   }
 
@@ -595,23 +183,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
 
   &__global-slide {
     scroll-snap-align: start;
-  }
-
-  &__album-carousel {
-    cursor: auto;
-    scroll-snap-type: x proximity;
-  }
-
-  &__news-carousel {
-    grid-auto-columns: clamp(92px, 26vw, 112px);
-
-    .mobile-farreo__playlist-card {
-      padding: 0.45rem;
-      gap: 0.45rem;
-    }
-
-    .mobile-farreo__playlist-title { font-size: 0.76rem; }
-    .mobile-farreo__playlist-meta { font-size: 0.66rem; }
   }
 
   &__playlist-card {
@@ -651,36 +222,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
         font-size: 0.77rem;
       }
     }
-
-    &--compact {
-      min-height: 76px;
-      grid-template-columns: 60px minmax(0, 1fr);
-      grid-template-rows: min-content min-content;
-      align-items: center;
-      gap: 0 0.6rem;
-      padding: 0.48rem;
-
-      .mobile-farreo__playlist-art {
-        grid-row: 1 / span 2;
-        width: 60px;
-        height: 60px;
-      }
-
-      .mobile-farreo__playlist-title {
-        align-self: end;
-        font-size: 0.96rem;
-        white-space: normal;
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-      }
-    }
-
-    &--create {
-      border: 1px dashed rgba(30, 215, 96, 0.44);
-      color: #dfffe8;
-      background: linear-gradient(145deg, rgba(30, 215, 96, 0.16), rgba(30, 215, 96, 0.055));
-    }
   }
 
   &__playlist-art {
@@ -692,24 +233,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
     flex: 0 0 auto;
     object-fit: cover;
     overflow: hidden;
-
-    &--create {
-      position: relative;
-      align-items: center;
-      justify-content: center;
-      color: #1ed760;
-      background: #111;
-
-      svg:last-child {
-        position: absolute;
-        right: 8px;
-        bottom: 8px;
-        padding: 0.12rem;
-        border-radius: 999px;
-        color: #050505;
-        background: #1ed760;
-      }
-    }
   }
 
   &__playlist-card--album &__playlist-art {
@@ -728,17 +251,12 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
 
   &__playlist-meta,
   &__song-row small,
-  &__radio-card p,
-  &__detail-head p,
-  &__account-card p,
-  &__sheet-title-row p {
+  &__account-card p {
     color: #bdbdbd;
     font-size: 0.82rem;
   }
 
   &__playlist-detail,
-  &__radio-card,
-  &__lyrics-card,
   &__account-card,
   &__profile-card,
   &__info-grid {
@@ -749,8 +267,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
   }
 
   &__playlist-detail,
-  &__radio-card,
-  &__lyrics-card,
   &__account-card,
   &__profile-card {
     padding: 0.9rem;
@@ -894,40 +410,8 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
     }
   }
 
-  &__detail-head {
-    display: grid;
-    grid-template-columns: 78px minmax(0, 1fr);
-    align-items: center;
-    gap: 0.82rem;
-    margin-bottom: 0.9rem;
-
-    h3,
-    p {
-      margin: 0;
-    }
-
-    h3 {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-size: 1.28rem;
-    }
-  }
-
-  &__detail-art {
-    width: 78px;
-    height: 78px;
-    border-radius: 12px;
-    object-fit: cover;
-  }
-
   &__round-button,
-  &__controls button,
-  &__song-actions button,
-  &__sheet-title-row button,
-  &__pitch-chip,
   &__profile-card > button,
-  &__lyrics-toggle,
   &__row-menu {
     border: 0;
     border-radius: 999px;
@@ -944,16 +428,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
 
     &:disabled {
       opacity: 0.35;
-    }
-
-    &--muted {
-      color: #fff;
-      background: rgba(255, 255, 255, 0.12);
-    }
-
-    &--followed {
-      color: #fff;
-      background: #b91c1c;
     }
   }
 
@@ -1260,10 +734,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
     background: rgba(255, 255, 255, 0.07);
     transition: background-color 420ms ease, backdrop-filter 420ms ease;
 
-    &--static {
-      pointer-events: none;
-    }
-
     span {
       min-width: 0;
     }
@@ -1388,93 +858,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
     box-shadow: none;
   }
 
-  &__song-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
-
-    button {
-      width: 38px;
-      height: 100%;
-      min-height: 44px;
-      color: #1ed760;
-      background: rgba(30, 215, 96, 0.1);
-    }
-  }
-
-  &__radio-card {
-    background:
-      radial-gradient(circle at 100% 0, rgba(30, 215, 96, 0.16), transparent 9rem),
-      linear-gradient(145deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.035));
-
-    h2,
-    p {
-      margin: 0.25rem 0;
-    }
-
-    .mobile-farreo__controls {
-      justify-content: flex-start;
-      gap: 0.55rem;
-
-      button:first-child {
-        width: auto;
-        padding: 0 0.95rem;
-        color: #fff;
-        background: rgba(255, 255, 255, 0.12);
-        font-weight: 900;
-      }
-
-      button:last-child {
-        margin-left: auto;
-      }
-    }
-  }
-
-  &__radio-search-link {
-    min-height: 46px;
-    border: 0;
-    border: 1px solid rgba(30, 215, 96, 0.18);
-    border-radius: 14px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.55rem;
-    color: #dfffe8;
-    background: linear-gradient(100deg, rgba(30, 215, 96, 0.2), rgba(30, 215, 96, 0.08));
-    font-weight: 950;
-  }
-
-  &__radio-progress,
-  &__timeline {
-    display: grid;
-    grid-template-columns: 42px minmax(0, 1fr) 42px;
-    align-items: center;
-    gap: 0.5rem;
-    color: #bdbdbd;
-    font-size: 0.78rem;
-    font-weight: 800;
-
-    div {
-      height: 4px;
-      overflow: hidden;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.24);
-    }
-
-    div span {
-      display: block;
-      height: 100%;
-      border-radius: inherit;
-      background: #fff;
-    }
-
-    input {
-      width: 100%;
-      accent-color: #fff;
-      touch-action: pan-y;
-    }
-  }
-
   &__playlist-loader {
     min-height: 220px;
     display: flex;
@@ -1527,65 +910,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
     span:nth-child(3) {
       animation-delay: -0.6s;
     }
-  }
-
-  &__sheet-progress {
-    height: 4px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.22);
-
-    span {
-      display: block;
-      height: 100%;
-      border-radius: inherit;
-      background: #fff;
-    }
-  }
-
-  &__controls {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.72rem;
-    margin-top: 0.85rem;
-
-    button {
-      width: 48px;
-      height: 48px;
-      color: #050505;
-      background: #fff;
-
-      &:disabled {
-        opacity: 0.26;
-      }
-    }
-
-    &--wide {
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      justify-items: center;
-      gap: 0.42rem;
-      margin-top: 0.55rem;
-
-      button {
-        width: 48px;
-        height: 48px;
-        color: #fff;
-        background: rgba(255, 255, 255, 0.12);
-      }
-
-      .mobile-farreo__play-main {
-        width: 58px;
-        height: 58px;
-        color: #050505;
-        background: #1ed760;
-      }
-    }
-  }
-
-  &__control-active {
-    color: #1ed760 !important;
   }
 
   &__account-card {
@@ -1685,106 +1009,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
     font-weight: 700;
   }
 
-  &__mini-player {
-    position: fixed;
-    left: 0.85rem;
-    right: 0.85rem;
-    bottom: 5.25rem;
-    z-index: 35;
-    height: 62px;
-    display: grid;
-    grid-template-columns: 34px minmax(0, 1fr) 46px 34px;
-    align-items: center;
-    gap: 0.32rem;
-    padding: 0.35rem;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 18px;
-    background: #121212;
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.44);
-  }
-
-  &__mini-progress {
-    position: absolute;
-    left: calc(0.35rem + 34px + 0.32rem + 48px + 0.6rem);
-    right: calc(0.35rem + 34px + 0.32rem + 46px + 0.32rem);
-    bottom: 0.42rem;
-    height: 2px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.2);
-    pointer-events: none;
-
-    span {
-      display: block;
-      height: 100%;
-      border-radius: inherit;
-      background: #fff;
-      transition: width 180ms linear;
-    }
-  }
-
-  &__mini-skip,
-  &__mini-play,
-  &__mini-main {
-    border: 0;
-    color: #fff;
-    background: transparent;
-  }
-
-  &__mini-skip,
-  &__mini-play {
-    height: 44px;
-    border-radius: 999px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-
-    &:disabled {
-      opacity: 0.18;
-    }
-  }
-
-  &__mini-play {
-    color: #050505;
-    background: #fff;
-  }
-
-  &__mini-main {
-    min-width: 0;
-    display: grid;
-    grid-template-columns: 48px minmax(0, 1fr);
-    align-items: center;
-    gap: 0.6rem;
-    text-align: left;
-  }
-
-  &__mini-art {
-    width: 48px;
-    height: 48px;
-    border-radius: 8px;
-    object-fit: cover;
-  }
-
-  &__mini-main strong,
-  &__mini-main small {
-    display: block;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  &__mini-main small {
-    color: #1ed760;
-    font-size: 0.76rem;
-    font-weight: 850;
-  }
-
-  &__mini-lyric {
-    position: relative;
-    top: -2px;
-  }
-
   &__sheet-layer {
     position: fixed;
     inset: 0;
@@ -1808,10 +1032,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
     &--closing {
       pointer-events: auto;
     }
-  }
-
-  &__spinner {
-    animation: mobile-farreo-spin 0.7s linear infinite;
   }
 
   &__sheet-backdrop {
@@ -1857,229 +1077,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
     border: 0;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.28);
-  }
-
-  &__sheet-dismiss-zone {
-    display: flex;
-    flex: 0 0 auto;
-    flex-direction: column;
-    gap: 0.72rem;
-    padding: 0.05rem 0 0.14rem;
-    touch-action: none;
-    user-select: none;
-  }
-
-  &__sheet-art {
-    width: min(69vw, 300px);
-    height: min(69vw, 300px);
-    aspect-ratio: 1;
-    align-self: center;
-    border-radius: 16px;
-    display: flex;
-    flex: 0 0 auto;
-    object-fit: cover;
-    box-shadow: 0 20px 54px rgba(0, 0, 0, 0.45);
-  }
-
-  &__sheet-advanced-cover {
-    position: relative;
-    aspect-ratio: 9 / 13;
-    min-height: 0;
-    border-radius: 16px;
-    overflow: hidden;
-    background: #050505;
-
-    > img,
-    > video {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      object-position: center center;
-      display: block;
-    }
-  }
-
-  &__sheet-advanced-info {
-    position: absolute;
-    left: 0.9rem;
-    right: 0.9rem;
-    bottom: 0.9rem;
-    display: grid;
-    grid-template-columns: 96px minmax(0, 1fr);
-    align-items: end;
-    gap: 0.78rem;
-    text-shadow: 0 4px 18px rgba(0, 0, 0, 0.62);
-
-    h2 {
-      margin: 0;
-      font-size: clamp(1.45rem, 7.5vw, 2.18rem);
-      line-height: 0.98;
-    }
-  }
-
-  &__sheet-cover-thumb {
-    width: 96px;
-    height: 96px;
-    border-radius: 10px;
-    object-fit: cover;
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
-  }
-
-  &__sheet-title-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 42px;
-    align-items: center;
-    gap: 0.72rem;
-
-    h2,
-    p {
-      margin: 0;
-    }
-
-    h2 {
-      font-size: 1.45rem;
-      line-height: 1.08;
-    }
-
-    button {
-      width: 42px;
-      height: 42px;
-      color: #fff;
-      background: rgba(255, 255, 255, 0.12);
-    }
-  }
-
-  &__sliders {
-    display: grid;
-    gap: 0.7rem;
-  }
-
-  &__pitch-panel {
-    display: grid;
-    gap: 0.5rem;
-    padding: 0.68rem;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.06);
-
-    input {
-      width: 100%;
-      accent-color: #1ed760;
-      touch-action: pan-y;
-    }
-  }
-
-  &__pitch-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.7rem;
-    color: #f3f3f3;
-    font-size: 0.9rem;
-    font-weight: 950;
-
-    > div {
-      display: flex;
-      align-items: center;
-      gap: 0.35rem;
-    }
-  }
-
-  &__pitch-chip {
-    min-width: 36px;
-    height: 32px;
-    gap: 0.2rem;
-    padding: 0 0.5rem;
-    color: #fff;
-    background: rgba(255, 255, 255, 0.12);
-    font-size: 0.74rem;
-    font-weight: 950;
-
-    &--active {
-      color: #050505;
-      background: #1ed760;
-    }
-  }
-
-  &__lyrics-card {
-    p,
-    pre {
-      margin: 0.72rem 0 0;
-      color: #f4f4f4;
-      font-size: 1rem;
-      font-weight: 800;
-      line-height: 1.42;
-      white-space: pre-wrap;
-    }
-
-    .mobile-farreo__section-title {
-      h2 {
-        font-size: 1.15rem;
-      }
-    }
-  }
-
-  &__lyrics-toggle {
-    margin-left: auto;
-    min-height: 32px;
-    padding: 0 0.7rem;
-    color: #050505;
-    background: #fff;
-    font-size: 0.78rem;
-    font-weight: 950;
-  }
-
-  &__lyrics-preview {
-    color: #bdbdbd !important;
-    font-size: 0.92rem !important;
-    font-weight: 850 !important;
-    white-space: nowrap !important;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  &__lyrics-list {
-    max-height: 240px;
-    overflow-y: auto;
-    display: grid;
-    gap: 0.22rem;
-    padding-top: 0.65rem;
-    scrollbar-width: none;
-
-    &::-webkit-scrollbar {
-      display: none;
-    }
-  }
-
-  &__lyric-line {
-    border: 0;
-    border-radius: 8px;
-    display: grid;
-    grid-template-columns: 45px minmax(0, 1fr);
-    gap: 0.5rem;
-    padding: 0.5rem;
-    color: #aaa;
-    text-align: left;
-    background: transparent;
-
-    span {
-      color: #777;
-      font-size: 0.8rem;
-      font-weight: 900;
-    }
-
-    strong {
-      line-height: 1.34;
-    }
-
-    &--active {
-      color: #fff;
-      background: rgba(255, 255, 255, 0.08);
-
-      span {
-        color: #1ed760;
-      }
-    }
   }
 
   &__info-grid {
@@ -2486,11 +1483,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
   }
 }
 
-@keyframes mobile-farreo-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 
 @keyframes mobile-farreo-loader-appear {
   from {
@@ -2560,7 +1552,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mobile-farreo__spinner,
   .mobile-farreo__playlist-loader img,
   .mobile-farreo__loader-bars span,
   .mobile-farreo__album-track--revealing,
@@ -2576,12 +1567,6 @@ body:has(.mobile-farreo)::-webkit-scrollbar {
     margin: 0 auto;
     border-left: 1px solid rgba(255, 255, 255, 0.08);
     border-right: 1px solid rgba(255, 255, 255, 0.08);
-
-    &__mini-player,
-    &__tabs {
-      left: calc((100vw - 520px) / 2 + 0.85rem);
-      right: calc((100vw - 520px) / 2 + 0.85rem);
-    }
 
     &__player-sheet {
       left: calc((100vw - 520px) / 2);

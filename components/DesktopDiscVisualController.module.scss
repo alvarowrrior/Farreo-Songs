@@ -41,57 +41,8 @@
   opacity: 0;
 }
 
-.radioMiniDisc {
-  position: relative;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
-  display: inline-grid;
-  place-items: center;
-  margin-left: 8px;
-  border-radius: 999px;
-  overflow: hidden;
-  vertical-align: middle;
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.13),
-    0 4px 10px rgba(0, 0, 0, 0.22);
-  animation: radio-mini-disc-spin 4.6s linear infinite;
-  animation-play-state: paused;
-
-  &[data-playing="true"] {
-    animation-play-state: running;
-  }
-
-  > i {
-    position: absolute;
-    inset: 50% auto auto 50%;
-    width: 5px;
-    height: 5px;
-    transform: translate(-50%, -50%);
-    border-radius: 999px;
-    background: #0f0f10;
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
-    pointer-events: none;
-  }
-}
-
-.radioMiniArtwork {
-  width: 30px !important;
-  height: 30px !important;
-  border-radius: 999px !important;
-  object-fit: cover !important;
-}
-
-
-@keyframes radio-mini-disc-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 @media (max-width: 759px) {
-  :global(html[data-farreo-disc-controller="background"]).discStyleMarker :global(.album-disc-backdrop--desktop),
-  .radioMiniDisc {
+  :global(html[data-farreo-disc-controller="background"]).discStyleMarker :global(.album-disc-backdrop--desktop) {
     display: none !important;
   }
 }

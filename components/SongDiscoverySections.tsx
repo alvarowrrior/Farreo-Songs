@@ -11,6 +11,7 @@ import { listSongAlbums, type AlbumCard } from "@/lib/albums";
 import { getMediaUrl, type ApiSong } from "@/lib/radioApi";
 import { listSimilarSongs } from "@/lib/songDiscovery";
 import { songToTrack } from "@/lib/sourceTracks";
+import { songDragProps } from "@/lib/songDrag";
 
 interface SongDiscoverySectionsProps {
   track: MusicTrack;
@@ -158,6 +159,7 @@ export default function SongDiscoverySections({ track, onPlaySong, variant = "de
           <div
             key={song.id}
             className="song-discovery__row"
+            {...songDragProps(songToTrack(song))}
             onContextMenu={variant === "desktop" ? (event) => openSongMenu(event, songToTrack(song), { play: () => onPlaySong(song) }) : undefined}
           >
             <button type="button" className="song-discovery__play-row" onClick={() => onPlaySong(song)}>

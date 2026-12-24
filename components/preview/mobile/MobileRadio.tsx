@@ -11,6 +11,7 @@ import { addListToRadio } from "@/lib/radioLists";
 import { getLiveRadioPosition, radioPatch, radioPost, type ApiSong, type RadioQueueItem, type RadioState } from "@/lib/radioApi";
 import { useRadioPitch } from "@/lib/radioPitch";
 import { titleFit } from "@/lib/titleFit";
+import { useRadioPitchDraft } from "@/lib/useRadioPitchDraft";
 import { formatTime } from "@/lib/useRadioProgress";
 import MobileRadioQueue, { useMobileRadioQueue, type MobileRadioProps } from "../MobileRadioQueue";
 import PitchReset from "../PitchReset";
@@ -65,16 +66,10 @@ function Leds({ state }: { state: RadioState | null }) {
   );
 }
 
-/** Solo se manda al soltar: cada cambio lo oyen todos. */
-function Fader({ item, onPitch }: { item: RadioQueueItem | null; onPitch: (item: RadioQueueItem, value: number) => void }) {
-  const [draft, setDraft] = useState<number | null>(null);
-  const value = draft ?? item?.pitch ?? 1;
+function Fader({ item, onPitch }: { item: RadioQueueItem | null; onPitch: (item: RadioQueueItem, value: number) => Promise<boolean> }) {
+  const { value, setDraft, commit, cancel } = useRadioPitchDraft(item, onPitch);
   // Rozar la ranura al pasar la página no cuenta: hay que arrastrar.
   const start = useRef<number | null>(null);
-  const commit = (next = draft) => {
-    if (item && next !== null && Math.abs(next - item.pitch) >= 0.005) onPitch(item, next);
-    setDraft(null);
-  };
   return (
     <div className={styles.fader}>
       <label htmlFor="mobile-radio-pitch">Pitch</label>
@@ -84,8 +79,8 @@ function Fader({ item, onPitch }: { item: RadioQueueItem | null; onPitch: (item:
         id="mobile-radio-pitch" type="range" min={0.5} max={1.5} step={0.01} value={value} disabled={!item}
         onChange={(event) => setDraft(Number(event.target.value))}
         onPointerDown={(event) => { start.current = event.pointerType === "mouse" ? null : event.clientX; }}
-        onPointerUp={(event) => { if (start.current === null || Math.abs(event.clientX - start.current) > 6) commit(); else setDraft(null); }}
-        onPointerCancel={() => setDraft(null)} onKeyUp={() => commit()} onBlur={() => commit()}
+        onPointerUp={(event) => { if (start.current === null || Math.abs(event.clientX - start.current) > 6) commit(); else cancel(); }}
+        onPointerCancel={cancel} onKeyUp={() => commit()} onBlur={() => commit()}
       />
     </div>
   );
@@ -249,7 +244,7 @@ export default function MobileRadio(props: Props) {
             {joining ? <><PlayIcon fill="currentColor" />Entrar</> : playing ? <PauseIcon fill="currentColor" /> : <PlayIcon fill="currentColor" />}
           </button>
           <button type="button" className={styles.skip} onClick={() => void queue.run(() => radioPost<RadioState>("/radio/skip"))} disabled={!item || queue.busy} aria-label="Siguiente canción"><SkipForwardIcon fill="currentColor" /></button>
-          <Fader key={item?.itemId} item={item} onPitch={(entry, value) => void queue.run(() => radioPatch<RadioState>(`/radio/queue/${encodeURIComponent(entry.itemId)}`, { pitch: value }))} />
+          <Fader key={item?.itemId} item={item} onPitch={(entry, value) => queue.run(() => radioPatch<RadioState>(`/radio/queue/${encodeURIComponent(entry.itemId)}`, { pitch: value }))} />
         </div>
       </section>
 
@@ -268,7 +263,7 @@ export default function MobileRadio(props: Props) {
           ))}
         </div>
         <p className={styles.front}>{queue.visible.length > 0 ? "Mantén pulsado un disco" : "La caja está vacía"}</p>
-        <div ref={binRef} className={styles.bin} data-up={held || binned ? true : undefined}><RadioBin state={held ? (held.over === "bin" ? "over" : "ready") : undefined} binned={binned} /></div>
+        <div ref={binRef} className={styles.bin} data-up={held || binned ? true : undefined}><RadioBin id="bin" state={held ? (held.over === "bin" ? "over" : "ready") : undefined} binned={binned} /></div>
       </section>
 
       <div className={styles.queue}><MobileRadioQueue queue={queue} /></div>

@@ -23,7 +23,6 @@ import { getYoutubeVideoWaitForReady } from "@/lib/youtubeVideoBackgroundPrefere
 import { playableUrl, useDownloadsReady } from "@/lib/downloads";
 import QueueToggle from "@/components/preview/QueueToggle";
 import { notePick } from "@/lib/playPicks";
-import { usePreview } from "@/lib/preview";
 import { ritmoOwnsKeyboard } from "@/lib/ritmo/launch";
 import { useRitmoPhone } from "@/lib/ritmo/touch";
 import { markActiveAudioPlaying, markAudioFirstTransition, markQueuedAudioPrepared, resetActiveAudioPlaying, resetQueuedAudioPrepared } from "@/lib/queueMediaPreload";
@@ -83,7 +82,8 @@ interface MusicPlayerContextValue {
     source: MusicPlaylistSource | null, tracks?: MusicTrack[],
     sourceByTrackId?: Map<string, MusicPlaylistSource>,
   ) => void;
-  addToPlaybackQueue: (track: MusicTrack, position: PlaybackQueuePosition, pitch: PlaybackQueuePitch, source?: MusicPlaylistSource | null) => void;
+  /** `position` puede ser el puesto exacto en la cola (0, la siguiente). */
+  addToPlaybackQueue: (track: MusicTrack, position: PlaybackQueuePosition | number, pitch: PlaybackQueuePitch, source?: MusicPlaylistSource | null) => void;
   removeFromPlaybackQueue: (key: string) => void;
   clearPlaybackHistory: () => void;
   clearPlaybackUpcoming: () => void;
@@ -1630,7 +1630,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
 
   const addToPlaybackQueue = (
     track: MusicTrack,
-    position: PlaybackQueuePosition,
+    position: PlaybackQueuePosition | number,
     pitch: PlaybackQueuePitch,
     source?: MusicPlaylistSource | null,
   ) => {
@@ -1659,9 +1659,10 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       bypassVisualPreparationOnceRef.current = false;
       return;
     }
-    updateManualQueue(position === "next"
-      ? [entry, ...manualQueueRef.current]
-      : [...manualQueueRef.current, entry]);
+    updateManualQueue(position === "last"
+      ? [...manualQueueRef.current, entry]
+      : [entry, ...manualQueueRef.current]);
+    if (typeof position === "number") reorderPlaybackQueueEntry(entry.key, position);
   };
 
   const removeFromPlaybackQueue = (key: string) => {
@@ -2884,7 +2885,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     loadQueue: (tracks: MusicTrack[], source?: MusicPlaylistSource | null) => apiRef.current.loadQueue(tracks, source),
     playQueue: (tracks: MusicTrack[], index: number, source?: MusicPlaylistSource | null) => apiRef.current.playQueue(tracks, index, source),
     toggleTrack: (track: MusicTrack, tracks?: MusicTrack[], source?: MusicPlaylistSource | null) => apiRef.current.toggleTrack(track, tracks, source),
-    addToPlaybackQueue: (track: MusicTrack, position: PlaybackQueuePosition, pitch: PlaybackQueuePitch, source?: MusicPlaylistSource | null) => apiRef.current.addToPlaybackQueue(track, position, pitch, source),
+    addToPlaybackQueue: (track: MusicTrack, position: PlaybackQueuePosition | number, pitch: PlaybackQueuePitch, source?: MusicPlaylistSource | null) => apiRef.current.addToPlaybackQueue(track, position, pitch, source),
     removeFromPlaybackQueue: (key: string) => apiRef.current.removeFromPlaybackQueue(key),
     clearPlaybackHistory: () => apiRef.current.clearPlaybackHistory(),
     clearPlaybackUpcoming: () => apiRef.current.clearPlaybackUpcoming(),
@@ -2978,7 +2979,6 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
   }), [currentLyric, currentTime, lyricOffset, visualCurrentTime]);
   const currentSourceHref = getSourceHref(currentSource);
   // Ritmo en el movil es a pantalla completa: sin el reproductor de escritorio.
-  const preview = usePreview();
   const isRitmoPhone = useRitmoPhone() && pathname.startsWith("/ritmo");
   const showDesktopPlayer = !pathname.startsWith("/admin") && !pathname.startsWith("/mobile") && !pathname.startsWith("/offline") && !isRitmoPhone;
 
@@ -2998,11 +2998,11 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
         beats={songBeats}
       />
       <div className="playlist-admin__player">
-        {preview && <CoverGlow src={currentTrack?.iconUrl} className="player-dock__glow" sizes="96px" />}
+        <CoverGlow src={currentTrack?.iconUrl} className="player-dock__glow" sizes="96px" />
         <div className="playlist-admin__now-playing">
           {currentTrack ? (
             <div className="playlist-admin__now-playing-inner">
-              {preview && <span className="player-dock__disc" aria-hidden="true" />}
+              <span className="player-dock__disc" aria-hidden="true" />
               <SongArtwork src={currentTrack.iconUrl} alt={currentTrack.name} className="playlist-admin__now-playing-artwork" />
               <div className="playlist-admin__now-playing-text">
                 <span className="playlist-admin__now-playing-title">{currentTrack.name}</span>

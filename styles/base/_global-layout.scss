@@ -19,27 +19,9 @@
   z-index: 0;
 }
 
-
-
 // ------ FOOTER ------
 .footer {
   border-top: 1px solid vars.$border-color;
   background-color: vars.$bg-dark;
   padding: 2rem 1.5rem; // py-8 px-6
-
-  &__container {
-    max-width: vars.$max-width-header;
-    margin: 0 auto;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    font-size: vars.$font-size-sm;
-    color: vars.$text-gray-400;
-
-    @include mx.render-from(vars.$bp-sm) {
-      flex-direction: row;
-    }
-  }
 }

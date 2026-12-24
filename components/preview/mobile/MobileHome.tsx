@@ -46,12 +46,12 @@ export default function MobileHome({ data, songs, ready, isVisible, albums, own,
   const visible = useMemo(() => (ready ? songs : [])
     .filter((song) => isVisible(song.id))
     .sort((a, b) => songCreatedAtMs(b) - songCreatedAtMs(a)), [isVisible, ready, songs]);
-  const stage = useStageActs({ data, newest: visible[0] ?? null, albums, isVisible, ready, player, sourceOfWeekly });
+  const stage = useStageActs({ data, newest: visible[0] ?? null, albums, isVisible, ready, settled: songs.length > 0, player, sourceOfWeekly });
 
   const listMenu = (source: MusicPlaylistSource) => listProps({ id: source.id, name: source.name, kind: source.type as ListKind, count: 0 });
 
   return (
-    <div className={`${home.phone} ${styles.home}`}>
+    <div className={`${home.phone} ${styles.home}`} data-waiting={!stage.open || undefined}>
       <MobileStage stage={stage} playback={playback} onOpen={onOpen} songProps={songProps} />
       <div className={styles.blocks}>
         <RevealAlbums albums={albums} player={player} isVisible={isVisible} ready={ready} viewer={viewer} onOpen={onOpen} menuProps={listMenu} />

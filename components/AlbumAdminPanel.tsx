@@ -27,11 +27,9 @@ interface AdminSong {
 export default function AlbumAdminPanel({
   songs,
   onMessage,
-  onChanged,
 }: {
   songs: AdminSong[];
   onMessage: (type: "success" | "error", text: string) => void;
-  onChanged: () => void | Promise<void>;
 }) {
   const [albums, setAlbums] = useState<AlbumCard[]>([]);
   const [editor, setEditor] = useState<AlbumDetail | "new" | null>(null);
@@ -47,10 +45,9 @@ export default function AlbumAdminPanel({
   const refresh = async () => {
     const data = await listAlbums();
     setAlbums(data);
-    await onChanged();
   };
 
-  useEffect(() => { void refresh().catch(() => setAlbums([])); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void refresh().catch(() => setAlbums([])); }, []);
 
   const filteredSongs = useMemo(() => {
     const query = songQuery.trim().toLowerCase();

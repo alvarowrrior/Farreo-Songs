@@ -526,6 +526,9 @@ main.studio {
   button { padding: 2px 0; border: 0; background: none; font-size: 0.92rem; font-weight: 700; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.3); text-underline-offset: 4px; &:hover { text-decoration-color: #fff; } }
 }
 .rows { max-height: 720px; margin: 14px -8px 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.2) transparent; }
+// Una canción de fuera viene de camino.
+.queue[data-incoming] { border-radius: 14px; outline: 2px dashed rgba(255, 255, 255, 0.22); outline-offset: 14px; }
+.queue[data-incoming="over"] { outline: 2px solid #1ed760; }
 .row {
   position: relative;
   display: flex;

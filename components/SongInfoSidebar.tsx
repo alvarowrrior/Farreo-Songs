@@ -11,7 +11,6 @@ import { getMediaUrl } from "@/lib/radioApi";
 import { parseLyrics, type LyricCue } from "@/lib/lyrics";
 import LyricWords from "@/components/LyricWords";
 import SongDiscoverySections from "@/components/SongDiscoverySections";
-import { usePreview } from "@/lib/preview";
 import { usePanelDrag } from "@/components/preview/usePanelDrag";
 import { isAudioFirstTransition, onActiveAudioPlaying } from "@/lib/queueMediaPreload";
 
@@ -152,7 +151,6 @@ const LyricsWindow = memo(function LyricsWindow({
 export default function SongInfoSidebar() {
   const { currentTrack, currentSource, duration, handleSeek, isPitchLocked, isPlaying, playbackPitch, playerMode, togglePlayPause, toggleTrack } = useMusicPlayer();
   const { visualCurrentTime, lyricOffset } = useMusicPlayerTime();
-  const preview = usePreview();
   const [preferredOpen, setPreferredOpen] = useState(() => (
     typeof window === "undefined"
       ? true
@@ -213,15 +211,15 @@ export default function SongInfoSidebar() {
   const open = currentSource?.type === "album"
     ? openedAlbumId === currentSource.id && preferredOpen
     : preferredOpen;
-  // En el rediseño el panel sigue montado mientras se va, y entra deslizándose
+  // El panel sigue montado mientras se va, y entra deslizándose
   // (salvo al cargar la página, que ya está en su sitio).
   const [wasOpen, setWasOpen] = useState(open);
   const [leaving, setLeaving] = useState(false);
   const [entering, setEntering] = useState(false);
   if (wasOpen !== open) {
     setWasOpen(open);
-    setLeaving(preview && !open);
-    setEntering(preview && open);
+    setLeaving(!open);
+    setEntering(open);
   }
   useEffect(() => {
     if (!leaving) return;
@@ -253,7 +251,7 @@ export default function SongInfoSidebar() {
   const hidden = !open || albumFirstListenLocked;
 
   return (
-    <div className="song-info-dock" {...(preview ? drag : {})}>
+    <div className="song-info-dock" {...drag}>
     {collapsed && (
       <button
         type="button"
@@ -272,7 +270,7 @@ export default function SongInfoSidebar() {
       aria-hidden={hidden}
       inert={hidden}
     >
-      {preview && <CoverGlow src={displayTrack.iconUrl} className="song-info-sidebar__glow" sizes="96px" />}
+      <CoverGlow src={displayTrack.iconUrl} className="song-info-sidebar__glow" sizes="96px" />
       <header className="song-info-sidebar__header" data-panel-grip>
         <button type="button" onClick={hidePanel} title="Plegar panel">
           <ChevronRightIcon size={18} />
@@ -408,7 +406,7 @@ export default function SongInfoSidebar() {
       </div>
     </aside>
     )}
-    {preview && (!collapsed || leaving) && (
+    {(!collapsed || leaving) && (
       <button type="button" className="song-info-sidebar__edge" data-panel-grip data-entering={entering || undefined} data-hidden={hidden || undefined} inert={hidden} onClick={hidePanel} title="Plegar panel (clic o arrastrar)">
         <ChevronRightIcon size={18} />
       </button>

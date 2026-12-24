@@ -7,7 +7,6 @@ import { HeartIcon, MoreHorizontalIcon, PauseIcon, PlayIcon, ShareIcon } from "l
 import { useMusicPlayer, type MusicPlaylistSource } from "@/components/MusicPlayerProvider";
 import DownloadButton from "@/components/preview/DownloadButton";
 import { getDownloadedList } from "@/lib/downloads";
-import { isPreviewOn } from "@/lib/preview";
 import { ListCover, ListGlow } from "@/components/preview/ListHero";
 import { titleFit } from "@/lib/titleFit";
 import PlaylistSongTable, { type PlaylistSongRow } from "@/components/PlaylistSongTable";
@@ -175,7 +174,7 @@ export default function PlaylistPlayer({ playlistId, songId }: PlaylistPlayerPro
 
         throw new Error("No se especifico que reproducir.");
       } catch (err: unknown) {
-        const saved = playlistId && isPreviewOn() ? await getDownloadedList({ id: playlistId, type: "global" }).catch(() => null) : null;
+        const saved = playlistId ? await getDownloadedList({ id: playlistId, type: "global" }).catch(() => null) : null;
         if (saved && saved.songs.length > 0) {
           const tracks = saved.songs.map(mapSongToTrack).filter((track) => isVisible(track.id));
           setPlaylistTitle(saved.list.nombre);

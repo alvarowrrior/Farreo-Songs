@@ -12,8 +12,10 @@ import SongArtwork from "@/components/SongArtwork";
 import YouTubeSongImport from "@/components/YouTubeSongImport";
 import type { ApiSong, RadioInsertAt, RadioQueueItem } from "@/lib/radioApi";
 import { setRadioPitch, useRadioPitch } from "@/lib/radioPitch";
+import { dropLine, songDragProps, useSongDrag, useSongPlace } from "@/lib/songDrag";
 import { songToTrack } from "@/lib/sourceTracks";
 import { titleFit } from "@/lib/titleFit";
+import { useRadioPitchDraft } from "@/lib/useRadioPitchDraft";
 import { formatTime, useRadioProgress } from "@/lib/useRadioProgress";
 import KineticLyrics from "./KineticLyrics";
 import PitchReset from "./PitchReset";
@@ -32,7 +34,7 @@ interface Props {
   message: { type: "success" | "error"; text: string } | null;
   onPlayPause: () => void;
   onSkip: () => void;
-  onPitch: (item: RadioQueueItem, value: number) => void;
+  onPitch: (item: RadioQueueItem, value: number) => Promise<boolean>;
   onRemove: (item: RadioQueueItem) => void;
   onPlayNow: (item: RadioQueueItem) => void;
   onMove: (from: number, to: number) => void;
@@ -116,14 +118,8 @@ function Meters({ live }: { live: boolean }) {
   );
 }
 
-/** El tono solo se manda al soltar: cada cambio lo oyen todos. */
 function PitchFader({ item, onPitch }: { item: RadioQueueItem | null; onPitch: Props["onPitch"] }) {
-  const [draft, setDraft] = useState<number | null>(null);
-  const value = draft ?? item?.pitch ?? 1;
-  const commit = (next = draft) => {
-    if (item && next !== null && Math.abs(next - item.pitch) >= 0.005) onPitch(item, next);
-    setDraft(null);
-  };
+  const { value, setDraft, commit } = useRadioPitchDraft(item, onPitch);
   return (
     <div className={styles.fader}>
       <label htmlFor="studio-pitch">Pitch</label>
@@ -142,6 +138,10 @@ function Studio({ item, pending, playing, awaiting, buffering, onPlayPause, onSk
   const { currentTrack, hasCurrentLyrics, lyricsEnabled, playerMode } = useMusicPlayer();
   const sceneRef = useRef<HTMLElement>(null);
   const roomRef = useRef<HTMLDivElement>(null);
+  const { song: incoming } = useSongDrag();
+  const incomingPlace = useSongPlace("radio");
+  const dropping = Boolean(drag?.active || incoming);
+  const dropNow = drag?.active ? drag.playNow : incomingPlace?.at === "now";
   const singing = Boolean(playerMode === "radio" && item && currentTrack && lyricsEnabled && hasCurrentLyrics);
   useStageLyrics(sceneRef, singing);
 
@@ -176,12 +176,12 @@ function Studio({ item, pending, playing, awaiting, buffering, onPlayPause, onSk
 
       <div ref={roomRef} className={styles.room}>
         <div className={styles.desk}>
-          <div className={styles.deck} data-radio-queue-current="true" onContextMenu={(event) => { if (item) onMenu(event, item, -1); }} data-drop={drag?.active ? (drag.playNow ? "over" : "ready") : undefined}>
+          <div className={styles.deck} data-radio-queue-current="true" data-song-now="radio" onContextMenu={(event) => { if (item) onMenu(event, item, -1); }} data-drop={dropping ? (dropNow ? "over" : "ready") : undefined}>
             <span className={styles.front} />
             <div className={styles.platter} data-spinning={playing || undefined}>
               {item && <SongArtwork src={item.song.iconUrl} alt="" sizes="160px" eager />}
             </div>
-            {drag?.active && <p>{drag.playNow ? "Suelta y suena" : "Aquí suena ya"}</p>}
+            {dropping && <p>{dropNow ? "Suelta y suena" : "Aquí suena ya"}</p>}
             <Tonearm resting={!item || !playing} />
           </div>
 
@@ -218,7 +218,7 @@ function Studio({ item, pending, playing, awaiting, buffering, onPlayPause, onSk
           </div>
 
           <div ref={binRef} className={styles.bin} data-radio-trash data-open={drag?.active || undefined} title="Arrastra aquí una canción para quitarla">
-            <RadioBin state={binState(drag)} binned={binned} />
+            <RadioBin id="bin-desk" state={binState(drag)} binned={binned} />
           </div>
         </div>
       </div>
@@ -229,9 +229,11 @@ function Studio({ item, pending, playing, awaiting, buffering, onPlayPause, onSk
 function Queue({ item, pending, onPitch, onRemove, onMove, onShuffle, onClear, drag, binned, onDragStart, queueRef, binInView, onMenu }: Props & { binInView: boolean; onMenu: OpenMenu }) {
   const [clearing, setClearing] = useState(false);
   const minutes = Math.round(pending.reduce((sum, entry) => sum + (entry.song.duration || 0) / entry.pitch, 0) / 60);
+  const { song: incoming } = useSongDrag();
+  const incomingPlace = useSongPlace("radio");
   const dropAt = drag?.active && !drag.playNow && !drag.trash && !drag.crate ? drag.targetIndex : -1;
   return (
-    <section className={styles.queue} aria-labelledby="studio-queue">
+    <section className={styles.queue} data-song-drop="radio" data-incoming={incoming ? (typeof incomingPlace?.at === "number" ? "over" : "ready") : undefined} aria-labelledby="studio-queue">
       <header>
         <h2 id="studio-queue">Lo que viene</h2>
         <p>{pending.length === 0 ? "Nada más en la cola" : `${pending.length} ${pending.length === 1 ? "canción" : "canciones"}, ${minutes} min`}</p>
@@ -253,7 +255,8 @@ function Queue({ item, pending, onPitch, onRemove, onMove, onShuffle, onClear, d
             key={entry.itemId}
             className={styles.row}
             data-radio-queue-row={entry.itemId}
-            data-drop={dropAt === index ? "before" : dropAt === pending.length && index === pending.length - 1 ? "after" : undefined}
+            data-song-slot={entry.itemId}
+            data-drop={dropLine(incomingPlace, index, pending.length) ?? (dropAt === index ? "before" : dropAt === pending.length && index === pending.length - 1 ? "after" : undefined)}
             data-away={(drag?.active && drag.id === entry.itemId) || binned?.key === entry.itemId || undefined}
             onPointerDown={(event) => onDragStart(event, entry.itemId)}
             // En el pitch se deja el menú del navegador: ahí se copia y se pega.
@@ -281,7 +284,7 @@ function Queue({ item, pending, onPitch, onRemove, onMove, onShuffle, onClear, d
       </div>
       {/* Con el estudio fuera de la vista, la papelera sube junto a la cola. */}
       <div className={styles.binDock} data-open={(!binInView && Boolean(drag?.active || binned)) || undefined}>
-        <div data-radio-trash={(!binInView && drag?.active) || undefined}><RadioBin state={binState(drag)} binned={binned} /></div>
+        <div data-radio-trash={(!binInView && drag?.active) || undefined}><RadioBin id="bin-corner" state={binState(drag)} binned={binned} /></div>
       </div>
     </section>
   );
@@ -355,6 +358,7 @@ export function Picker({ query, onQuery, songs, lists, resolving, hiddenIds, sho
         <div className={styles.songs}>
           {songs.map((song) => (
             <button key={song.id} type="button" disabled={busy} onClick={() => void add(song.id, () => onAddSong(song))}
+              {...songDragProps(songToTrack(song))}
               onContextMenu={itemMenu && ((event) => itemMenu.openSongMenu(event, songToTrack(song), {
                 queue: false,
                 own: [{

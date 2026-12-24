@@ -66,12 +66,17 @@ const listTarget = (source: MusicPlaylistSource | null): ActTarget | undefined =
   (source && ["global", "private", "album"].includes(source.type) ? { type: "list", source } : undefined);
 const weeklySource = (item: WeeklyRecommendation): MusicPlaylistSource => ({ id: `recommendation:${item.shareToken}`, name: item.name, type: "song" });
 
-export function useStageActs({ data, newest, albums, isVisible, ready, player, sourceOfWeekly = weeklySource }: {
+/** Lo que se espera a lo que falta antes de enseñar la portada con lo que haya. */
+const MAX_WAIT = 2500;
+
+export function useStageActs({ data, newest, albums, isVisible, ready, settled, player, sourceOfWeekly = weeklySource }: {
   data: HomeRecommendations | null;
   newest: ApiSong | null;
   albums: AlbumCard[];
   isVisible: (songId: string) => boolean;
   ready: boolean;
+  /** Ya ha llegado (o fallado) todo lo que puede ir en portada. */
+  settled: boolean;
   player: HomePlayer;
   sourceOfWeekly?: (item: WeeklyRecommendation) => MusicPlaylistSource;
 }) {
@@ -89,6 +94,13 @@ export function useStageActs({ data, newest, albums, isVisible, ready, player, s
     radioGet<RadioState>("/radio").then((state) => { if (active) setRadio(state); }).catch(() => undefined);
     return () => { active = false; };
   }, []);
+
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!ready || settled) return;
+    const timer = window.setTimeout(() => setWaited(true), MAX_WAIT);
+    return () => window.clearTimeout(timer);
+  }, [ready, settled]);
 
   // Lo que suena sube al escenario; al pausar se queda, para no cambiar de protagonista.
   const [heard, setHeard] = useState(false);
@@ -186,16 +198,26 @@ export function useStageActs({ data, newest, albums, isVisible, ready, player, s
     if (chosen && (seen.picks !== picks || finished)) setChosen(null);
   }
 
+  // Al cargar, cada dato llega por su lado: elegir con lo que haya haría pasar varias canciones
+  // por la portada en un parpadeo. Se elige una vez y lo que llegue tarde no la quita.
+  const [lead, setLead] = useState<string | null>(null);
+  const open = Boolean(nowPlaying) || (ready && (settled || waited || lead !== null));
+  if (open && !lead && acts.length > 0) setLead(acts[0].key);
+  const byKey = (key: string | null) => acts.find((item) => item.key === key);
+  const act = open ? byKey(chosen) ?? (nowPlaying ? undefined : byKey(lead)) ?? acts[0] as Act | undefined : undefined;
+
   const isCurrent = (item: Act) => (item.track && item.source?.type === "song"
     ? currentTrack?.id === item.track.id
     : Boolean(item.source && currentSource?.id === item.source.id && currentSource.type === item.source.type));
   return {
     acts,
     weekly,
-    act: acts.find((item) => item.key === chosen) ?? acts[0] as Act | undefined,
+    act,
+    /** Hasta entonces, Inicio no enseña nada que luego vaya a cambiar de sitio. */
+    open,
     choose: setChosen,
     /** Solo mientras la canción del día sigue en portada. */
-    reveal: (acts.find((item) => item.key === chosen) ?? acts[0])?.key === "daily" ? reveal : null,
+    reveal: act?.key === "daily" ? reveal : null,
     nowPlaying,
     isSounding: (item: Act) => isCurrent(item) && playing,
     isLoading: (item: Act) => Boolean((item.source && player.loadingId === item.source.id) || (item.mystery && revealing)),

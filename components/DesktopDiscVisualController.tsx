@@ -5,7 +5,6 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import AlbumDiscBackdrop from "@/components/AlbumDiscBackdrop";
 import { useMusicPlayer } from "@/components/MusicPlayerProvider";
-import SongArtwork from "@/components/SongArtwork";
 import {
   DEFAULT_DISC_VISUAL_MODE,
   DISC_VISUAL_CHANGE_EVENT,
@@ -36,13 +35,10 @@ export default function DesktopDiscVisualController() {
     currentSource,
     currentTrack,
     isPlaying,
-    playerMode,
-    radioState,
   } = useMusicPlayer();
 
   const [mode, setMode] = useState<DiscVisualMode>(DEFAULT_DISC_VISUAL_MODE);
   const [backgroundHost, setBackgroundHost] = useState<HTMLElement | null>(null);
-  const [radioTitleHost, setRadioTitleHost] = useState<HTMLElement | null>(null);
 
   const isDesktop = !pathname.startsWith("/mobile") && !pathname.startsWith("/admin");
 
@@ -80,14 +76,6 @@ export default function DesktopDiscVisualController() {
     && (inMatchingGlobalPlaylist || inMatchingPrivatePlaylist || inMatchingWeeklySelection),
   );
 
-  const showRadioMiniDisc = Boolean(
-    isDesktop
-    && mode === "always"
-    && pathname.startsWith("/radio")
-    && playerMode === "radio"
-    && currentTrack,
-  );
-
   useEffect(() => {
     setMode(getDiscVisualMode());
 
@@ -114,7 +102,6 @@ export default function DesktopDiscVisualController() {
       delete document.documentElement.dataset.farreoDiscMode;
       delete document.documentElement.dataset.farreoDiscController;
       setBackgroundHost(null);
-      setRadioTitleHost(null);
       return;
     }
 
@@ -131,48 +118,13 @@ export default function DesktopDiscVisualController() {
       setBackgroundHost(null);
     }
 
-    if (showRadioMiniDisc) {
-      setRadioTitleHost(document.querySelector<HTMLElement>(".radio-page__title"));
-    } else {
-      setRadioTitleHost(null);
-    }
-
     return () => {
       document.documentElement.classList.remove(styles.discStyleMarker);
       delete document.documentElement.dataset.farreoDiscController;
     };
-  }, [isDesktop, mode, pathname, showBackgroundDisc, showRadioMiniDisc]);
+  }, [isDesktop, mode, pathname, showBackgroundDisc]);
 
-  return (
-    <>
-      {showBackgroundDisc && backgroundHost && currentTrack ? createPortal(
-        <AlbumDiscBackdrop
-          artworkUrl={currentTrack.iconUrl}
-          isPlaying={isPlaying}
-          visible
-        />,
-        backgroundHost,
-      ) : null}
-
-      {showRadioMiniDisc && radioTitleHost && currentTrack ? createPortal(
-        <span
-          className={styles.radioMiniDisc}
-          data-playing={radioState?.status === "playing" ? "true" : "false"}
-          title={currentTrack.name}
-          aria-label={`Disco de ${currentTrack.name}`}
-        >
-          <SongArtwork
-            src={currentTrack.iconUrl}
-            alt=""
-            className={styles.radioMiniArtwork}
-            sizes="30px"
-            eager
-          />
-          <i aria-hidden="true" />
-        </span>,
-        radioTitleHost,
-      ) : null}
-
-    </>
-  );
+  return showBackgroundDisc && backgroundHost && currentTrack
+    ? createPortal(<AlbumDiscBackdrop artworkUrl={currentTrack.iconUrl} isPlaying={isPlaying} visible />, backgroundHost)
+    : null;
 }

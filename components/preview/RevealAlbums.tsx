@@ -12,6 +12,7 @@ import { showDownloadNotice } from "@/lib/downloads";
 import { playRevealSound } from "@/lib/revealSound";
 import { songToTrack } from "@/lib/sourceTracks";
 import { titleFit } from "@/lib/titleFit";
+import { songDragProps } from "@/lib/songDrag";
 import ActArtwork from "./ActArtwork";
 import CoverGlow from "./CoverGlow";
 import OpenTarget from "./OpenTarget";
@@ -124,6 +125,7 @@ function RevealAlbum({ album, player, isVisible, ready, viewer, onOpen, menuProp
                   aria-label={label}
                   title={track?.name}
                   disabled={!track && entry.state !== "mystery"}
+                  {...(track ? songDragProps(track, source) : {})}
                   onClick={() => { if (track) { setFresh(null); player.playTrack(track, playable, source); } else void discover(entry); }}
                 >
                   <span className={styles.seal}>

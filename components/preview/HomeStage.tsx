@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, type MouseEvent } from "react";
 import { LoaderCircleIcon, PauseIcon, PlayIcon, SparklesIcon } from "lucide-react";
 import { useMusicPlayer } from "@/components/MusicPlayerProvider";
+import { songDragProps } from "@/lib/songDrag";
 import { titleFit } from "@/lib/titleFit";
 import ActArtwork from "./ActArtwork";
 import CoverGlow from "./CoverGlow";
@@ -34,6 +35,8 @@ export default function HomeStage({ stage, loading, player }: { stage: ReturnTyp
     else if (list) openListMenu(event, list, { play, playLabel, href: open && targetHref(open) || undefined });
   };
 
+  const dragProps = ({ track, source, mystery }: Act) => (track && !mystery ? songDragProps(track, source) : {});
+
   // Mientras se decide qué va en portada, el fondo ya lleva los colores de lo último que sonó.
   if (!act) return <section className={styles.stage} aria-busy={loading} aria-label="Portada"><CoverGlow src={player.track?.iconUrl} className={styles.backdrop} /></section>;
 
@@ -50,7 +53,7 @@ export default function HomeStage({ stage, loading, player }: { stage: ReturnTyp
       {reveal && <RevealScene reveal={reveal} target={recordRef} sizes={RECORD_SIZES} />}
       <div className={styles.front}>
       {singing && !reveal && <KineticLyrics />}
-      <div key={act.key} className={styles.act} onContextMenu={(event) => openMenu(event, act)}>
+      <div key={act.key} className={styles.act} {...dragProps(act)} onContextMenu={(event) => openMenu(event, act)}>
         <div className={`${styles.copy} ${revealClass("copy", reveal)}`}>
           <p>{act.tab}</p>
           <h1 className={act.title.length > 26 ? styles.long : ""} style={titleFit(act.title)}>{act.title}</h1>
@@ -75,7 +78,7 @@ export default function HomeStage({ stage, loading, player }: { stage: ReturnTyp
       </div>
       <div className={styles.bill} role="group" aria-label="Qué poner en portada">
         {acts.map((item) => (
-          <button key={item.key} type="button" aria-pressed={item === act} onClick={() => choose(item.key)} onContextMenu={(event) => openMenu(event, item)}>
+          <button key={item.key} type="button" aria-pressed={item === act} onClick={() => choose(item.key)} {...dragProps(item)} onContextMenu={(event) => openMenu(event, item)}>
             <span className={styles.thumb}><ActArtwork act={item} sizes="48px" /></span>
             <span><strong>{item.tab}</strong><small>{item.mystery ? "Sin descubrir" : item.title}</small></span>
           </button>

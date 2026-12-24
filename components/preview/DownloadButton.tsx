@@ -8,7 +8,6 @@ import {
   type DownloadSource,
 } from "@/lib/downloads";
 import { canDownloadSong, formatBytes } from "@/lib/offlineStore";
-import { usePreview } from "@/lib/preview";
 import type { ApiSong } from "@/lib/radioApi";
 import styles from "./Downloads.module.scss";
 
@@ -48,7 +47,6 @@ export default function DownloadButton({ source, tracks, loading = false, compac
   loading?: boolean;
   compact?: boolean;
 }) {
-  const enabled = usePreview();
   const { key, state, job, have, total, freed } = useDownloadStatus(source, tracks);
   const [menuOpen, setMenuOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -57,8 +55,8 @@ export default function DownloadButton({ source, tracks, loading = false, compac
 
   // Una lista descargada se mantiene igual que la original: al abrirla se pone al día.
   useEffect(() => {
-    if (enabled && !loading && tracks.length > 0) void syncDownload(sourceRef.current, tracks.map(trackToSong));
-  }, [enabled, loading, tracks]);
+    if (!loading && tracks.length > 0) void syncDownload(sourceRef.current, tracks.map(trackToSong));
+  }, [loading, tracks]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -69,7 +67,7 @@ export default function DownloadButton({ source, tracks, loading = false, compac
     return () => window.removeEventListener("pointerdown", close);
   }, [menuOpen]);
 
-  if (!enabled || loading || total === 0) return null;
+  if (loading || total === 0) return null;
 
   const start = () => void downloadCollection(source, tracks.map(trackToSong));
   const label = state === "running" ? (job?.running ? `${job.done} de ${job.total}` : "En cola")
@@ -113,8 +111,7 @@ export default function DownloadButton({ source, tracks, loading = false, compac
 
 /** Marca discreta de las canciones que ya están en el dispositivo. */
 export function DownloadedMark({ songId }: { songId: string }) {
-  const enabled = usePreview();
   const { songs } = useDownloads();
-  if (!enabled || !songs.has(songId)) return null;
+  if (!songs.has(songId)) return null;
   return <span className={styles.mark} title="Descargada" aria-label="Descargada"><DownloadIcon size={14} /></span>;
 }
