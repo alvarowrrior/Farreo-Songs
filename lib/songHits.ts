@@ -11,7 +11,7 @@ import { playableUrl } from "@/lib/downloads";
 import { lastAtOrBefore } from "@/lib/lyricClock";
 import { getMediaUrl } from "@/lib/radioApi";
 import { getRitmoChart } from "@/lib/ritmoCharts";
-import { loadSamples } from "@/lib/songSamples";
+import { loadSamples, rest } from "@/lib/songSamples";
 
 type Song = { id: string; url?: string };
 
@@ -46,7 +46,7 @@ async function analyze(song: Song): Promise<SongHits | null> {
   if (!url || (!local && (song.id.startsWith("youtube:") || url.includes("/youtube-tracks/") || !canDownload()))) return null;
   const samples = await loadSamples(getMediaUrl(url));
   if (!samples) return null;
-  const hits = await findHits(samples, () => new Promise((resolve) => window.setTimeout(resolve)));
+  const hits = await findHits(samples, rest);
   return hits.times.length > 8 ? hits : null;
 }
 

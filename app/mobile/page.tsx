@@ -51,7 +51,7 @@ import { titleFit } from "@/lib/titleFit";
 import { downloadKey, useDownloads, type DownloadSource } from "@/lib/downloads";
 import { toggleListDownload } from "@/lib/listActions";
 import { addListToRadio } from "@/lib/radioLists";
-import { loadSourceSongs, normalizeText } from "@/lib/sourceTracks";
+import { getCatalogue, loadSourceSongs, normalizeText } from "@/lib/sourceTracks";
 import SongArtwork from "@/components/SongArtwork";
 import YouTubeSongImport from "@/components/YouTubeSongImport";
 import { lookupYoutubeTracks } from "@/lib/youtubeTracks";
@@ -1108,7 +1108,7 @@ export default function MobilePage() {
     const load = async () => {
       try {
         const [songData, playlistData, albumData, recommendationData] = await Promise.all([
-          radioGet<ApiSong[]>("/canciones"),
+          getCatalogue(),
           radioGet<ApiPlaylistInfo[]>("/playlists"),
           listAlbums().catch(() => []),
           getHomeRecommendations().catch(() => null),

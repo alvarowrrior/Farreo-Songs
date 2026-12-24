@@ -5,6 +5,11 @@
 // así que si lo piden los dos solo se baja una vez.
 
 export const SAMPLE_RATE = 8_000;
+/** Cuántas se mezclan de una vez: un par de milisegundos, para no trabar la letra. */
+const SLICE = 200_000;
+
+/** Deja respirar a la página en mitad de un cálculo largo. */
+export const rest = () => new Promise<void>((resolve) => { window.setTimeout(resolve); });
 
 let last: { url: string; value: Promise<Float32Array | null> } | null = null;
 
@@ -15,7 +20,11 @@ async function read(url: string) {
   const mono = new Float32Array(buffer.length);
   for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
     const data = buffer.getChannelData(channel);
-    for (let i = 0; i < mono.length; i += 1) mono[i] += data[i] / buffer.numberOfChannels;
+    for (let from = 0; from < mono.length; from += SLICE) {
+      const to = Math.min(mono.length, from + SLICE);
+      for (let i = from; i < to; i += 1) mono[i] += data[i] / buffer.numberOfChannels;
+      await rest();
+    }
   }
   return mono;
 }

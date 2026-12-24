@@ -49,6 +49,7 @@ export async function findHits(samples: Float32Array, rest: () => Promise<void> 
     level[i] = sum / HOP;
     if (i % 2500 === 2499) await rest();
   }
+  await rest();
   // Media de 25 ms: un periodo de lo más grave, para no contar cada vaivén de la onda.
   const smooth = level.map((_, i) => Math.sqrt((level[i] + (level[i - 1] ?? 0) + (level[i - 2] ?? 0) + (level[i + 1] ?? 0) + (level[i + 2] ?? 0)) / 5));
   const loud = quantile(smooth, 0.95);

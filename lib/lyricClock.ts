@@ -6,10 +6,12 @@
 // reproduccion, sin re-renderizar React: el llamador recibe el tiempo en cada
 // fotograma y toca el DOM directamente.
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
 /** Como mucho se extrapola esto mas alla del ultimo aviso (un tiron de red no dispara las letras). */
 const MAX_EXTRAPOLATION_SEC = 0.6;
+/** Un aviso que llega un pelo por detras de lo ya pintado no hace retroceder la letra; mas que esto es un salto. */
+const MAX_HOLD_SEC = 0.12;
 
 export interface LyricClockInput {
   /** Ultimo tiempo conocido de la cancion, en segundos. */
@@ -27,17 +29,24 @@ export interface LyricClockInput {
 export function useLyricClock({ time, playing, rate = 1 }: LyricClockInput, onFrame: (seconds: number) => void, enabled = true) {
   const base = useRef({ time, at: 0, playing, rate });
   const frameRef = useRef(onFrame);
+  const painted = useRef(time);
 
   useEffect(() => {
     frameRef.current = onFrame;
   }, [onFrame]);
 
+  const paint = useCallback((t: number) => {
+    const back = painted.current - t;
+    if (!(back > 0 && back < MAX_HOLD_SEC)) painted.current = t;
+    frameRef.current(painted.current);
+  }, []);
+
   // Cada aviso del reproductor fija un nuevo punto de partida. Antes de pintar: despues,
   // lo que tarde la pagina en pintar se sumaria como retraso.
   useLayoutEffect(() => {
     base.current = { time, at: performance.now(), playing, rate: rate > 0 ? rate : 1 };
-    if (enabled) frameRef.current(time);
-  }, [time, playing, rate, enabled]);
+    if (enabled) paint(time);
+  }, [time, playing, rate, enabled, paint]);
 
   useEffect(() => {
     if (!enabled || !playing) return;
@@ -45,12 +54,12 @@ export function useLyricClock({ time, playing, rate = 1 }: LyricClockInput, onFr
     const tick = () => {
       const b = base.current;
       const ahead = Math.min(MAX_EXTRAPOLATION_SEC, Math.max(0, (performance.now() - b.at) / 1000) * b.rate);
-      frameRef.current(b.time + (b.playing ? ahead : 0));
+      paint(b.time + (b.playing ? ahead : 0));
       id = window.requestAnimationFrame(tick);
     };
     id = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(id);
-  }, [enabled, playing]);
+  }, [enabled, playing, paint]);
 }
 
 /** Indice del ultimo elemento <= t en una lista ordenada (o -1). */

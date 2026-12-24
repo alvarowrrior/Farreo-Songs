@@ -66,3 +66,9 @@ export async function loadSourceSongs(source: Pick<MusicPlaylistSource, "id" | "
   }
   return null;
 }
+
+/** La misma canción con lo que se le quitó al guardarla: la letra y la portada animada. */
+export function completeTrack(track: MusicTrack, song: ApiSong): MusicTrack {
+  const { variantes, lyricsSrt, lyricsUrl, lyricsFileName, staticLyrics, advancedCoverUrl, advancedCoverType } = song;
+  return { ...track, variantes, lyricsSrt, lyricsUrl, lyricsFileName, staticLyrics, advancedCoverUrl, advancedCoverType, compact: undefined };
+}

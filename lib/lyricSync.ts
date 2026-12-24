@@ -22,6 +22,8 @@ const SETTLE_MS = 1_000;
 const MAX_RETRY_MS = 30_000;
 /** En una pausa larga el navegador puede soltar el audio y volver con un salto por su cuenta. */
 const LONG_PAUSE_MS = 30_000;
+/** La correccion entra poco a poco, esto en cada aviso de tiempo (~250 ms): de golpe, la letra daria un tiron. */
+const GLIDE_SEC = 0.045;
 
 export interface AudioTap { context: AudioContext; source: AudioNode }
 
@@ -98,15 +100,21 @@ export function useLyricOffset({ audioRef, tap, trackKey, enabled, playing }: {
   enabled: boolean;
   playing: boolean;
 }) {
-  const [state, setState] = useState({ trackKey, offset: 0, jumps: 0 });
+  const [state, setState] = useState({ trackKey, offset: 0, goal: 0, jumps: 0 });
   // Otra cancion: empieza desde cero y sin error.
-  if (state.trackKey !== trackKey) setState({ trackKey, offset: 0, jumps: 0 });
+  if (state.trackKey !== trackKey) setState({ trackKey, offset: 0, goal: 0, jumps: 0 });
   const pausedAt = useRef(0);
   const [signals] = useState(() => {
     const jumped = () => setState((value) => ({ ...value, jumps: value.jumps + 1 }));
     return {
       // Al principio del todo no hay error posible.
-      seeked: (position: number) => (position < 1 ? setState((value) => ({ ...value, offset: 0, jumps: 0 })) : jumped()),
+      seeked: (position: number) => (position < 1 ? setState((value) => ({ ...value, offset: 0, goal: 0, jumps: 0 })) : jumped()),
+      // Junto al tiempo nuevo y no por su cuenta: sumada a un tiempo de hace un rato, la letra retrocederia.
+      ticked: () => setState((value) => {
+        const left = value.goal - value.offset;
+        if (!left) return value;
+        return { ...value, offset: Math.abs(left) <= GLIDE_SEC ? value.goal : value.offset + Math.sign(left) * GLIDE_SEC };
+      }),
       paused: () => { pausedAt.current = performance.now(); },
       resumed: () => {
         if (pausedAt.current && performance.now() - pausedAt.current > LONG_PAUSE_MS) jumped();
@@ -131,7 +139,7 @@ export function useLyricOffset({ audioRef, tap, trackKey, enabled, playing }: {
       const song = source && await loadReference(audio.currentSrc);
       if (!active) return;
       const offset = song && measure(audio, source, song);
-      if (typeof offset === "number") { setState((value) => ({ ...value, offset })); return; }
+      if (typeof offset === "number") { setState((value) => ({ ...value, goal: offset })); return; }
       timer = window.setTimeout(() => void check(), wait);
       wait = Math.min(MAX_RETRY_MS, wait * 1.6);
     };

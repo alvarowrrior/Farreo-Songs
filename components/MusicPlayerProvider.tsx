@@ -25,6 +25,7 @@ import { playableUrl, useDownloadsReady } from "@/lib/downloads";
 import QueueToggle from "@/components/preview/QueueToggle";
 import { notePick } from "@/lib/playPicks";
 import { ritmoOwnsKeyboard } from "@/lib/ritmo/launch";
+import { completeTrack, getCatalogue, loadSourceSongs } from "@/lib/sourceTracks";
 import { useRitmoPhone } from "@/lib/ritmo/touch";
 import { markActiveAudioPlaying, markAudioFirstTransition, markQueuedAudioPrepared, resetActiveAudioPlaying, resetQueuedAudioPrepared } from "@/lib/queueMediaPreload";
 
@@ -46,6 +47,8 @@ export interface MusicTrack {
   albumId?: string;
   albumEntryId?: string;
   firstListenPending?: boolean;
+  /** Recuperada de lo guardado, donde no caben la letra ni la portada animada: falta completarla. */
+  compact?: boolean;
 }
 
 export interface MusicPlaylistSource {
@@ -598,6 +601,20 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
   const hasCurrentLyrics = lyricCues.length > 0;
   // La barra de letras late con los golpes de la cancion.
   const songHits = useSongHits(currentTrack, isPlaying, lyricsEnabled && hasCurrentLyrics);
+  /** iOS/iPadOS se queda sin el: ver getAudioAnalysis. */
+  const openAudioContext = useCallback(() => {
+    if (isAppleMobileWebKit()) return null;
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!audioContextRef.current && AudioCtx) audioContextRef.current = new AudioCtx();
+    return audioContextRef.current;
+  }, []);
+  // Crear el primero traba la pagina unas decimas: se hace al cargar y no con la letra ya en marcha.
+  // En el movil no se crea si nadie lo pide (ver `tap`).
+  useEffect(() => {
+    if (isMobileRoute || !window.requestIdleCallback) return;
+    const id = window.requestIdleCallback(() => { openAudioContext(); }, { timeout: 2000 });
+    return () => window.cancelIdleCallback(id);
+  }, [isMobileRoute, openAudioContext]);
   /** El sonido del elemento activo pasando por Web Audio (visualizador y ajuste de la letra). */
   const getAudioAnalysis = useCallback(() => {
     if (typeof window === "undefined") return null;
@@ -615,16 +632,8 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     // para ese elemento. Sin datos, el visualizador simplemente queda plano.
     // Se comprueba antes de crear el AudioContext, que ya altera la sesion de
     // audio en iOS. Android/escritorio (Chromium) no tienen este problema.
-    if (isAppleMobileWebKit()) return null;
-
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return null;
-
-    let context = audioContextRef.current;
-    if (!context) {
-      context = new AudioCtx();
-      audioContextRef.current = context;
-    }
+    const context = openAudioContext();
+    if (!context) return null;
 
     if (context.state === "suspended") {
       void context.resume().catch(() => undefined);
@@ -657,7 +666,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     }
 
     return { ...connection, context };
-  }, []);
+  }, [openAudioContext]);
 
   // Tras un salto, el navegador se equivoca de segundo: la letra sigue a lo que suena.
   const lyricSync = useLyricOffset({
@@ -2021,6 +2030,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       // visualCurrentTime lo actualiza el bucle de rAF (250ms) y handleSeek;
       // duplicarlo aqui doblaba los re-renders durante la reproduccion.
       setCurrentTime(el.currentTime);
+      lyricSync.ticked();
 
       if (playerModeRef.current === "radio" || el.paused) return;
 
@@ -2374,7 +2384,8 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       }
       const state = JSON.parse(rawState) as Partial<StoredPlayerState>;
 
-      const restoredTracks = Array.isArray(state.queue) ? state.queue : [];
+      const restoredTracks = Array.isArray(state.queue) ? state.queue.map((track) => ({ ...track, compact: true })) : [];
+      const restoredTrack = state.currentTrack ? { ...state.currentTrack, compact: !state.currentTrack.lyricsSrt } : null;
       shuffleSourceRef.current = null;
       shuffleOriginRef.current = null;
       setShuffleSource(null);
@@ -2383,7 +2394,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       playlistRemainingRef.current = Math.max(0, restoredTracks.length - 1);
       playlistCursorIdRef.current = state.currentTrack?.id ?? null;
       setQueueSource(state.queueSource ?? null);
-      setCurrentTrack(state.currentTrack ?? null);
+      setCurrentTrack(restoredTrack);
       setCurrentSource(state.currentSource ?? null);
       const restoredTime = typeof state.currentTime === "number" ? Math.max(0, state.currentTime) : 0;
       startupResumeRef.current = state.currentTrack?.url && restoredTime > 0
@@ -2426,6 +2437,31 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       }
     };
   }, []);
+
+  // Lo guardado llega sin letra ni portada animada: se completa con el catalogo.
+  const queueIsCompact = queue.some((track) => track.compact);
+  const compactTrackId = currentTrack?.compact ? currentTrack.id : null;
+  const compactSource = compactTrackId ? currentSource : null;
+  useEffect(() => {
+    if (!compactTrackId && !queueIsCompact) return;
+    let active = true;
+    const fill = (songs: Awaited<ReturnType<typeof getCatalogue>>) => {
+      const byId = new Map(songs.map((song) => [song.id, song]));
+      const complete = (track: MusicTrack) => {
+        const song = track.compact ? byId.get(track.id) : undefined;
+        return song ? completeTrack(track, song) : track;
+      };
+      setQueue((tracks) => (tracks.some((track) => track.compact && byId.has(track.id)) ? tracks.map(complete) : tracks));
+      setCurrentTrack((track) => track && complete(track));
+      return !compactTrackId || byId.has(compactTrackId);
+    };
+    void (async () => {
+      const found = fill(await getCatalogue());
+      // Las ocultas, las de YouTube y las de un album en revelacion no estan en el catalogo.
+      if (active && !found && compactSource) fill((await loadSourceSongs(compactSource)) ?? []);
+    })().catch(() => undefined); // sin red suena igual, solo que sin letra
+    return () => { active = false; };
+  }, [compactSource, compactTrackId, queueIsCompact]);
 
   // Cuantizamos el tiempo persistido a bloques de 5s: antes este efecto
   // serializaba la cola COMPLETA a localStorage en cada tick del audio
