@@ -8,10 +8,10 @@
 // el principio va clavada, asi que hasta el primer salto no se descarga ni se mide nada.
 
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { loadSamples, SAMPLE_RATE } from "@/lib/songSamples";
 
 /** Muestras por segundo con las que se compara: de sobra para acertar al milisegundo. */
 const RATE = 2_000;
-const DECODE_RATE = 8_000;
 const WINDOW = 32_768;
 const MAX_ERROR_SEC = 1.5;
 const MIN_LIKENESS = 0.85;
@@ -43,17 +43,8 @@ function shrink(data: Float32Array, factor: number, count = Math.floor(data.leng
 
 function loadReference(url: string) {
   if (reference?.url === url) return reference.value;
-  const value = (async () => {
-    const response = await fetch(url);
-    if (!response.ok) return null;
-    const buffer = await new OfflineAudioContext(1, 1, DECODE_RATE).decodeAudioData(await response.arrayBuffer());
-    const mono = new Float32Array(Math.floor(buffer.length / 4) * 4);
-    for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
-      const data = buffer.getChannelData(channel);
-      for (let i = 0; i < mono.length; i += 1) mono[i] += data[i];
-    }
-    return shrink(mono, DECODE_RATE / RATE);
-  })().catch(() => null);
+  const factor = SAMPLE_RATE / RATE;
+  const value = loadSamples(url).then((samples) => samples && shrink(samples.subarray(0, Math.floor(samples.length / factor) * factor), factor));
   reference = { url, value };
   return value;
 }

@@ -19,7 +19,7 @@ El rediseño es la interfaz de todos desde el 24/12/2026. El código de la anter
 | Cola en un panel a la derecha | Sí | No aplica |
 | Portada nueva: escenario con un protagonista, muro con todas las portadas (filtro por tema y sorteo) y estantería de álbumes y playlists | Sí | No |
 | «Seguir escuchando» en la portada | Sí | No |
-| Letras gigantes de fondo en la portada con la canción que suena, al ritmo del análisis de Ritmo o, si no hay, de los graves | Sí | No |
+| Letras gigantes de fondo en la portada con la canción que suena, al ritmo de los golpes de graves de la canción | Sí | No |
 | Reproductor inferior nuevo: progreso en el borde, fondo con los colores de la portada y línea de letra grande | Sí | No |
 | Panel de la canción nuevo: portada a sangre y letra grande sin minutos | Sí | No aplica |
 | Playlists, álbumes y selecciones semanales con cabecera grande, funda y vinilo | Sí | No |
@@ -64,6 +64,7 @@ Todo cuelga de la misma marca (`data-preview`) y solo cambia la web: no hace fal
 - **Panel derecho:** entra y sale deslizándose, y la página se recoloca con la misma curva (`--panel-time`). Se pliega desde un tirador que ocupa todo su borde izquierdo, con un clic o arrastrando; también arrastrando la portada o la cabecera (`usePanelDrag.ts`).
 - **Portada repetida:** si el panel está abierto y enseña la misma portada que Inicio, la funda se mete debajo del panel y deja el sitio al título y a la letra. Con el panel cerrado, o con la cola encima, vuelve.
 - **Colores que se funden:** todos los fondos teñidos por una portada usan `CoverGlow.tsx`: la nueva se funde sobre la anterior al cargar. El disco 3D espera a apagarse para cambiar de portada.
+- **Efectos de la letra gigante** (`lib/lyricEffects.ts`): 14 de palabra y 6 salidas de frase, según lo que dice la letra, si se repite, si rima o si se grita. Siempre los mismos en cada canción. `LYRIC_EFFECTS = false` los quita todos.
 - **Letra gigante en listas:** en playlists, álbumes y selecciones de PC, junto al título, si lo que suena sale de esa lista (`ListHero.tsx`). Al bajar vuelve la línea del reproductor. Se oculta por debajo de 1100 px, o de 1440 px con el panel de la canción abierto.
 - **Carga:** `lib/previewBoot.ts` marca `<html>` antes de pintar y `_preview-boot.scss` enseña fondo oscuro y logo hasta que React arranca. Hace falta aunque el HTML ya sea el del rediseño: la barra, el reproductor y el panel derecho dependen de lo guardado en el navegador, y sin la pantalla de carga se verían saltar.
 - **Escenario de Inicio al recargar:** espera a tener catálogo, álbumes y recomendaciones (2,5 s como mucho) y elige una sola vez, para no enseñar una canción y cambiarla enseguida (`useStageActs.ts`). Las ocultas se dan por desconocidas hasta saber quién eres (`useHiddenSongs.ts`).
@@ -121,6 +122,8 @@ Reabrir la misma lista antes de 10 minutos tampoco escribe. Abrir un álbum ya n
 - **Rejillas al mover los paneles** (muro, temas, cartel, «Sigue por donde ibas» y buscador de la radio): mismas columnas y mismos cortes de línea en los cuatro estados de los paneles. Inicio, de 1300 a 2560 px; Radio, a 1600 y 1920. A mitad del muro la vista no se va de sitio (`useSteadyScroll.ts`).
 - **Arrastrar canciones a la cola** (`lib/songDrag.ts`, `components/preview/SongDragLayer.tsx`), en PC a 1600 px: desde playlist, álbum, muro, buscador, estadísticas, radio y reproductor de abajo; soltar en un puesto, al final y sobre «Sonando»; Escape, soltar fuera y perder el foco; cola cerrada (se asoma y se esconde) y abierta (se queda). La radio, con las órdenes interceptadas. Reordenar una playlist propia, forzando el permiso.
 - **Pitch de la radio** (`lib/useRadioPitchDraft.ts`): valor leído cada 4 ms tras soltar, con el servidor simulado tardando 350-400 ms, en PC y móvil.
+- **Efectos de la letra gigante:** medidos en las 35 canciones con letra (14 % de los carteles con efecto de palabra, 13 % con salida especial) y vistos en Inicio, una playlist y el móvil; 25 saltos seguidos por la canción y vuelta atrás con el interruptor. Sin ver en la radio ni en un teléfono de verdad.
+- **Latido de la letra** (`lib/bassHits.ts`, `lib/songHits.ts`): el archivo se analiza una vez en el navegador, así que no depende del volumen. Comparado con la rejilla de Ritmo en 16 canciones y con el audio real en una (desfase de 0-10 ms); en PC y móvil, en silencio y sin poder leer el archivo.
 - `tsc` y `npm run build` sin errores.
 
 Sin probar: la APK, abrir la app sin red (el service worker solo funciona en producción) y todo lo que exige sesión iniciada, como las playlists propias y las seguidas.

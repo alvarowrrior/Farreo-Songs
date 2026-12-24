@@ -19,7 +19,7 @@ const RECORD_SIZES = "280px";
 
 export function LiveCards({ playback }: { playback: MobilePlayback }) {
   const { heard } = useLivePosition(playback.native, playback.position, playback.duration);
-  return <KineticCards trackId={playback.track!.id} cues={playback.cues} time={heard} playing={playback.playing} rate={playback.rate} />;
+  return <KineticCards track={playback.track!} cues={playback.cues} time={heard} playing={playback.playing} rate={playback.rate} />;
 }
 
 export default function MobileStage({ stage, playback, onOpen, songProps }: {

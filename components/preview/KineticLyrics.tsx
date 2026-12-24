@@ -8,14 +8,12 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useMusicPlayer, useMusicPlayerTime } from "@/components/MusicPlayerProvider";
 import { lastAtOrBefore, useLyricClock } from "@/lib/lyricClock";
 import { cueWords, parseLyrics, type LyricCue, type LyricWord } from "@/lib/lyrics";
-import { useSongBeats } from "@/lib/songBeats";
+import { BY_LETTER, planEffects, type CardEffects, type EffectCard } from "@/lib/lyricEffects";
+import { hitLevel, useSongHits } from "@/lib/songHits";
 import styles from "./KineticLyrics.module.scss";
 
-interface Card {
+interface Card extends EffectCard {
   id: string;
-  words: LyricWord[];
-  start: number;
-  end: number;
   seed: number;
 }
 /** Una celda con dos palabras las apila en pequeño junto a la siguiente. */
@@ -52,7 +50,7 @@ function toCards(cues: LyricCue[]): Card[] {
     const parts = Math.ceil(words.length / MAX_WORDS);
     return Array.from({ length: parts }, (_, part) => {
       const chunk = words.slice(Math.round((part * words.length) / parts), Math.round(((part + 1) * words.length) / parts));
-      return { id: `${cue.id}-${part}`, words: chunk, start: chunk[0].start, end: chunk[chunk.length - 1].end, seed: hash(`${cue.id}${chunk[0].text}${part}`) };
+      return { id: `${cue.id}-${part}`, words: chunk, line: cue.text, last: part === parts - 1, timed: Boolean(cue.words?.length), start: chunk[0].start, end: chunk[chunk.length - 1].end, seed: hash(`${cue.id}${chunk[0].text}${part}`) };
     });
   });
 }
@@ -90,8 +88,14 @@ function place(card: Card, width: number, height: number, measure: (text: string
   return rows;
 }
 
-const CardView = memo(function CardView({ card, width, height, measure, active, time, playing, rate }: {
-  card: Card; width: number; height: number; measure: (text: string) => number; active: boolean; time: number; playing: boolean; rate: number;
+/** El texto suelto en letras, cada una con su propio rumbo para cuando salen volando. */
+const spread = (text: string, seed: number) => Array.from(text.normalize("NFC")).map((letter, index) => {
+  const dice = hash(`${letter}${index}${seed}`);
+  return <u key={index} style={{ "--n": index, "--x": (dice % 200) / 100 - 1, "--y": ((dice >>> 8) % 200) / 100 - 1, "--r": ((dice >>> 16) % 200) / 100 - 1 } as CSSProperties}>{letter}</u>;
+});
+
+const CardView = memo(function CardView({ card, effects, width, height, measure, active, time, playing, rate }: {
+  card: Card; effects: CardEffects; width: number; height: number; measure: (text: string) => number; active: boolean; time: number; playing: boolean; rate: number;
 }) {
   const nodes = useRef<(HTMLSpanElement | null)[]>([]);
   // La composición es la del hueco en que nació: si cambia de tamaño (al abrir un panel),
@@ -102,27 +106,52 @@ const CardView = memo(function CardView({ card, width, height, measure, active, 
     const now = lastAtOrBefore(card.words.map((word) => word.start - LEAD), t);
     nodes.current.forEach((node, index) => {
       const state = index < now ? "sung" : index === now ? "now" : "next";
-      if (node && node.dataset.state !== state) node.dataset.state = state;
+      if (!node) return;
+      if (node.dataset.state !== state) {
+        // Solo si le llega su turno: al saltar por la canción, lo ya cantado aparece quieto.
+        if (state === "now" && effects.word?.index === index) node.dataset.hit = "";
+        else if (state === "next") delete node.dataset.hit;
+        node.dataset.state = state;
+      }
+      if (node.dataset.hit === "" && effects.word && t > card.words[index].start + effects.word.seconds) delete node.dataset.hit;
     });
-  }, [card]);
+  }, [card, effects]);
   useLyricClock({ time, playing, rate }, paint, active);
 
   return (
     <div
       className={`${styles.card} ${active ? "" : styles.leaving}`}
       data-scene={SCENES[card.seed % SCENES.length]}
+      data-exit={effects.exit}
       style={{ width: born.width, height: born.height, "--w": born.width, "--h": born.height, "--life": `${Math.max(2.4, (card.end - card.start) / rate + 1.6)}s`, "--tilt": `${((card.seed >> 3) % 7) - 3}deg` } as CSSProperties}
     >
       {rows.map((row, rowIndex) => (
         <div key={rowIndex} className={`${styles.row} ${row.echo ? styles.echo : ""}`} style={{ fontSize: row.size, justifyContent: row.align, "--side": rowIndex % 2 ? 1 : -1 } as CSSProperties}>
-          {row.cells.map((cell) => (
+          {row.cells.map((cell, cellIndex) => (
             <span key={cell[0]} className={cell.length > 1 ? styles.stack : styles.cell}>
-              {cell.map((index) => (
-                <span key={index} className={styles.word} data-state="next" ref={row.echo ? undefined : (node) => { nodes.current[index] = node; }}>
-                  <i>{card.words[index].text}</i>
-                  {!row.echo && <b>{card.words[index].text}</b>}
-                </span>
-              ))}
+              {cell.map((index) => {
+                const { text } = card.words[index];
+                const effect = !row.echo && effects.word?.index === index ? effects.word : undefined;
+                const dice = hash(`${text}${index}${card.seed}`);
+                return (
+                  <span
+                    key={index}
+                    className={styles.word}
+                    data-state="next"
+                    data-fx={effect?.name}
+                    data-text={effect?.name === "crack" ? text : undefined}
+                    data-final={(!row.echo && index === card.words.length - 1) || undefined}
+                    style={{
+                      "--fx": effect && `${effect.seconds / rate}s`, "--n": index, "--r": (dice % 200) / 100 - 1,
+                      "--out": row.cells.length > 1 ? (cellIndex < row.cells.length / 2 ? -1 : 1) : (rowIndex + card.seed) % 2 ? 1 : -1,
+                    } as CSSProperties}
+                    ref={row.echo ? undefined : (node) => { nodes.current[index] = node; }}
+                  >
+                    <i>{text}</i>
+                    {!row.echo && <b>{BY_LETTER.has(effect?.name ?? "") || BY_LETTER.has(effects.exit ?? "") ? spread(text, dice) : text}</b>}
+                  </span>
+                );
+              })}
             </span>
           ))}
         </div>
@@ -132,30 +161,28 @@ const CardView = memo(function CardView({ card, width, height, measure, active, 
 });
 
 interface Props {
-  trackId: string;
+  track: { id: string; url?: string };
   cues: LyricCue[];
   time: number;
   playing: boolean;
   rate: number;
-  /** Espectro de lo que suena; sin él solo se late con los golpes ya analizados. */
-  read?: () => Uint8Array | null;
 }
 
 /** Versión de escritorio: letra y tiempo salen del reproductor web. */
 export default function KineticLyrics() {
-  const { currentTrack, isPlaying, playbackPitch, getAudioFrequencyData } = useMusicPlayer();
+  const { currentTrack, isPlaying, playbackPitch } = useMusicPlayer();
   const { currentTime, lyricOffset } = useMusicPlayerTime();
   const cues = useMemo(() => parseLyrics(currentTrack?.lyricsSrt), [currentTrack?.lyricsSrt]);
   if (!currentTrack) return null;
-  return <KineticCards trackId={currentTrack.id} cues={cues} time={currentTime + lyricOffset} playing={isPlaying} rate={playbackPitch} read={getAudioFrequencyData} />;
+  return <KineticCards track={currentTrack} cues={cues} time={currentTime + lyricOffset} playing={isPlaying} rate={playbackPitch} />;
 }
 
-export function KineticCards({ trackId, cues, time, playing, rate, read }: Props) {
-  const beats = useSongBeats(trackId);
+export function KineticCards({ track, cues, time, playing, rate }: Props) {
+  const hits = useSongHits(track, playing);
   const cards = useMemo(() => toCards(cues), [cues]);
+  const effects = useMemo(() => planEffects(cards), [cards]);
   const starts = useMemo(() => cards.map((card) => card.start - LEAD), [cards]);
   const pulseRef = useRef<HTMLDivElement>(null);
-  const bass = useRef({ level: 0, average: 0 });
   const [box, setBox] = useState({ width: 0, height: 0, font: "" });
   const [shown, setShown] = useState<{ current: number; previous: number }>({ current: -1, previous: -1 });
 
@@ -191,23 +218,8 @@ export function KineticCards({ trackId, cues, time, playing, rate, read }: Props
 
     const pulse = pulseRef.current;
     if (!pulse || reduced.current) return;
-    let beat = 0;
-    const index = beats ? lastAtOrBefore(beats, t) : -1;
-    if (beats && index >= 0 && index < beats.length - 1) {
-      // Golpes del análisis de Ritmo; el primero de cada cuatro pega más fuerte.
-      beat = Math.exp(-((t - beats[index]) / Math.max(0.2, beats[index + 1] - beats[index])) * 5) * (index % 4 === 0 ? 1 : 0.55);
-    } else {
-      // Sin análisis: los graves de lo que suena, comparados con su propia media.
-      const data = read?.();
-      const level = data ? (data[1] + data[2] + data[3] + data[4]) / 1020 : 0;
-      const memory = bass.current;
-      // La primera medida fija la media: desde cero, todo parecería un golpe.
-      memory.average += (level - memory.average) * (memory.average === 0 ? 1 : 0.03);
-      memory.level = Math.max(memory.level * 0.88, Math.min(1, Math.max(0, level - memory.average) * 5));
-      beat = memory.level;
-    }
-    pulse.style.transform = `scale(${(1 + beat * 0.045).toFixed(4)})`;
-  }, [beats, cards, read, starts]);
+    pulse.style.transform = `scale(${(1 + (hits ? hitLevel(hits, t) : 0) * 0.045).toFixed(4)})`;
+  }, [cards, hits, starts]);
   useLyricClock({ time, playing, rate }, frame, cards.length > 0);
 
   const visible = [shown.previous, shown.current].filter((index, position, list) => index >= 0 && index < cards.length && list.indexOf(index) === position);
@@ -216,8 +228,9 @@ export function KineticCards({ trackId, cues, time, playing, rate, read }: Props
       <div ref={pulseRef} className={styles.pulse}>
         {box.width > 0 && box.height > 0 && visible.map((index) => (
           <CardView
-            key={`${trackId}-${cards[index].id}`}
+            key={`${track.id}-${cards[index].id}`}
             card={cards[index]}
+            effects={effects[index]}
             width={box.width}
             height={box.height}
             measure={measure}

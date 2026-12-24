@@ -34,6 +34,7 @@
     --fade-from: calc(var(--start) - 8cqi);
     --fade-to: var(--start);
     --fade-right: 7cqi;
+    --fade-end: 0px;
     position: absolute;
     // Sobre el velo oscuro del disco de los álbumes, bajo el contenido.
     z-index: 2;

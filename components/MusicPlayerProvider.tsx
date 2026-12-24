@@ -7,10 +7,11 @@ import { usePathname } from "next/navigation";
 import { MUSIC_API_URL, calibrateRadioClock, getLiveRadioPosition, getMediaUrl, getRadioServerNow, radioPatch, radioPost, type RadioState } from "@/lib/radioApi";
 import { computeCurrentLyric, parseLyrics, type CurrentLyric } from "@/lib/lyrics";
 import LyricWords from "@/components/LyricWords";
-import { lastAtOrBefore, useLyricClock } from "@/lib/lyricClock";
+import { useLyricClock } from "@/lib/lyricClock";
 import { useLyricOffset } from "@/lib/lyricSync";
 import { cancelFade, fadeOutAndPause, isAudible, isFadingOut, playWithFadeIn, setChosenVolume } from "@/lib/audioFade";
-import { useSongBeats } from "@/lib/songBeats";
+import type { SongHits } from "@/lib/bassHits";
+import { hitLevel, useSongHits } from "@/lib/songHits";
 import SongArtwork from "@/components/SongArtwork";
 import CoverGlow from "@/components/preview/CoverGlow";
 import staticLyricsStyles from "./StaticLyricsPopover.module.scss";
@@ -295,11 +296,11 @@ export interface LyricsDisplayProps {
   playing?: boolean;
   /** Velocidad de reproduccion (pitch). */
   rate?: number;
-  /** Golpes de la cancion en segundos (experimental: la barra late al ritmo). */
-  beats?: number[] | null;
+  /** Golpes de la cancion: la barra late con ellos. */
+  hits?: SongHits | null;
 }
 
-export function LyricsDisplay({ lyric, visible, time, playing = false, rate = 1, beats = null }: LyricsDisplayProps) {
+export function LyricsDisplay({ lyric, visible, time, playing = false, rate = 1, hits = null }: LyricsDisplayProps) {
   const [activeLyric, setActiveLyric] = useState<CurrentLyric | null>(lyric);
   const [leavingLyric, setLeavingLyric] = useState<CurrentLyric | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -309,24 +310,11 @@ export function LyricsDisplay({ lyric, visible, time, playing = false, rate = 1,
   const lyricWords = lyric?.words;
   const timed = typeof time === "number";
 
-  // Latido al ritmo: --beat sube a 1 en cada golpe y cae en ~1/3 del golpe.
-  const beatOn = Boolean(visible && timed && beats && beats.length);
-  const pulse = useCallback(
-    (t: number) => {
-      const bar = barRef.current;
-      if (!bar || !beats) return;
-      const index = lastAtOrBefore(beats, t);
-      if (index < 0 || index >= beats.length - 1) {
-        bar.style.setProperty("--beat", "0");
-        return;
-      }
-      const span = Math.max(0.2, beats[index + 1] - beats[index]);
-      const level = Math.exp(-((t - beats[index]) / span) * 6);
-      bar.style.setProperty("--beat", level.toFixed(3));
-      bar.style.setProperty("--beat-accent", index % 4 === 0 ? "0.6" : "0.3");
-    },
-    [beats],
-  );
+  // Latido al ritmo: --beat sube con cada golpe, según su fuerza, y cae a cero.
+  const beatOn = Boolean(visible && timed && hits);
+  const pulse = useCallback((t: number) => {
+    if (hits) barRef.current?.style.setProperty("--beat", hitLevel(hits, t).toFixed(3));
+  }, [hits]);
   useLyricClock({ time: time ?? 0, playing, rate }, pulse, beatOn);
 
   useEffect(() => {
@@ -390,13 +378,13 @@ export function LyricsDisplay({ lyric, visible, time, playing = false, rate = 1,
 export function MusicLyricsBar() {
   const { currentTrack, hasCurrentLyrics, lyricsEnabled, isPlaying, playbackPitch } = useMusicPlayer();
   const { currentLyric, currentTime, lyricOffset } = useMusicPlayerTime();
-  const songBeats = useSongBeats(currentTrack?.id, lyricsEnabled && hasCurrentLyrics);
+  const songHits = useSongHits(currentTrack, isPlaying, lyricsEnabled && hasCurrentLyrics);
   const [staticLyricsOpen, setStaticLyricsOpen] = useState(false);
   const trackId = currentTrack?.id;
   useEffect(() => { setStaticLyricsOpen(false); }, [trackId]);
   if (!lyricsEnabled) return null;
   if (hasCurrentLyrics) {
-    return <LyricsDisplay lyric={currentLyric} visible time={currentTime + lyricOffset} playing={isPlaying} rate={playbackPitch} beats={songBeats} />;
+    return <LyricsDisplay lyric={currentLyric} visible time={currentTime + lyricOffset} playing={isPlaying} rate={playbackPitch} hits={songHits} />;
   }
   if (!currentTrack?.staticLyrics) return null;
   return (
@@ -608,8 +596,8 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
 
   const lyricCues = useMemo(() => parseLyrics(currentTrack?.lyricsSrt), [currentTrack?.lyricsSrt]);
   const hasCurrentLyrics = lyricCues.length > 0;
-  // Experimental: si la cancion tiene chart de Ritmo, la barra de letras late al ritmo.
-  const songBeats = useSongBeats(currentTrack?.id, lyricsEnabled && hasCurrentLyrics);
+  // La barra de letras late con los golpes de la cancion.
+  const songHits = useSongHits(currentTrack, isPlaying, lyricsEnabled && hasCurrentLyrics);
   /** El sonido del elemento activo pasando por Web Audio (visualizador y ajuste de la letra). */
   const getAudioAnalysis = useCallback(() => {
     if (typeof window === "undefined") return null;
@@ -2995,7 +2983,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
         time={currentTime + lyricOffset}
         playing={isPlaying}
         rate={playbackPitch}
-        beats={songBeats}
+        hits={songHits}
       />
       <div className="playlist-admin__player">
         <CoverGlow src={currentTrack?.iconUrl} className="player-dock__glow" sizes="96px" />

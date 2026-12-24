@@ -43,12 +43,12 @@
 }
 
 .playlist-admin__lyrics-bar[data-beat]::after {
-  // Linea fina en el borde de arriba que respira con el compas (mas en el primer tiempo).
+  // Linea fina en el borde de arriba que late con los golpes de la cancion.
   content: "";
   position: absolute;
   inset: 0 0 auto;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, calc(var(--beat, 0) * var(--beat-accent, 0.35))), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, calc(var(--beat, 0) * 0.55)), transparent);
   pointer-events: none;
 }
 
