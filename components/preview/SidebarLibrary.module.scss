@@ -1,0 +1,86 @@
+// Todo se compone siempre al ancho de la barra desplegada (227 px por dentro) y ella lo va
+// destapando: ni los nombres ni los filtros se recolocan mientras se abre.
+.library {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  header { display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding: 0 6px 0 10px; }
+  h2 { margin: 0; color: #fff; font-size: 0.92rem; font-weight: 700; }
+  header button { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: #b3b3b3; cursor: pointer; &:hover { color: #fff; background: rgba(255, 255, 255, 0.1); } }
+}
+.head {
+  flex: none;
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--panel-time) var(--panel-ease), opacity 260ms ease 90ms;
+  > div { width: 227px; min-height: 0; overflow: hidden; }
+}
+.filters {
+  display: flex;
+  gap: 5px;
+  padding: 8px 6px 10px;
+  button { flex: none; padding: 5px 8px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.09); color: #ddd; font: inherit; font-size: 0.74rem; font-weight: 600; cursor: pointer; &:hover { background: rgba(255, 255, 255, 0.16); } }
+  button[aria-pressed="true"] { background: #fff; color: #111; }
+}
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  overflow-x: hidden;
+  p { width: 227px; box-sizing: border-box; margin: 0; padding: 10px; transition: opacity 260ms ease 90ms; color: #a3a3a3; font-size: 0.8rem; line-height: 1.5; }
+  p a { color: #1ed760; }
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  color: #fff;
+  text-decoration: none;
+  &:hover { background: rgba(255, 255, 255, 0.07); }
+  &:focus-visible { outline: 2px solid #1ed760; outline-offset: -2px; }
+  img, .fallback { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 5px; object-fit: cover; }
+}
+.fallback { display: grid; place-items: center; background: rgba(255, 255, 255, 0.07); color: #a3a3a3; }
+.text {
+  flex: 0 0 144px;
+  transition: opacity 260ms ease 90ms;
+  // Título con la marca de descargada a su derecha; debajo, el detalle.
+  > span { display: flex; align-items: center; gap: 8px; }
+  > span + span { margin-top: 3px; }
+  strong, small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  strong { font-size: 0.86rem; font-weight: 600; }
+  small { color: #a3a3a3; font-size: 0.75rem; }
+  i { display: flex; flex: none; color: #8c8c8c; }
+  svg { flex: none; }
+  > span + span svg { color: #1ed760; }
+}
+.current { background: rgba(255, 255, 255, 0.1); }
+.playing strong { color: #1ed760; }
+.collapsed {
+  .head { grid-template-rows: 0fr; }
+  .head, .text, .list p, .storage { opacity: 0; transition-duration: var(--panel-time), 140ms; transition-delay: 0s; }
+  .text, .list p, .storage { transition-duration: 140ms; }
+  // Con la barra tan estrecha, la de desplazamiento taparía media carátula.
+  .list { scrollbar-width: none; }
+}
+.storage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 227px;
+  box-sizing: border-box;
+  padding: 11px 10px;
+  transition: opacity 260ms ease 90ms;
+  color: #a3a3a3;
+  font-size: 0.75rem;
+  text-decoration: none;
+  &:hover { color: #1ed760; }
+}

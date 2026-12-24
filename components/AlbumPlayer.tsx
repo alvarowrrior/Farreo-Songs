@@ -16,12 +16,16 @@ import {
 import { getMediaUrl, type ApiSong } from "@/lib/radioApi";
 import { formatPlaylistDuration } from "@/lib/playlistDuration";
 import { useMusicPlayer, type MusicPlaylistSource, type MusicTrack } from "@/components/MusicPlayerProvider";
+import DownloadButton, { DownloadedMark } from "@/components/preview/DownloadButton";
+import { ListGlow } from "@/components/preview/ListHero";
+import { titleFit } from "@/lib/titleFit";
 import SongArtwork from "@/components/SongArtwork";
 import AlbumDiscBackdrop from "@/components/AlbumDiscBackdrop";
 import { addSongToPrivatePlaylist, listOwnPrivatePlaylists, type PrivatePlaylist } from "@/lib/privatePlaylists";
 import { createPortal } from "react-dom";
 import { openRitmoChooser, ritmoChooserPoint } from "@/lib/ritmo/launch";
 import { runNoRecommendAction, useNoRecommendIds } from "@/lib/noRecommend";
+import { useCloseOnScroll } from "@/lib/useCloseOnScroll";
 
 const mapSong = (song: ApiSong): MusicTrack => ({
   ...song,
@@ -84,6 +88,7 @@ export default function AlbumPlayer({ albumId }: { albumId: string }) {
   const [clock, setClock] = useState(Date.now());
   const [revealing, setRevealing] = useState<{ entryId: string; variant: number } | null>(null);
   const [openMenu, setOpenMenu] = useState<{ entryId: string; x: number; y: number } | null>(null);
+  useCloseOnScroll(openMenu, () => setOpenMenu(null));
   const [shareSongTarget, setShareSongTarget] = useState<MusicTrack | null>(null);
   const [personalPlaylists, setPersonalPlaylists] = useState<PrivatePlaylist[]>([]);
 
@@ -312,6 +317,7 @@ export default function AlbumPlayer({ albumId }: { albumId: string }) {
 
   return (
     <main className={`playlist-admin album-page ${active && currentTrack ? "album-page--disc-active" : ""}`}>
+      <ListGlow iconUrl={album.iconUrl} tracks={playable} sounding={active} />
       <AlbumDiscBackdrop
         artworkUrl={active && currentTrack ? currentTrack.iconUrl : album.iconUrl}
         isPlaying={Boolean(active && isPlaying)}
@@ -323,7 +329,7 @@ export default function AlbumPlayer({ albumId }: { albumId: string }) {
             <SongArtwork src={getMediaUrl(album.iconUrl)} alt={album.nombre} className="playlist-admin__playlist-icon playlist-admin__playlist-icon--hero album-page__cover" />
             <div className="playlist-admin__playlist-heading-content">
               <span className="album-page__eyebrow">{album.revelationEnabled ? "Álbum en revelación" : "Álbum"}</span>
-              <h1 className="playlist-admin__title">{album.nombre}</h1>
+              <h1 className="playlist-admin__title" style={titleFit(album.nombre)}>{album.nombre}</h1>
               <p className="playlist-admin__subtitle">
                 {album.numCanciones} canciones{duration > 0 ? `, ${formatPlaylistDuration(playable)}` : ""} · {album.followerCount} seguidores
               </p>
@@ -336,6 +342,7 @@ export default function AlbumPlayer({ albumId }: { albumId: string }) {
                   {album.isFollowing ? "Siguiendo" : "Seguir"}
                 </button>
                 <button type="button" className="album-page__utility" onClick={() => void copyShareLink(`/album/${encodeURIComponent(albumId)}`)}><Share2Icon /> Compartir</button>
+                <DownloadButton source={{ id: albumId, type: "album", name: album.nombre, iconUrl: album.iconUrl }} tracks={playable} />
               </div>
             </div>
           </div>
@@ -382,7 +389,7 @@ export default function AlbumPlayer({ albumId }: { albumId: string }) {
                 <span className="album-track__number">{current && isPlaying ? <PauseIcon size={16} /> : <PlayIcon size={16} />}</span>
                 <SongArtwork src={track.iconUrl} alt={track.name} className="album-track__art" />
                 <div className="album-track__copy"><strong>{track.name}</strong>{track.variantes?.length ? <small>{track.variantes.join(", ")}</small> : null}</div>
-                <span className="album-track__first-slot">{entry.song.firstListenPending && <span className="album-track__first">Primera escucha</span>}</span>
+                <span className="album-track__first-slot">{entry.song.firstListenPending && <span className="album-track__first">Primera escucha</span>}<DownloadedMark songId={track.id} /></span>
                 <button type="button" className="album-track__more" onClick={(event) => { event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); openSongMenu(entry.entryId, rect.left, rect.bottom); }}><MoreHorizontalIcon /></button>
                 {revealState && (
                   <span className="album-track__reveal-overlay" aria-hidden="true">

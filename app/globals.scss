@@ -22,6 +22,11 @@
 @use "../styles/components/mobile-album-performance";
 @use "../styles/components/ritmo-focus";
 @use "../styles/components/lyric-words";
+@use "../styles/components/preview-player";
+@use "../styles/pages/preview-lists";
+@use "../styles/pages/preview-pages";
+@use "../styles/pages/preview-mobile";
+@use "../styles/layout/preview-boot";
 
 // 2. Utilidades finales
 .scrollbar-hide {

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, type MouseEvent } from "react";
-import { onAuthStateChanged } from "firebase/auth";
 import { useRouter } from "next/navigation";
 import { CompassIcon, Disc3Icon, HeartIcon, ListMusicIcon, PauseIcon, PlayIcon, PlusIcon, Share2Icon } from "lucide-react";
 import FarreoContextMenu, { type FarreoContextMenuItem } from "@/components/FarreoContextMenu";
@@ -12,9 +11,10 @@ import { auth } from "@/lib/firebase";
 import { followAlbum, unfollowAlbum } from "@/lib/albums";
 import { addSongToPrivatePlaylist, listOwnPrivatePlaylists, type PrivatePlaylist } from "@/lib/privatePlaylists";
 import { getMediaUrl } from "@/lib/radioApi";
-import { getHomeRecommendations, isDailyRecommendationRevealed, markDailyRecommendationRevealed, millisecondsUntilNextRecommendationDay, recommendationHref, type HomeRecommendations as RecommendationData, type WeeklyRecommendation } from "@/lib/recommendations";
+import { isDailyRecommendationRevealed, markDailyRecommendationRevealed, recommendationHref, type HomeRecommendations as RecommendationData, type WeeklyRecommendation } from "@/lib/recommendations";
 import { playRevealSound } from "@/lib/revealSound";
 import { useNoRecommendIds } from "@/lib/noRecommend";
+import { useHomeRecommendations } from "@/lib/useHomeRecommendations";
 
 interface HomeRecommendationsProps {
   userId?: string | null;
@@ -30,100 +30,18 @@ export default function HomeRecommendations({ userId }: HomeRecommendationsProps
   const { currentTrack, isPlaying, toggleTrack, volume } = useMusicPlayer();
   // «No recomendar» se aplica al momento, sin esperar a recargar.
   const noRecommendIds = useNoRecommendIds();
-  const [data, setData] = useState<RecommendationData | null>(null);
-  const [authReady, setAuthReady] = useState(!auth);
-  const [viewerUid, setViewerUid] = useState<string | null>(auth?.currentUser?.uid || null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
+  const { data, setData, loading, loadError, viewer } = useHomeRecommendations(userId);
   const [dailyRevealing, setDailyRevealing] = useState(false);
   const [privatePlaylists, setPrivatePlaylists] = useState<PrivatePlaylist[]>([]);
   const [menu, setMenu] = useState<{ x: number; y: number; items: FarreoContextMenuItem[] } | null>(null);
 
-  // The Home component mounts before Firebase has necessarily restored the
-  // previous session. Never request/show guest recommendations during that
-  // window: wait for the definitive auth state first.
   useEffect(() => {
-    if (!auth) {
-      setViewerUid(null);
-      setAuthReady(true);
-      return;
-    }
-
-    return onAuthStateChanged(auth, (user) => {
-      setData(null);
-      setLoading(true);
-      setLoadError("");
-      setViewerUid(user?.uid || null);
-      setAuthReady(true);
-    });
-  }, []);
-
-  const resolvedUserId = auth ? viewerUid : userId || null;
-
-  useEffect(() => {
-    if (!authReady) return;
-
     let active = true;
-    setData(null);
-    setLoading(true);
-    setLoadError("");
-
-    getHomeRecommendations()
-      .then((value) => {
-        if (active) setData(value);
-      })
-      .catch((error) => {
-        if (active) {
-          setData(null);
-          setLoadError(error instanceof Error ? error.message : "No se pudieron cargar las recomendaciones.");
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    if (resolvedUserId) {
-      listOwnPrivatePlaylists(resolvedUserId)
-        .then((value) => active && setPrivatePlaylists(value))
-        .catch(() => active && setPrivatePlaylists([]));
-    } else {
-      setPrivatePlaylists([]);
-    }
-
-    return () => {
-      active = false;
-    };
-  }, [authReady, resolvedUserId]);
-
-  useEffect(() => {
-    if (!authReady || !data) return;
-
-    let active = true;
-    const timer = window.setTimeout(() => {
-      // Hide yesterday's cards while the new day's account snapshot is fetched.
-      setLoading(true);
-      setLoadError("");
-
-      getHomeRecommendations(true)
-        .then((value) => {
-          if (active) setData(value);
-        })
-        .catch((error) => {
-          if (active) {
-            setData(null);
-            setLoadError(error instanceof Error ? error.message : "No se pudieron actualizar las recomendaciones.");
-          }
-        })
-        .finally(() => {
-          if (active) setLoading(false);
-        });
-    }, millisecondsUntilNextRecommendationDay());
-
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [authReady, data?.dayKey, resolvedUserId]);
+    (viewer ? listOwnPrivatePlaylists(viewer) : Promise.resolve([]))
+      .then((value) => { if (active) setPrivatePlaylists(value); })
+      .catch(() => { if (active) setPrivatePlaylists([]); });
+    return () => { active = false; };
+  }, [viewer]);
 
   const context = (event: MouseEvent, items: FarreoContextMenuItem[]) => {
     event.preventDefault();
@@ -151,7 +69,7 @@ export default function HomeRecommendations({ userId }: HomeRecommendationsProps
     </section>
   );
 
-  if (!authReady || loading) return loadingView;
+  if (loading) return loadingView;
 
   if (!data) {
     return (

@@ -2,7 +2,7 @@ import SongArtwork from "@/components/SongArtwork";
 import type { ApiSong } from "@/lib/radioApi";
 
 interface RecommendationArtworkProps {
-  songs: ApiSong[];
+  songs: Pick<ApiSong, "id" | "iconUrl">[];
   className?: string;
   sizes?: string;
 }

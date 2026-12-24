@@ -269,6 +269,24 @@ export const buildWordVtt = (cues: LyricCue[]): string => {
   return `WEBVTT\n\n${blocks.join("\n\n")}\n`;
 };
 
+/**
+ * Palabras de una linea con sus tiempos. Si la letra solo trae tiempos por
+ * linea, se reparten segun lo larga que es cada palabra (como mucho 0,7 s de media).
+ */
+export const cueWords = (cue: LyricCue): LyricWord[] => {
+  if (cue.words?.length) return cue.words;
+  const texts = cue.text.split(/\s+/).filter(Boolean);
+  const weights = texts.map((text) => text.length + 2);
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const span = Math.min((cue.end - cue.start) * 0.92, texts.length * 0.7);
+  let at = cue.start;
+  return texts.map((text, index) => {
+    const start = at;
+    at += (span * weights[index]) / total;
+    return { start, end: at, text };
+  });
+};
+
 export interface CurrentLyric {
   id: string;
   text: string;

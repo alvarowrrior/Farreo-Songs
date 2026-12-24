@@ -135,6 +135,8 @@
   gap: 1rem;
 }
 
+.song-info-dock { display: contents; }
+.song-info-sidebar__cover { width: 100%; flex: none; display: flex; }
 .song-info-sidebar .song-info-sidebar__artwork {
   width: 100%;
   aspect-ratio: 1;

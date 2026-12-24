@@ -14,6 +14,9 @@ import {
   SkullIcon,
   UsersIcon,
 } from "lucide-react";
+import { useMusicPlayer } from "@/components/MusicPlayerProvider";
+import SongArtwork from "@/components/SongArtwork";
+import { usePreview } from "@/lib/preview";
 import { getMediaUrl } from "@/lib/radioApi";
 import { holdRitmoFocus, startRitmoRoom, type RitmoSong } from "@/lib/ritmo/launch";
 import { createRitmoOnlineRoom, listRitmoRooms, ritmoRoomHref, type RitmoOpenRoom } from "@/lib/ritmo/online";
@@ -116,6 +119,11 @@ export default function RitmoHub() {
 
   const rows = useMemo(() => mosaicRows(catalog?.songs), [catalog]);
 
+  // Fondo del rediseño: lo tiñe lo que suena, como en Inicio; si no suena nada, el catálogo.
+  const preview = usePreview();
+  const { currentTrack } = useMusicPlayer();
+  const glow = currentTrack?.iconUrl ?? rows[0][0];
+
   const playRandom = () => {
     const pool = catalog?.songs ?? [];
     if (!pool.length) return;
@@ -157,6 +165,7 @@ export default function RitmoHub() {
 
   return (
     <div ref={pageRef} className={`${styles.page} ${styles.fit} ${hub.hub}`}>
+      {preview && <div key={glow} className={hub.glow} aria-hidden="true">{glow && <SongArtwork src={glow} alt="" sizes="256px" />}</div>}
       <header className={hub.head}>
         {/* En movil y tablet Ritmo ocupa toda la pantalla: salida de vuelta a Farreo.
             «/» lleva a la version que toque (el proxy manda los moviles a /mobile). */}

@@ -1,6 +1,7 @@
 "use client";
 
 import { auth } from "@/lib/firebase";
+import { recordOpened } from "@/lib/openedLists";
 import { MUSIC_API_URL, type ApiSong, type RadioInsertAt } from "@/lib/radioApi";
 
 const VISITOR_STORAGE_KEY = "farreo-album-visitor-token";
@@ -86,7 +87,9 @@ async function request<T>(path: string, init: RequestInit = {}, options: { admin
     headers: { ...headers, ...(init.headers || {}) },
   }));
   // Seguir, dejar de seguir o editar cambia la lista: la siguiente se pide de nuevo.
-  if (init.method && init.method !== "GET") albumList = null;
+  // Abrir un album, revelar una pista o estrenarla no la cambia, y cada peticion
+  // le cuesta al servidor una lectura de Firestore por album.
+  if (init.method && init.method !== "GET" && !/\/(touch|reveal|first-play)$/.test(path)) albumList = null;
   return result;
 }
 
@@ -116,23 +119,61 @@ export function listAlbums(): Promise<AlbumCard[]> {
   return value;
 }
 export const listSongAlbums = (songId: string) => request<AlbumCard[]>(`/songs/${encodeURIComponent(songId)}/albums`);
-export const getAlbum = (albumId: string) => request<AlbumDetail>(`/albums/${encodeURIComponent(albumId)}`);
+// Lo ultimo que se supo de cada album, para que volver a Inicio no lo pida otra vez.
+const ALBUM_DETAIL_TTL_MS = 10 * 60_000;
+const albumDetails = new Map<string, { viewer: string; at: number; value: AlbumDetail }>();
+export async function getAlbum(albumId: string) {
+  const viewer = auth?.currentUser?.uid ?? "guest";
+  const value = await request<AlbumDetail>(`/albums/${encodeURIComponent(albumId)}`);
+  albumDetails.set(albumId, { viewer, at: Date.now(), value });
+  return value;
+}
+/** Como `getAlbum`, pero reutiliza lo reciente si el album no ha cambiado ni se ha estrenado nada. */
+export async function getKnownAlbum(album: AlbumCard) {
+  const known = albumDetails.get(album.id);
+  const now = Date.now();
+  const fresh = known && known.viewer === (auth?.currentUser?.uid ?? "guest") && now - known.at < ALBUM_DETAIL_TTL_MS
+    && known.value.updatedAt === album.updatedAt && known.value.revelationVersion === album.revelationVersion
+    && !known.value.tracks.some((track) => track.state === "scheduled" && track.releaseAt && new Date(track.releaseAt).getTime() <= now);
+  return fresh ? known.value : getAlbum(album.id);
+}
 export const getAdminAlbum = (albumId: string) => request<AlbumDetail>(`/admin/albums/${encodeURIComponent(albumId)}`, {}, { admin: true });
 
-export const revealAlbumTrack = (albumId: string, entryId: string) => request<{
-  entryId: string;
-  variant: number;
-  song: ApiSong;
-}>(`/albums/${encodeURIComponent(albumId)}/tracks/${encodeURIComponent(entryId)}/reveal`, { method: "POST" });
+export async function revealAlbumTrack(albumId: string, entryId: string) {
+  const result = await request<{
+    entryId: string;
+    variant: number;
+    song: ApiSong;
+  }>(`/albums/${encodeURIComponent(albumId)}/tracks/${encodeURIComponent(entryId)}/reveal`, { method: "POST" });
+  const known = albumDetails.get(albumId);
+  if (known) known.value = withRevealed(known.value, entryId, result.song);
+  return result;
+}
+export const withRevealed = (album: AlbumDetail, entryId: string, song: ApiSong): AlbumDetail => ({
+  ...album,
+  tracks: album.tracks.map((track) => (track.entryId === entryId ? { ...track, state: "revealed", song } : track)),
+});
 
 export const claimAlbumFirstPlay = (albumId: string, entryId: string) => request<{
   forcePitch: boolean;
   firstPlay: boolean;
 }>(`/albums/${encodeURIComponent(albumId)}/tracks/${encodeURIComponent(entryId)}/first-play`, { method: "POST" });
 
-export const followAlbum = (albumId: string) => request<{ success: boolean }>(`/albums/${encodeURIComponent(albumId)}/follow`, { method: "POST" });
-export const unfollowAlbum = (albumId: string) => request<{ success: boolean }>(`/albums/${encodeURIComponent(albumId)}/follow`, { method: "DELETE" });
-export const touchAlbum = (albumId: string) => request<{ success: boolean }>(`/albums/${encodeURIComponent(albumId)}/touch`, { method: "POST" });
+const setFollow = async (albumId: string, method: "POST" | "DELETE") => {
+  const result = await request<{ success: boolean }>(`/albums/${encodeURIComponent(albumId)}/follow`, { method });
+  albumList = null; // la lista guardada lleva el «siguiendo» de antes
+  return result;
+};
+export const followAlbum = (albumId: string) => setFollow(albumId, "POST");
+export const unfollowAlbum = (albumId: string) => setFollow(albumId, "DELETE");
+export async function touchAlbum(albumId: string) {
+  await recordOpened(`album:${albumId}`, () => request(`/albums/${encodeURIComponent(albumId)}/touch`, { method: "POST" }));
+  const current = albumList;
+  const albums = await current?.value.catch(() => null);
+  if (!current || !albums || albumList !== current) return;
+  const lastOpenedAt = new Date().toISOString();
+  albumList = { ...current, value: Promise.resolve(albums.map((album) => (album.id === albumId ? { ...album, lastOpenedAt } : album))) };
+}
 
 export async function addAlbumToRadio<T>(albumId: string, input: {
   entryIds: string[];

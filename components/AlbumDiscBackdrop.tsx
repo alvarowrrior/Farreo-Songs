@@ -16,6 +16,8 @@ interface AlbumDiscBackdropProps {
 const DISC_ROTATION_SPEED = 0.42;
 const DISC_THICKNESS = 0.034;
 const DISC_HALF_THICKNESS = DISC_THICKNESS / 2;
+// Same length as the opacity transition of .album-disc-backdrop (styles/pages/_album.scss).
+const FADE_MS = 560;
 const ALBUM_DISC_VISIBILITY_EVENT = "farreo:album-disc-visibility";
 
 const sampleCircularSpectrum = (
@@ -439,23 +441,28 @@ export default function AlbumDiscBackdrop({ artworkUrl, isPlaying, mobile = fals
     }
 
     let cancelled = false;
+    // The disc fades out while the next cover loads. A cached cover arrives at once:
+    // without this wait it would be swapped in plain sight, at full opacity.
+    const showing = hostRef.current ? Number(getComputedStyle(hostRef.current).opacity) > 0.05 : false;
+    const swapAt = performance.now() + (showing ? FADE_MS : 0);
+    const swap = (texture: THREE.Texture) => {
+      if (cancelled || faceMaterialRef.current !== faceMaterial) {
+        texture.dispose();
+        return;
+      }
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = mobile ? 1 : Math.min(4, renderer.capabilities.getMaxAnisotropy());
+      const previous = loadedTextureRef.current;
+      loadedTextureRef.current = texture;
+      faceMaterial.map = texture;
+      faceMaterial.needsUpdate = true;
+      staticFrameDirtyRef.current = true;
+      previous?.dispose();
+      setReadyArtwork(resolvedArtwork);
+    };
     new THREE.TextureLoader().load(
       resolvedArtwork,
-      (texture) => {
-        if (cancelled || faceMaterialRef.current !== faceMaterial) {
-          texture.dispose();
-          return;
-        }
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.anisotropy = mobile ? 1 : Math.min(4, renderer.capabilities.getMaxAnisotropy());
-        const previous = loadedTextureRef.current;
-        loadedTextureRef.current = texture;
-        faceMaterial.map = texture;
-        faceMaterial.needsUpdate = true;
-        staticFrameDirtyRef.current = true;
-        previous?.dispose();
-        setReadyArtwork(resolvedArtwork);
-      },
+      (texture) => { window.setTimeout(swap, Math.max(0, swapAt - performance.now()), texture); },
       undefined,
       () => {
         if (!cancelled) setReadyArtwork(resolvedArtwork);

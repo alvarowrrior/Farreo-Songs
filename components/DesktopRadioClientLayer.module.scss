@@ -1,3 +1,5 @@
+$ease: cubic-bezier(0.3, 0.75, 0.15, 1);
+
 @media (min-width: 760px) {
   // Fuera de /radio la isla sustituye visualmente al player global, pero el
   // player local congelado sigue abajo. Dentro de /radio NO ocultamos el
@@ -15,22 +17,34 @@
   // negra independiente por encima del contenido.
   :global(html[data-farreo-radio-island="true"]).radioStyleMarker :global(.app-main--with-sidebar > .playlist-admin) {
     padding-top: calc(2rem + 130px);
-    transition: padding-top 180ms ease;
   }
 
   :global(html[data-farreo-radio-island="true"]).radioStyleMarker :global(.app-main--with-sidebar > .home-main),
   :global(html[data-farreo-radio-island="true"]).radioStyleMarker :global(.app-main--with-sidebar > .profile-page) {
     padding-top: calc(4rem + 130px);
-    transition: padding-top 180ms ease;
   }
+
+  // La transición vive en la regla base para que la página también vuelva suave al quitar la isla.
+  .radioStyleMarker :global(.app-main--with-sidebar) > :is(:global(.playlist-admin), :global(.home-main), :global(.profile-page)) {
+    transition: padding-top 440ms $ease, left 180ms ease;
+  }
+
+  // Al cambiar de reproductor de abajo (el tuyo o el que espera a la radio), fundido corto.
+  .radioStyleMarker :global(.playlist-admin__player) > :not(:global(.player-dock__glow)) { animation: player-in 360ms ease; }
 }
+@keyframes player-in { from { opacity: 0; } }
+@keyframes island-in { from { opacity: 0; transform: translate(-50%, -140%); } }
 
 .island {
   position: fixed;
   z-index: 150;
   top: 28px;
-  left: calc(50% + 38px);
+  // Centrada en lo que deja libre la barra de la izquierda.
+  left: calc(50% + var(--bar, 76px) / 2);
   transform: translateX(-50%);
+  // Entra desde arriba; la salida la hace `leaveUpwards` (DesktopRadioClientLayer.tsx).
+  animation: island-in 440ms $ease;
+  transition: left 440ms $ease, margin-left 440ms $ease, width 440ms $ease;
   width: min(760px, calc(100vw - 220px));
   min-height: 82px;
   display: grid;
@@ -247,4 +261,15 @@
 
 .radioStyleMarker {
   // Marker applied to <html>; intentionally no visual styles.
+}
+
+// Rediseño: con el panel de la canción abierto, la isla se centra en el hueco libre.
+@media (min-width: 1400px) {
+  :global(html[data-preview] body:has(.song-info-sidebar--open)) .island {
+    margin-left: -198px;
+    width: min(760px, calc(100vw - 690px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .island { animation: none; transition: none; }
 }

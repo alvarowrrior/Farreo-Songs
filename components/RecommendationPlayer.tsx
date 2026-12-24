@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { CompassIcon } from "lucide-react";
+import { ListGlow } from "@/components/preview/ListHero";
+import { titleFit } from "@/lib/titleFit";
 import PlaylistSongTable from "@/components/PlaylistSongTable";
 import RecommendationArtwork from "@/components/RecommendationArtwork";
 import { useMusicPlayer } from "@/components/MusicPlayerProvider";
@@ -11,12 +13,14 @@ import { addSongToPrivatePlaylist, listOwnPrivatePlaylists, type PrivatePlaylist
 import { getMediaUrl } from "@/lib/radioApi";
 import { getSharedRecommendation, type WeeklyRecommendation } from "@/lib/recommendations";
 import { useNoRecommendIds } from "@/lib/noRecommend";
+import { useHiddenSongs } from "@/lib/useHiddenSongs";
 
 export default function RecommendationPlayer({ token }: { token: string }) {
-  const { currentTrack, isPlaying, toggleTrack } = useMusicPlayer();
+  const { currentSource, currentTrack, isPlaying, toggleTrack } = useMusicPlayer();
   const [recommendation, setRecommendation] = useState<WeeklyRecommendation | null>(null);
   // El enlace es el mismo para todos; lo que el usuario no quiere se quita al mostrarlo.
   const noRecommendIds = useNoRecommendIds();
+  const { isVisible } = useHiddenSongs();
   const [authReady, setAuthReady] = useState(!auth);
   const [playlists, setPlaylists] = useState<PrivatePlaylist[]>([]);
   const [error, setError] = useState("");
@@ -57,7 +61,7 @@ export default function RecommendationPlayer({ token }: { token: string }) {
     };
   }, [authReady, token]);
 
-  const visibleSongs = (recommendation?.songs || []).filter(song => !noRecommendIds.has(song.id));
+  const visibleSongs = (recommendation?.songs || []).filter(song => isVisible(song.id) && !noRecommendIds.has(song.id));
   const tracks = visibleSongs.map(song => ({
     ...song,
     url: getMediaUrl(song.url),
@@ -74,6 +78,7 @@ export default function RecommendationPlayer({ token }: { token: string }) {
 
   return (
     <main className="playlist-admin recommendation-player">
+      <ListGlow tracks={visibleSongs} sounding={Boolean(source && currentSource?.id === source.id)} />
       <div className="playlist-admin__content">
         <header className="recommendation-player__header">
           {recommendation ? (
@@ -86,8 +91,8 @@ export default function RecommendationPlayer({ token }: { token: string }) {
             <CompassIcon size={30} />
           )}
           <div>
-            <small>Seleccion semanal</small>
-            <h1>{recommendation?.name || (error ? "Recomendacion no disponible" : "Preparando recomendacion...")}</h1>
+            <small>Selección semanal</small>
+            <h1 style={titleFit(recommendation?.name || "recomendación")}>{recommendation?.name || (error ? "Recomendación no disponible" : "Preparando recomendación...")}</h1>
           </div>
         </header>
 

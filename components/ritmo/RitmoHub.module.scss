@@ -765,3 +765,78 @@ a.card:hover .foot svg {
     margin-left: auto;
   }
 }
+
+// --- Rediseño (html[data-preview]): mismo juego, con el fondo y los tonos de Inicio ---
+
+:global(html:not([data-preview])) .glow { display: none; }
+
+.glow {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  background: #0e0e10;
+  pointer-events: none;
+  animation: glowIn 600ms ease-out;
+
+  > * { position: absolute; inset: -18%; width: 136%; height: 136%; border-radius: 0; object-fit: cover; filter: blur(80px) saturate(1.6); }
+  &::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, #0e0e10 6%, rgba(14, 14, 16, 0.5) 60%, rgba(14, 14, 16, 0.36)); }
+}
+@keyframes glowIn { from { opacity: 0; } }
+
+:global(html[data-preview]) .hub {
+  --rr-line: rgba(255, 255, 255, 0.12);
+  --rr-muted: rgba(255, 255, 255, 0.76);
+  --rr-faint: rgba(255, 255, 255, 0.56);
+
+  .card { border-color: transparent; background: rgba(12, 12, 14, 0.46); }
+  a.card:hover, .hero:hover { border-color: transparent; box-shadow: none; }
+  a.card:hover { background: rgba(255, 255, 255, 0.12); }
+
+  .kicker, .joinLabel { font-size: 0.8rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--rr-muted); }
+  .ask { border-left-color: rgba(255, 255, 255, 0.2); color: #fff; }
+  .cardTitle { font-size: 1.6rem; }
+
+  .mosaic {
+    opacity: 1;
+    &::after {
+      background:
+        linear-gradient(100deg, rgba(12, 12, 14, 0.94) 16%, rgba(12, 12, 14, 0.72) 46%, rgba(12, 12, 14, 0.14)),
+        linear-gradient(0deg, rgba(12, 12, 14, 0.8), transparent 42%);
+    }
+  }
+  .tile { border-radius: 4px; background: rgba(255, 255, 255, 0.05); color: rgba(255, 255, 255, 0.16); }
+  .ghost { border-color: transparent; background: rgba(255, 255, 255, 0.16); backdrop-filter: none; &:hover:not(:disabled) { background: rgba(255, 255, 255, 0.26); color: #fff; } }
+
+  .stackRow { border-color: transparent; border-radius: 6px; background: rgba(255, 255, 255, 0.1); }
+  .stackCover { border-radius: 4px; background: rgba(255, 255, 255, 0.1); }
+  .stackName:empty { background: rgba(255, 255, 255, 0.12); }
+  .foot svg { color: inherit; }
+
+  .partyIcon { background: rgba(255, 255, 255, 0.12); color: #fff; }
+  .roomsEmpty { border: 0; background: rgba(255, 255, 255, 0.06); }
+  .roomRow { border-color: transparent; border-radius: 8px; background: rgba(255, 255, 255, 0.08); &:hover { background: rgba(255, 255, 255, 0.16); } }
+  .roomCover, .roomPlayers { background: rgba(255, 255, 255, 0.12); color: #fff; }
+  .joinRow {
+    input { border-color: transparent; border-radius: 999px; background: rgba(255, 255, 255, 0.1); &::placeholder { color: rgba(255, 255, 255, 0.5); } &:focus { border-color: #fff; } }
+    button { border-radius: 999px; }
+  }
+}
+
+// Rediseño en el móvil: el cartel manda y cada tarjeta mide lo que ocupa.
+@media (max-width: 680px) {
+  :global(html[data-preview]) .hub {
+    .grid { grid-template-rows: 400px repeat(4, max-content); gap: 12px; margin: 0 -12px; padding: 0 12px 24px; scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
+    .home { border-color: transparent; background: rgba(255, 255, 255, 0.12); }
+    .hero { padding: 22px 20px; }
+    .heroBody { align-items: stretch; gap: 10px; }
+    .heroTitle { font-size: 3.1rem; }
+    .desc { font-size: 0.98rem; }
+    .heroActions { flex-direction: column; align-items: stretch; gap: 16px; margin-top: 10px; > a { margin: 0 8px; justify-content: center; text-align: center; white-space: nowrap; } }
+    .ghost { justify-content: center; height: 50px; font-size: 1rem; }
+    .prefsLine { text-align: center; }
+    .mosaic { inset: -60px -90px 0; &::after { background: linear-gradient(0deg, rgba(12, 12, 14, 0.97) 34%, rgba(12, 12, 14, 0.5) 66%, transparent); } }
+    .cardTitle { font-size: 2.1rem; }
+    .joinRow :is(input, button) { min-height: 48px; }
+  }
+}

@@ -1,0 +1,74 @@
+// El desenfoque es fijo (capa <i>) y solo se animan opacidad y transform.
+.lyrics {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  color: #fff;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 500ms ease;
+  // Más ancha que el cartel: lo que se sale (ecos, giros) se funde en vez de cortarse.
+  mask-image:
+    linear-gradient(90deg, transparent var(--fade-from, 17cqi), #000 var(--fade-to, 36cqi) calc(100% - var(--fade-right, 30cqi)), transparent calc(100% - var(--fade-end, 5cqi))),
+    linear-gradient(0deg, transparent, #000 20% 84%, transparent);
+  mask-composite: intersect;
+}
+.paused { opacity: 0.4 !important; }
+.pulse { position: absolute; inset: var(--lyrics-area, 58px min(42cqi, 580px) 0 23cqi); will-change: transform; }
+.card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  scale: min(var(--box-w) / var(--w), var(--box-h) / var(--h));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  font-weight: 900;
+  line-height: 0.86;
+  letter-spacing: -0.045em;
+  transform: rotate(var(--tilt));
+  animation: drift var(--life) linear both;
+}
+.leaving { animation: leave 900ms cubic-bezier(0.3, 0, 0.6, 1) both; }
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.16em;
+  white-space: nowrap;
+  animation: slip var(--life) linear both;
+}
+.stack { display: flex; flex-direction: column; font-size: 0.46em; }
+.cell { display: block; }
+.word {
+  position: relative;
+  display: block;
+  opacity: 0;
+  transition: transform 460ms cubic-bezier(0.18, 1.35, 0.4, 1), opacity 160ms ease;
+  i, b { display: block; font-style: normal; font-weight: inherit; transition: opacity 420ms ease; }
+  i { filter: blur(0.055em); opacity: 0.44; }
+  b { position: absolute; inset: 0; opacity: 0; }
+  &[data-state="now"] { opacity: 1; i { opacity: 0.75; } b { opacity: 0.94; transition-duration: 90ms; } }
+  &[data-state="sung"] { opacity: 1; }
+}
+.echo .word { opacity: 0.32; transform: none; }
+
+.card[data-scene="rise"] .word[data-state="next"] { transform: translateY(0.5em); }
+.card[data-scene="zoom"] .word[data-state="next"] { transform: scale(1.7); }
+.card[data-scene="sides"] .word[data-state="next"] { transform: translateX(calc(var(--side) * 0.9em)); }
+.card[data-scene="tilt"] .word[data-state="next"] { transform: rotate(calc(var(--side) * -14deg)) scale(0.6); }
+.card .echo .word[data-state="next"] { transform: none; }
+
+@keyframes drift { from { transform: rotate(var(--tilt)) scale(0.96); } to { transform: rotate(var(--tilt)) scale(1.06); } }
+@keyframes slip { from { transform: translateX(calc(var(--side) * -1.6%)); } to { transform: translateX(calc(var(--side) * 1.6%)); } }
+@keyframes leave { from { opacity: 0.5; transform: rotate(var(--tilt)) scale(1.05); } to { opacity: 0; transform: rotate(var(--tilt)) scale(1.4) translateY(-6%); } }
+
+@container (max-width: 700px) {
+  .lyrics { opacity: var(--lyrics-opacity, 0.4); mask-image: none; }
+  .pulse { inset: var(--lyrics-area-phone, 40px 0 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card, .row { animation: none; }
+  .leaving { display: none; }
+  .word, .card .word[data-state="next"] { transform: none; transition: none; }
+}

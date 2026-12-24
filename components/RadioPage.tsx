@@ -20,14 +20,18 @@ import {
   SkipForwardIcon,
   TrashIcon,
 } from "lucide-react";
-import { useMusicPlayer, useMusicPlayerTime } from "@/components/MusicPlayerProvider";
+import { useMusicPlayer } from "@/components/MusicPlayerProvider";
 import { auth } from "@/lib/firebase";
 import { getPrivatePlaylist, listOwnPrivatePlaylists, type PrivatePlaylist } from "@/lib/privatePlaylists";
 import { useHiddenSongs } from "@/lib/useHiddenSongs";
 import YouTubeSongImport from "@/components/YouTubeSongImport";
 import SongArtwork from "@/components/SongArtwork";
+import type { Binned } from "@/components/preview/RadioBin";
+import RadioStudio from "@/components/preview/RadioStudio";
+import { usePreview } from "@/lib/preview";
+import { setRadioPitch, useRadioPitch } from "@/lib/radioPitch";
+import { formatTime, useRadioProgress } from "@/lib/useRadioProgress";
 import {
-  getLiveRadioPosition,
   radioDelete,
   radioGet,
   radioPatch,
@@ -38,21 +42,15 @@ import {
   type RadioQueueItem,
   type RadioState,
 } from "@/lib/radioApi";
-import { addAlbumToRadio, getAlbum, listAlbums } from "@/lib/albums";
+import { listAlbums } from "@/lib/albums";
+import { addListToRadio } from "@/lib/radioLists";
 import styles from "./RadioPageAdminControls.module.scss";
 import queueStyles from "./RadioQueueEditorial.module.scss";
 
 const RADIO_ADMIN_HIDDEN_KEY = "farreo-radio-admin-show-hidden-v1";
 
-const formatTime = (seconds: number) => {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "0:00";
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${m}:${s < 10 ? "0" : ""}${s}`;
-};
-
-type InsertChoice = "last" | "next" | "now";
-type PlaylistChoice =
+export type InsertChoice = "last" | "next" | "now";
+export type PlaylistChoice =
   | { kind: "private"; id: string; name: string; count: number; iconUrl?: string | null }
   | { kind: "global"; id: string; name: string; count: number; iconUrl?: string | null }
   | { kind: "album"; id: string; name: string; count: number; iconUrl?: string | null }
@@ -61,7 +59,7 @@ type SelectedRadioItem =
   | { type: "song"; song: ApiSong }
   | { type: "playlist"; playlist: PlaylistChoice };
 
-type RadioQueueDrag = {
+export type RadioQueueDrag = {
   id: string;
   pointerId: number;
   startX: number;
@@ -75,25 +73,22 @@ type RadioQueueDrag = {
   targetIndex: number;
   active: boolean;
   playNow: boolean;
+  /** Sobre la papelera del estudio: al soltarla se quita de la cola. */
+  trash: boolean;
+  /** Funda cogida de la caja del estudio: solo va al plato o a la papelera. */
+  crate?: boolean;
 };
 
 function RadioProgress() {
-  const { duration, playerMode, radioState } = useMusicPlayer();
-  const { currentTime } = useMusicPlayerTime();
-  const currentItem = radioState?.currentItem ?? null;
-  const livePosition = playerMode === "radio" ? currentTime : getLiveRadioPosition(radioState);
-  const liveDuration = playerMode === "radio"
-    ? duration || currentItem?.song.duration || 0
-    : currentItem?.song.duration || 0;
-  const progress = liveDuration > 0 ? Math.min(100, Math.max(0, (livePosition / liveDuration) * 100)) : 0;
+  const { position, total, progress } = useRadioProgress();
 
   return (
     <div className="radio-page__progress">
-      <span>{formatTime(livePosition)}</span>
+      <span>{formatTime(position)}</span>
       <div className="radio-page__progress-track">
-        <span style={{ width: `${progress}%` }} />
+        <span style={{ width: `${progress * 100}%` }} />
       </div>
-      <span>{formatTime(liveDuration)}</span>
+      <span>{formatTime(total)}</span>
     </div>
   );
 }
@@ -128,12 +123,13 @@ export default function RadioPage() {
     togglePlayPause,
     playNext,
   } = useMusicPlayer();
-  const { isAdmin, hiddenIds, isVisible } = useHiddenSongs();
+  const { isAdmin, hiddenIds, isVisible, loading: hiddenLoading } = useHiddenSongs();
 
   const [user, setUser] = useState<User | null>(null);
   const [songs, setSongs] = useState<ApiSong[]>([]);
   const [drag, setDrag] = useState<RadioQueueDrag | null>(null);
   const dragRef = useRef<RadioQueueDrag | null>(null);
+  const [binned, setBinned] = useState<Binned | null>(null);
   const queueAreaRef = useRef<HTMLDivElement>(null);
   const pendingRef = useRef<RadioQueueItem[]>([]);
   const radioStateRef = useRef<RadioState | null>(null);
@@ -148,8 +144,8 @@ export default function RadioPage() {
   const [isResolvingUrl, setIsResolvingUrl] = useState(false);
   const [selectedItem, setSelectedItem] = useState<SelectedRadioItem | null>(null);
   const [insertChoice, setInsertChoice] = useState<InsertChoice>("last");
-  const [pitch, setPitch] = useState(1);
-  const [randomPitch, setRandomPitch] = useState(true);
+  const { pitch, random: randomPitch } = useRadioPitch();
+  const preview = usePreview();
   const [playlistShuffle, setPlaylistShuffle] = useState(false);
   const [showHiddenForAdmin, setShowHiddenForAdmin] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -162,6 +158,8 @@ export default function RadioPage() {
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const canDisplaySong = (songId: string) => {
+    // Hasta saber cuáles están ocultas no se nombra ninguna.
+    if (hiddenLoading) return false;
     if (!isAdmin) return isVisible(songId);
     return showHiddenForAdmin || !hiddenIds.has(songId);
   };
@@ -346,7 +344,7 @@ export default function RadioPage() {
     return result;
   }, [songs]);
   const filteredSongs = useMemo(() => {
-    const visibleSongs = shuffledSongs.filter((song) => (
+    const visibleSongs = (hiddenLoading ? [] : shuffledSongs).filter((song) => (
       !isAdmin
         ? isVisible(song.id)
         : showHiddenForAdmin || !hiddenIds.has(song.id)
@@ -359,7 +357,7 @@ export default function RadioPage() {
         Boolean(song.variantes?.some((variant) => variant.toLowerCase().includes(q)))
       )
       .slice(0, 18);
-  }, [hiddenIds, isAdmin, isVisible, showHiddenForAdmin, songQuery, shuffledSongs]);
+  }, [hiddenIds, hiddenLoading, isAdmin, isVisible, showHiddenForAdmin, songQuery, shuffledSongs]);
 
   const filteredPlaylists = useMemo(() => {
     const q = playlistQuery.trim().toLowerCase();
@@ -375,10 +373,8 @@ export default function RadioPage() {
     return [resolvedUrlPlaylist, ...withoutDuplicate];
   }, [playlistChoices, playlistQuery, resolvedUrlPlaylist, resolvedUrlSource]);
 
-  const resolveInsertAt = (): RadioInsertAt => insertChoice;
-
-  const addOptions = () => ({
-    insertAt: resolveInsertAt(),
+  const addOptions = (insertAt: RadioInsertAt = insertChoice) => ({
+    insertAt,
     pitch: randomPitch ? undefined : pitch,
     randomPitch,
     addedBy: "web",
@@ -388,54 +384,32 @@ export default function RadioPage() {
     try {
       await action();
       if (success) setMessage({ type: "success", text: success });
+      return true;
     } catch (err) {
       setMessage({ type: "error", text: err instanceof Error ? err.message : "No se pudo actualizar la radio." });
+      return false;
     }
   };
 
-  const addSelectedItem = () => {
-    if (!selectedItem) return;
-
-    if (selectedItem.type === "song") {
-      runRadioAction(() => radioPost<RadioState>("/radio/queue/songs", {
-        songIds: [selectedItem.song.id],
-        ...addOptions(),
-      }));
-      return;
+  const addItem = (item: SelectedRadioItem, success?: string, place?: { insertAt?: RadioInsertAt; shuffle?: boolean }) => {
+    if (item.type === "song") {
+      return runRadioAction(() => radioPost<RadioState>("/radio/queue/songs", {
+        songIds: [item.song.id],
+        ...addOptions(place?.insertAt),
+      }), success);
     }
+    const { playlist } = item;
+    return runRadioAction(() => addListToRadio(
+      playlist.kind === "external" ? { type: "external", url: playlist.url } : { type: playlist.kind, id: playlist.id },
+      { shuffle: place?.shuffle ?? playlistShuffle, ...addOptions(place?.insertAt) },
+    ), success);
+  };
 
-    const playlist = selectedItem.playlist;
-    const shuffle = playlistShuffle;
-
-    if (playlist.kind === "album") {
-      runRadioAction(async () => {
-        const album = await getAlbum(playlist.id);
-        const entryIds = album.tracks
-          .filter((entry) => entry.song && (entry.state === "revealed" || entry.state === "normal"))
-          .map((entry) => entry.entryId);
-        if (!entryIds.length) throw new Error("Este álbum aún no tiene canciones disponibles para la radio.");
-        return addAlbumToRadio<RadioState>(playlist.id, { entryIds, shuffle, ...addOptions() });
-      });
-      return;
-    }
-
-    if (playlist.kind === "private" || playlist.kind === "external") {
-      const url = playlist.kind === "external"
-        ? playlist.url
-        : `${window.location.origin}/user-playlist/${encodeURIComponent(playlist.id)}`;
-      runRadioAction(() => radioPost<RadioState>("/radio/queue/user-playlist-url", {
-        url,
-        shuffle,
-        ...addOptions(),
-      }));
-      return;
-    }
-
-    runRadioAction(() => radioPost<RadioState>("/radio/queue/global-playlist", {
-      playlistId: playlist.id,
-      shuffle,
-      ...addOptions(),
-    }));
+  const importSong = async (song: ApiSong) => {
+    await radioPost<RadioState>("/radio/queue/songs", { songIds: [song.id], ...addOptions() });
+    setSongQuery("");
+    setPlaylistQuery("");
+    setMessage({ type: "success", text: `"${song.name}" añadida a la radio.` });
   };
 
   const updateQueuePitch = (item: RadioQueueItem, value: number) => {
@@ -446,7 +420,7 @@ export default function RadioPage() {
   };
 
   const removeQueueItem = (item: RadioQueueItem) => {
-    runRadioAction(
+    void runRadioAction(
       () => radioDelete<RadioState>(`/radio/queue/${encodeURIComponent(item.itemId)}`),
       "Canción quitada de la cola."
     );
@@ -473,12 +447,11 @@ export default function RadioPage() {
       setMessage({ type: "error", text: error instanceof Error ? error.message : "No se pudo reordenar la radio." });
     }
   };
-  const beginRadioDrag = (event: ReactPointerEvent<HTMLElement>, itemId: string) => {
+  const beginRadioDrag = (event: ReactPointerEvent<HTMLElement>, itemId: string, crate = false) => {
     if (event.button !== 0 || dragRef.current) return;
     if (event.target instanceof Element && event.target.closest("button, input, label, select")) return;
-    const row = event.currentTarget.closest<HTMLElement>("[data-radio-queue-row]");
-    const area = queueAreaRef.current;
-    if (!row || !area) return;
+    const row = crate ? event.currentTarget : event.currentTarget.closest<HTMLElement>("[data-radio-queue-row]");
+    if (!row || !queueAreaRef.current) return;
     event.preventDefault();
     const bounds = row.getBoundingClientRect();
     const value: RadioQueueDrag = {
@@ -488,7 +461,7 @@ export default function RadioPage() {
       offsetY: event.clientY - bounds.top,
       left: bounds.left, width: bounds.width, height: bounds.height,
       targetIndex: pendingRef.current.findIndex((item) => item.itemId === itemId),
-      active: false, playNow: false,
+      active: false, playNow: false, trash: false, crate,
     };
     dragRef.current = value;
   };
@@ -504,17 +477,28 @@ export default function RadioPage() {
       const rows = area ? [...area.querySelectorAll<HTMLElement>("[data-radio-queue-row]")] : [];
       const remaining = rows.filter((row) => row.dataset.radioQueueRow !== value.id);
       const targetIndex = remaining.filter((row) => event.clientY > row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2).length;
-      const now = area?.querySelector<HTMLElement>("[data-radio-queue-current]")?.getBoundingClientRect();
+      // Suena ya si se suelta sobre la canción actual: su fila o, en el estudio, el plato.
+      const now = document.querySelector<HTMLElement>("[data-radio-queue-current]")?.getBoundingClientRect();
       const playNow = Boolean(now && event.clientX >= now.left && event.clientX <= now.right &&
         event.clientY >= now.top && event.clientY <= now.bottom);
-      const next = { ...value, x: event.clientX, y: event.clientY, targetIndex, active, playNow };
+      // Solo el estudio tiene papelera; se perdona un poco la puntería.
+      const trash = !playNow && [...document.querySelectorAll("[data-radio-trash]")].some((node) => {
+        const box = node.getBoundingClientRect();
+        // Con la mesa estrecha está oculta y no mide nada.
+        return box.width > 0 && event.clientX >= box.left - 14 && event.clientX <= box.right + 14 && event.clientY >= box.top - 14 && event.clientY <= box.bottom + 14;
+      });
+      const next = { ...value, x: event.clientX, y: event.clientY, targetIndex, active, playNow, trash };
       dragRef.current = next;
       setDrag(next);
     };
     const finish = (event: PointerEvent) => {
       const value = dragRef.current;
       if (!value || value.pointerId !== event.pointerId) return;
-      if (value.active) {
+      const thrown = value.active && value.trash ? pendingRef.current.find((item) => item.itemId === value.id) : null;
+      if (thrown) {
+        setBinned({ key: thrown.itemId, src: thrown.song.iconUrl });
+        removeQueueItem(thrown);
+      } else if (value.active && !value.trash && (!value.crate || value.playNow)) {
         const original = pendingRef.current.map((item) => item.itemId);
         const at = original.indexOf(value.id);
         if (at >= 0) {
@@ -547,9 +531,16 @@ export default function RadioPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Lo que tarda la papelera en tragarse el disco y cerrar la tapa.
+  useEffect(() => {
+    if (!binned) return undefined;
+    const timer = window.setTimeout(() => setBinned(null), 900);
+    return () => window.clearTimeout(timer);
+  }, [binned]);
+
   const movePendingItem = (from: number, to: number) => {
-    if (!state) return;
-    const pending = state.queue.slice(1);
+    // Las posiciones son las de la cola visible; las ocultas conservan su sitio.
+    const pending = pendingRef.current;
     if (to < 0 || to >= pending.length) return;
     const reordered = [...pending];
     const [item] = reordered.splice(from, 1);
@@ -566,6 +557,60 @@ export default function RadioPage() {
   const clearQueue = () => {
     runRadioAction(() => radioPost<RadioState>("/radio/queue/clear"), "Cola vaciada.");
   };
+
+  const dragged = drag?.active ? pendingQueue.find((item) => item.itemId === drag.id) : null;
+  const dragGhost = drag && dragged && createPortal(drag.crate ? (
+    <div className={queueStyles.sleeveGhost} data-trash={drag.trash || undefined} style={{ left: drag.x, top: drag.y }}><SongArtwork src={dragged.song.iconUrl} alt="" /></div>
+  ) : (
+    <div className={queueStyles.dragGhost} data-trash={drag.trash || undefined} style={{ left: drag.left, top: drag.y - drag.offsetY, width: drag.width }}>
+      <GripVerticalIcon size={13} />
+      <span className={queueStyles.cover}><SongArtwork src={dragged.song.iconUrl} alt="" /></span>
+      <span className={queueStyles.dragGhostText}>{dragged.song.name}</span>
+    </div>
+  ), document.body);
+
+  if (preview) {
+    return (
+      <>
+        <RadioStudio
+          item={currentItem}
+          pending={pendingQueue}
+          playing={radioButtonPlaying}
+          awaiting={isRadioAwaitingUserGesture}
+          buffering={isRadioBuffering}
+          message={message}
+          onPlayPause={handleRadioPlayPause}
+          onSkip={playNext}
+          onPitch={updateQueuePitch}
+          onRemove={removeQueueItem}
+          onPlayNow={(item) => void commitVisibleQueueOrder([item.itemId, ...pendingQueue.map((entry) => entry.itemId).filter((id) => id !== item.itemId)], true)}
+          onMove={movePendingItem}
+          onShuffle={reorderQueue}
+          onClear={clearQueue}
+          drag={drag}
+          binned={binned}
+          onDragStart={beginRadioDrag}
+          queueRef={queueAreaRef}
+          query={songQuery}
+          onQuery={(value) => { setSongQuery(value); setPlaylistQuery(value); }}
+          songs={filteredSongs}
+          lists={filteredPlaylists}
+          resolving={isResolvingUrl}
+          hiddenIds={isAdmin ? hiddenIds : null}
+          showHidden={showHiddenForAdmin}
+          onShowHidden={setShowHiddenForAdmin}
+          insertAt={insertChoice}
+          onInsertAt={setInsertChoice}
+          shuffleLists={playlistShuffle}
+          onShuffleLists={setPlaylistShuffle}
+          onAddSong={(song, insertAt) => addItem({ type: "song", song }, `«${song.name}» va a la radio.`, { insertAt })}
+          onAddList={(playlist, insertAt, shuffle) => addItem({ type: "playlist", playlist }, `«${playlist.name}» va a la radio.`, { insertAt, shuffle })}
+          onImported={importSong}
+        />
+        {dragGhost}
+      </>
+    );
+  }
 
   return (
     <>
@@ -730,14 +775,7 @@ export default function RadioPage() {
                 <YouTubeSongImport
                   value={songQuery}
                   label="Importar y añadir a la radio"
-                  onImported={async (song) => {
-                    await radioPost<RadioState>("/radio/queue/songs", {
-                      songIds: [song.id],
-                      ...addOptions(),
-                    });
-                    setSongQuery("");
-                    setMessage({ type: "success", text: `"${song.name}" añadida a la radio.` });
-                  }}
+                  onImported={importSong}
                 />
                 <div className="radio-page__song-results">
                   {filteredSongs.map((song) => (
@@ -826,7 +864,7 @@ export default function RadioPage() {
               <button
                 type="button"
                 className={randomPitch ? "radio-page__random-pitch radio-page__random-pitch--active" : "radio-page__random-pitch"}
-                onClick={() => setRandomPitch((value) => !value)}
+                onClick={() => setRadioPitch({ random: !randomPitch })}
               >
                 <DicesIcon size={16} /> Pitch aleatorio
               </button>
@@ -839,7 +877,7 @@ export default function RadioPage() {
                     max={1.5}
                     step={0.01}
                     value={pitch}
-                    onChange={(e) => setPitch(Number(e.target.value))}
+                    onChange={(e) => setRadioPitch({ pitch: Number(e.target.value) })}
                     className="playlist-admin__upload-form-input"
                   />
                 </label>
@@ -857,7 +895,7 @@ export default function RadioPage() {
               <button
                 type="button"
                 className="radio-page__add-selected"
-                onClick={addSelectedItem}
+                onClick={() => { if (selectedItem) void addItem(selectedItem); }}
                 disabled={!selectedItem}
               >
                 Añadir
@@ -867,13 +905,7 @@ export default function RadioPage() {
         </div>
       </div>
     </main>
-    {drag?.active && typeof document !== "undefined" && createPortal(
-      <div className={queueStyles.dragGhost} style={{ left: drag.left, top: drag.y - drag.offsetY, width: drag.width }}>
-        <GripVerticalIcon size={13} />
-        <span className={queueStyles.cover}><SongArtwork src={pendingQueue.find((item) => item.itemId === drag.id)?.song.iconUrl} alt="" /></span>
-        <span className={queueStyles.dragGhostText}>{pendingQueue.find((item) => item.itemId === drag.id)?.song.name}</span>
-      </div>, document.body
-    )}
+    {dragGhost}
     </>
   );
 }

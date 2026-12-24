@@ -1,0 +1,41 @@
+// Los tiempos son los de lib/revealScore.ts: caída a los 1,38 s y golpe a los 2,4 s.
+.canvas { position: absolute; z-index: 3; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+// Sin borde: abajo se funde con el resto de la página.
+.canvas, .veil { mask-image: linear-gradient(#000 82%, transparent); }
+.preload { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+// Baja las luces por detrás de la funda y del texto.
+.veil {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background: #060608;
+  pointer-events: none;
+  animation: dim 450ms ease-out both;
+  &[data-phase="landed"] { animation: lights 1100ms ease-out both; }
+}
+@keyframes dim { from { opacity: 0; } to { opacity: 0.8; } }
+@keyframes lights { from { opacity: 0.8; } to { opacity: 0; } }
+
+// Funda: la ola la borra de derecha a izquierda (sus trozos siguen en el lienzo) y deja el vinilo cogiendo velocidad.
+// La funda en sí no se toca: anularle la animación haría que repitiera su entrada al
+// acabar. El selector doble gana al giro del vinilo de cada escenario.
+.recordRising.recordRising {
+  > :last-child { mask: linear-gradient(90deg, #000 40%, transparent 60%) no-repeat 0 0 / 250% 100%; animation: peel 380ms ease-in 40ms both; }
+  > :first-child { animation: windup 2400ms cubic-bezier(0.6, 0, 0.9, 0.5) both; }
+}
+.recordLanded.recordLanded {
+  > :last-child { animation: arrive 900ms cubic-bezier(0.15, 0.9, 0.25, 1) both; }
+  > :first-child { animation: release 1500ms cubic-bezier(0.1, 0.8, 0.2, 1) both; }
+}
+@keyframes peel { from { mask-position: 0 0; } to { mask-position: 100% 0; } }
+@keyframes windup { from { transform: translateX(17%) rotate(0); } 55% { transform: translateX(8%) rotate(200deg); } to { transform: translateX(0) rotate(1300deg); } }
+@keyframes arrive { from { transform: scale(1.1); filter: brightness(2.4); } to { transform: none; filter: none; } }
+@keyframes release { from { transform: translateX(0) rotate(0); } to { transform: translateX(17%) rotate(360deg); } }
+
+// Texto: la ola se lleva el título hacia la izquierda y el golpe escribe el nuevo.
+.copyRising, .copyLanded { :is(h1, h2, h1 ~ p, h2 ~ p) { mask-size: 250% 100%; mask-repeat: no-repeat; } }
+.copyRising :is(h1, h2, h1 ~ p, h2 ~ p) { mask-image: linear-gradient(90deg, #000 40%, transparent 60%); animation: swept 480ms cubic-bezier(0.3, 0.4, 0.5, 1) 140ms both; }
+.copyLanded :is(h1, h2, h1 ~ p, h2 ~ p) { mask-image: linear-gradient(90deg, transparent 40%, #000 60%); animation: written 1100ms cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+.copyLanded :is(h1 ~ p, h2 ~ p) { animation-delay: 180ms; }
+@keyframes swept { from { mask-position: 0 0; transform: none; } to { mask-position: 100% 0; transform: translateX(-3%); } }
+@keyframes written { from { mask-position: 0 0; transform: translateX(6%); } to { mask-position: 100% 0; transform: none; } }

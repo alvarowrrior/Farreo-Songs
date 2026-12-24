@@ -3,12 +3,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDownIcon, ChevronUpIcon, Gamepad2Icon, GripVerticalIcon, LibraryIcon, ListMusicIcon, MoreHorizontalIcon, PauseIcon, PlayIcon, RadioIcon, ShareIcon, ThumbsDownIcon } from "lucide-react";
+import { DownloadedMark } from "@/components/preview/DownloadButton";
 import SongArtwork from "@/components/SongArtwork";
 import { useMusicPlayer, type MusicPlaylistSource, type MusicTrack } from "@/components/MusicPlayerProvider";
 import type { PrivatePlaylist } from "@/lib/privatePlaylists";
 import { openRitmoChooser, ritmoChooserPoint } from "@/lib/ritmo/launch";
 import { auth } from "@/lib/firebase";
+import { usePreview } from "@/lib/preview";
 import { runNoRecommendAction, useNoRecommendIds } from "@/lib/noRecommend";
+import { useCloseOnScroll } from "@/lib/useCloseOnScroll";
 
 type SortKey = "index" | "title" | "addedAt" | "duration";
 type SortDirection = "asc" | "desc";
@@ -85,10 +88,12 @@ export default function PlaylistSongTable({
   showActions = true,
 }: PlaylistSongTableProps) {
   const { playerMode } = useMusicPlayer();
+  const preview = usePreview();
   const noRecommendIds = useNoRecommendIds();
   const [sort, setSort] = useState<{ key: SortKey; direction: SortDirection }>({ key: "index", direction: "desc" });
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{ trackId: string; x: number; y: number } | null>(null);
+  useCloseOnScroll(contextMenu, () => setContextMenu(null));
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const reorderEnabled = canReorder && sort.key === "index" && sort.direction === "desc";
 
@@ -286,7 +291,7 @@ export default function PlaylistSongTable({
   }
 
   return (
-    <div className="playlist-song-table" onMouseLeave={() => setOpenMenuId(null)}>
+    <div className={`playlist-song-table ${preview ? "playlist-song-table--saved" : ""}`} onMouseLeave={() => setOpenMenuId(null)}>
       <div className="playlist-song-table__header">
         <button type="button" onClick={() => requestSort("index")}>
           # {sortIcon("index")}
@@ -294,6 +299,7 @@ export default function PlaylistSongTable({
         <button type="button" onClick={() => requestSort("title")}>
           Título {sortIcon("title")}
         </button>
+        {preview && <span aria-hidden="true" className="playlist-song-table__saved" />}
         <button type="button" onClick={() => requestSort("addedAt")}>
           Fecha añadida {sortIcon("addedAt")}
         </button>
@@ -355,6 +361,7 @@ export default function PlaylistSongTable({
               </div>
             </div>
 
+            {preview && <div className="playlist-song-table__saved"><DownloadedMark songId={track.id} /></div>}
             <div className="playlist-song-table__muted">{meta?.addedAtLabel ?? ""}</div>
             <div className="playlist-song-table__muted playlist-song-table__duration">{meta?.durationLabel ?? ""}</div>
 

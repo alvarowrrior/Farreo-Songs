@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import styles from "./FarreoContextMenu.module.scss";
 import { createPortal } from "react-dom";
+import { useCloseOnScroll } from "@/lib/useCloseOnScroll";
 
 export interface FarreoContextMenuItem {
   label: string;
@@ -18,9 +19,20 @@ interface FarreoContextMenuProps {
   y: number;
   items: FarreoContextMenuItem[];
   onClose: () => void;
+  /** Ya trae las acciones de cola, radio y Ritmo: DesktopSongRadioContextEnhancer no las añade. */
+  complete?: boolean;
 }
 
-export default function FarreoContextMenu({ x, y, items, onClose }: FarreoContextMenuProps) {
+/** Un submenú cerca del borde de abajo sube lo justo para verse entero. */
+const fitSubmenu = (entry: HTMLElement) => {
+  const submenu = entry.querySelector<HTMLElement>(".farreo-context-menu__submenu");
+  if (!submenu) return;
+  submenu.style.top = "";
+  const over = submenu.getBoundingClientRect().bottom - window.innerHeight + 8;
+  if (over > 0) submenu.style.top = `${submenu.offsetTop - over}px`;
+};
+
+export default function FarreoContextMenu({ x, y, items, onClose, complete = false }: FarreoContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [bounds, setBounds] = useState({ x, y, flip: false });
 
@@ -53,12 +65,15 @@ export default function FarreoContextMenu({ x, y, items, onClose }: FarreoContex
     };
   }, [onClose]);
 
+  useCloseOnScroll({ x, y }, onClose);
+
   if (typeof document === "undefined") return null;
 
   return createPortal(
     <div
       ref={menuRef}
       className={`farreo-context-menu ${styles.menu}`}
+      data-complete={complete || undefined}
       data-flip={bounds.flip ? "true" : "false"}
       style={{ left: bounds.x, top: bounds.y }}
       onPointerDown={(event) => event.stopPropagation()}
@@ -66,7 +81,7 @@ export default function FarreoContextMenu({ x, y, items, onClose }: FarreoContex
       role="menu"
     >
       {items.map((item) => (
-        <div key={item.label} className="farreo-context-menu__entry">
+        <div key={item.label} className="farreo-context-menu__entry" onMouseEnter={(event) => fitSubmenu(event.currentTarget)} onFocus={(event) => fitSubmenu(event.currentTarget)}>
           <button
             type="button"
             className={`farreo-context-menu__item ${item.danger ? "farreo-context-menu__item--danger" : ""}`}

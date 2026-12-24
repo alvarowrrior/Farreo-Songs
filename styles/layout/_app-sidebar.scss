@@ -99,6 +99,7 @@ body:has(.playlist-admin__modal-overlay) .app-main {
   &--expanded &__brand {
     width: 132px;
   }
+  &--expanded &__collapse svg { rotate: 180deg; }
 
   &__collapse {
     position: absolute;
@@ -115,6 +116,7 @@ body:has(.playlist-admin__modal-overlay) .app-main {
     justify-content: center;
     cursor: pointer;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+    svg { transition: rotate 260ms ease; }
 
     &:hover {
       background: #1ed760;
@@ -677,4 +679,110 @@ body:has(.playlist-admin__modal-overlay) .app-main {
       width: min(244px, 82vw);
     }
   }
+}
+
+// ---------- Vista previa del rediseño (html[data-preview]) ----------
+html[data-preview] {
+  .app-sidebar__nav--preview {
+    gap: 2px;
+    overflow: hidden;
+
+    .app-sidebar__nav-item {
+      flex: 0 0 auto;
+      min-height: 42px;
+    }
+
+    kbd {
+      position: absolute;
+      left: 176px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.09);
+      color: #a3a3a3;
+      font: inherit;
+      font-size: 0.68rem;
+      font-weight: 600;
+    }
+  }
+
+  // Estadísticas y Herramientas: dos iconos en la última fila del menú.
+  .app-sidebar__nav-tools {
+    flex: 0 0 auto;
+    display: flex;
+    gap: 4px;
+    padding: 2px 4px;
+
+    a {
+      width: 40px;
+      height: 38px;
+      display: grid;
+      place-items: center;
+      border-radius: 7px;
+      color: #b3b3b3;
+      &:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+      &:focus-visible { outline: 2px solid #1ed760; outline-offset: -2px; }
+    }
+
+    a[aria-current="page"] { color: #fff; background: rgba(255, 255, 255, 0.12); }
+  }
+
+  // Plegada o desplegada, cada cosa está en el mismo sitio: la barra solo destapa los textos.
+  // Los iconos quedan centrados en los 76 px de la barra plegada.
+  .app-sidebar {
+    width: 76px;
+    transition: width var(--panel-time) var(--panel-ease);
+    &--expanded { width: 244px; }
+
+    .app-sidebar__top { justify-content: flex-start; padding: 0 0 0 10px; }
+    .app-sidebar__brand {
+      position: relative;
+      width: 52px;
+      height: 52px;
+      justify-content: flex-start;
+      transform: none;
+      transition: width var(--panel-time) var(--panel-ease);
+      img { flex: none; height: 52px; max-width: none; }
+    }
+    .app-sidebar__brand-full { position: absolute; inset: 0 auto auto 0; opacity: 0; transition: opacity 200ms ease; }
+
+    .app-sidebar__nav, .app-sidebar__bottom { padding-left: 8px; padding-right: 8px; }
+    .app-sidebar__nav-item, .app-sidebar__user {
+      position: relative;
+      width: 100%;
+      justify-content: flex-start;
+      gap: 14px;
+      > span { display: block; }
+    }
+    .app-sidebar__nav-item { padding: 0 0 0 20px; }
+    .app-sidebar__nav-item > span, .app-sidebar__user > span, kbd, .app-sidebar__signout { opacity: 0; transform: none; transition: opacity 140ms ease; }
+
+    .app-sidebar__account-row { position: relative; display: block; overflow: hidden; }
+    .app-sidebar__user { min-height: 46px; padding: 0 0 0 13px; > span { flex: 0 0 122px; } }
+    .app-sidebar__signout { position: absolute; top: 6px; left: 186px; }
+
+    .app-sidebar__nav-tools { gap: 0; padding: 2px; a { width: 28px; transition: width var(--panel-time) var(--panel-ease), background 160ms ease; } }
+  }
+  .app-sidebar--expanded {
+    .app-sidebar__brand { width: 119px; }
+    .app-sidebar__brand-full { opacity: 1; transition: opacity 320ms ease 80ms; }
+    .app-sidebar__nav-item > span, .app-sidebar__user > span, kbd, .app-sidebar__signout { opacity: 1; transition: opacity 260ms ease 90ms; }
+    .app-sidebar__nav-tools a { width: 44px; }
+  }
+
+  // El buscador y la portada abren el menú de canción por encima de todo.
+  .farreo-context-menu { z-index: 700; }
+
+  // Con sitio de sobra, la barra y el panel derecho ocupan su hueco en vez de tapar la página.
+  @media (min-width: 1400px) {
+    .app-main--with-sidebar { padding-left: var(--bar); transition: --bar var(--panel-time) var(--panel-ease); }
+    .app-sidebar--expanded { box-shadow: none; }
+
+    .app-main--with-sidebar :is(.playlist-admin, .statistics-page) { transition: padding var(--panel-time) var(--panel-ease), --lead var(--panel-time) var(--panel-ease); }
+    body:has(.song-info-sidebar--open, .playback-queue-island) {
+      .app-main--with-sidebar :is(.playlist-admin, .statistics-page) { padding-right: 396px; }
+    }
+  }
+
+  // Antes se corría 65 px a la izquierda y quedaba debajo de la barra.
+  .playlist-admin__content { left: 0; }
 }

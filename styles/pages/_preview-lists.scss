@@ -1,0 +1,159 @@
+// Rediseño de playlists, playlists propias, álbumes y selecciones semanales.
+// Cuelga de .list-glow (components/preview/ListHero.tsx), que solo existe en el rediseño.
+
+// Registrado para poder animarlo.
+@property --lead { syntax: "<length>"; inherits: true; initial-value: 44px; }
+
+.playlist-admin:has(> .list-glow) {
+  --edge: clamp(18px, 3vw, 44px);
+  // Dónde empieza el contenido, centrado en lo que queda libre. No se deja a margin: auto
+  // porque se agotaría a mitad de la apertura del panel y el contenido se pararía en seco.
+  --page: calc(100vw - 92px); // sin la barra de la izquierda ni la de desplazamiento
+  --lead: max(var(--edge), (var(--page) - 1240px) / 2);
+  padding: 0 var(--edge);
+  background: #0e0e10;
+  &::before { display: none; }
+
+  > .list-glow {
+    position: absolute;
+    z-index: 0;
+    inset: 0 0 auto;
+    height: 560px;
+    overflow: hidden;
+    background: #131316;
+    mask-image: linear-gradient(#000 24%, transparent);
+    pointer-events: none;
+    &::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8, 8, 10, 0.55), rgba(8, 8, 10, 0.16) 75%); }
+  }
+
+  // Letra gigante en el hueco a la derecha del título. Al bajar, vuelve la del reproductor.
+  > .list-lyrics {
+    // Empieza donde acaba el título: margen de la página, funda, separación y título.
+    --start: calc(var(--lead) + clamp(150px, 17vw, 250px) * 1.32 + var(--copy, 30vw) + 24px);
+    --lyrics-area: 64px 7cqi 14px var(--start);
+    --fade-from: calc(var(--start) - 8cqi);
+    --fade-to: var(--start);
+    --fade-right: 7cqi;
+    position: absolute;
+    // Sobre el velo oscuro del disco de los álbumes, bajo el contenido.
+    z-index: 2;
+    inset: 0 0 auto;
+    transition: right var(--panel-time) var(--panel-ease), opacity 260ms ease, display 260ms allow-discrete;
+    @starting-style { opacity: 0; }
+    height: calc(clamp(150px, 17vw, 250px) + 130px);
+    container-type: inline-size;
+    pointer-events: none;
+    ~ .playlist-admin__content { z-index: 2; }
+  }
+
+  .playlist-admin__content { max-width: 1240px; margin-left: calc(var(--lead) - var(--edge)); padding-top: 64px; }
+
+  // Cabecera: funda inclinada con el vinilo asomando y título enorme.
+  .playlist-admin__header--playlist { margin-bottom: 26px; padding: 0; }
+  .playlist-admin__header--playlist, .playlist-admin__playlist-heading { flex-wrap: nowrap; width: 100%; }
+  .playlist-admin__playlist-heading, .recommendation-player__header {
+    --cover: clamp(150px, 17vw, 250px);
+    position: relative;
+    align-items: flex-end;
+    gap: calc(var(--cover) * 0.32);
+    &::before {
+      content: "";
+      position: absolute;
+      left: calc(var(--cover) * 0.17);
+      bottom: 3px;
+      width: calc(var(--cover) - 8px);
+      height: calc(var(--cover) - 8px);
+      border-radius: 50%;
+      background:
+        radial-gradient(circle, #0c0c0e 0 3%, #e9e6df 3.4% 15%, transparent 15.4%),
+        conic-gradient(from 20deg, transparent 0 12%, rgba(255, 255, 255, 0.16) 16%, transparent 21% 60%, rgba(255, 255, 255, 0.13) 66%, transparent 71%),
+        repeating-radial-gradient(circle, #131316 0 2px, #1d1d21 3px 4px);
+    }
+  }
+  .playlist-admin__playlist-icon--hero, .recommendation-player__artwork {
+    position: relative;
+    width: var(--cover) !important;
+    height: var(--cover) !important;
+    min-width: 0;
+    flex: 0 0 var(--cover);
+    border: 0;
+    border-radius: 6px;
+    object-fit: cover !important;
+    overflow: hidden;
+    transform: rotate(-3deg);
+    box-shadow: 0 28px 64px rgba(0, 0, 0, 0.5);
+  }
+  .playlist-admin__playlist-icon--fallback { background: linear-gradient(135deg, #2c2c34, #17171b); svg { width: 34%; height: 34%; } }
+  .playlist-admin__playlist-heading-content, .recommendation-player__header > div { flex: 1; min-width: 0; container-type: inline-size; }
+  .playlist-admin__title, .recommendation-player__header h1 {
+    margin: 0;
+    padding-bottom: 0.08em;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: clamp(1.7rem, min(5.4vw, 140cqi / var(--word, 8)), 5.6rem);
+    font-weight: 900;
+    line-height: 0.94;
+    letter-spacing: -0.045em;
+    text-wrap: balance;
+  }
+  .playlist-admin__subtitle { margin: 12px 0 0; color: rgba(255, 255, 255, 0.8); font-size: 0.96rem; font-weight: 600; }
+  .album-page__eyebrow, .recommendation-player__header small { display: block; margin-bottom: 10px; color: rgba(255, 255, 255, 0.86); font-size: 1rem; font-weight: 600; text-transform: none; }
+
+  .playlist-admin__header-actions--compact, .album-page__actions { gap: 10px; margin: 20px 0 0; }
+  .playlist-admin__round-play { width: 58px; height: 58px; svg { width: 23px; height: 23px; fill: currentColor; } }
+  .playlist-admin__dots-btn { width: 46px; height: 46px; color: #fff; }
+  .playlist-admin__dots-btn--open { color: #111; }
+  .playlist-admin__playlist-menu { height: 46px; }
+  .album-page__utility, .playlist-admin__header-actions > span > button {
+    min-height: 46px;
+    padding: 0 18px;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 700;
+    &:hover { background: rgba(255, 255, 255, 0.24); }
+  }
+  .album-page__utility--followed { color: #ff6b78; }
+  button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+  // Tabla: menos rejilla y más título.
+  .playlist-song-table__header { padding: 0 12px; border-bottom-color: rgba(255, 255, 255, 0.1); color: rgba(255, 255, 255, 0.6); font-size: 0.8rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
+  .playlist-song-table__row, .album-track { min-height: 64px; padding-inline: 12px; border-radius: 8px; }
+  .album-track__reveal-overlay { padding-inline: 12px; }
+  .playlist-song-table__row .song-artwork, .album-track__art { width: 46px; height: 46px; flex-basis: 46px; border-radius: 4px; }
+  .playlist-song-table__song-title, .album-track__copy strong { font-size: 1.02rem; font-weight: 750; letter-spacing: -0.015em; }
+  .playlist-song-table__row--active, .album-track--current { background: rgba(255, 255, 255, 0.12); }
+
+  @media (max-width: 900px) {
+    .playlist-admin__playlist-heading, .recommendation-player__header { --cover: 128px; }
+    .playlist-admin__content { padding-top: 48px; }
+  }
+}
+// El título tiene siempre el mismo ancho, suene letra o no y esté o no abierto el panel de la
+// derecha: ni la lista da saltos ni cambia el corte de las líneas. --copy cabe con el panel abierto.
+@media (min-width: 1101px) {
+  .playlist-admin:has(> .list-glow) { --copy: min(29vw, 500px); }
+  .playlist-admin:has(> .list-glow) :is(.playlist-admin__title, .recommendation-player__header h1) {
+    max-width: var(--copy);
+    font-size: clamp(1.7rem, min(5.4vw, var(--copy) * 1.55 / var(--word, 8), var(--copy) * 4.6 / var(--chars, 20)), 5.6rem);
+  }
+}
+$panel: ":has(.song-info-sidebar--open, .playback-queue-island)";
+@media (max-width: 1100px) { .playlist-admin > .list-lyrics { display: none; } }
+@media (min-width: 1400px) {
+  body:has(.app-sidebar--expanded) .playlist-admin:has(> .list-glow) { --page: calc(100vw - 260px); }
+  body#{$panel} .playlist-admin:has(> .list-glow) { --lead: max(var(--edge), (var(--page) + var(--edge) - 396px - 1240px) / 2); }
+}
+// Con el panel abierto, letra solo si queda sitio de verdad.
+@media (max-width: 1439px) { body#{$panel} .playlist-admin > .list-lyrics { opacity: 0; display: none; } }
+@media (min-width: 1440px) {
+  .playlist-admin:has(> .list-glow) { --copy: min(21vw, 500px); }
+  body#{$panel} .playlist-admin > .list-lyrics { right: 396px; }
+}
+.recommendation-player:has(> .list-glow) .recommendation-player__header { min-height: 0; margin-bottom: 26px; padding: 0; }

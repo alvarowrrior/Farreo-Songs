@@ -1,0 +1,223 @@
+// Inicio del móvil. Mismo escenario que en PC, montado en vertical y al alcance del pulgar.
+.home {
+  --side: 18px;
+  :where(p, h2) { margin: 0; }
+  :where(button) { font: inherit; }
+  h2 { font-size: 2rem; font-weight: 900; letter-spacing: -0.04em; line-height: 1; }
+  :is(a, button):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  > section:last-child { padding: 44px var(--side) 0; }
+}
+
+// ---------- Carteles ----------
+.stage {
+  position: relative;
+  // Deja ver el principio de la estantería por encima de la barra.
+  height: clamp(470px, calc(100svh - 176px), 690px);
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+}
+.backdrop {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  background: #131316;
+  --glow-filter: blur(48px) saturate(1.7);
+  &::after { content: ""; position: absolute; inset: 0 0 -2px; background: linear-gradient(0deg, #0e0e10 3%, rgba(10, 10, 12, 0.5) 45%, rgba(10, 10, 12, 0.12)); }
+}
+.slides { flex: 1; min-height: 0; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; &::-webkit-scrollbar { display: none; } }
+.slide {
+  container-type: size;
+  position: relative;
+  flex: 0 0 100%;
+  overflow: hidden;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  display: flex;
+  flex-direction: column;
+  padding: 26px var(--side) 0;
+}
+// La funda ocupa lo que deje el texto: nunca se aplasta ni empuja los botones fuera.
+.record {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  aspect-ratio: 1;
+  align-self: flex-start;
+  max-width: 68cqi;
+  max-height: 68cqi;
+  margin: auto 0 26px 4px;
+  transform: rotate(-4deg);
+  > i {
+    position: absolute;
+    inset: 3%;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle, #0c0c0e 0 3%, #e9e6df 3.4% 15%, transparent 15.4%),
+      conic-gradient(from 20deg, transparent 0 12%, rgba(255, 255, 255, 0.16) 16%, transparent 21% 60%, rgba(255, 255, 255, 0.13) 66%, transparent 71%),
+      repeating-radial-gradient(circle, #131316 0 2px, #1d1d21 3px 4px);
+    transform: translateX(18%);
+    transition: transform 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  > span { position: absolute; inset: 0; overflow: hidden; border-radius: 6px; background: #1c1c21; box-shadow: 0 26px 60px rgba(0, 0, 0, 0.5); > * { width: 100%; height: 100%; border-radius: 0; object-fit: cover; } }
+  &[data-sounding] > i { transform: translateX(36%); animation: turn-out 3.4s linear infinite 700ms; }
+}
+// Al pasar de cartel, los discos se vencen como al rebuscar en una caja.
+@supports (animation-timeline: view()) {
+  .record { animation: flick linear both; animation-timeline: view(inline); }
+}
+.copy {
+  p { color: rgba(255, 255, 255, 0.86); font-size: 0.98rem; font-weight: 600; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.4); }
+  p:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  h2 {
+    margin: 7px 0 9px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: clamp(1.7rem, min(14.5cqi, 128cqi / var(--word)), 4.6rem);
+    line-height: 1;
+    text-wrap: balance;
+    filter: drop-shadow(0 2px 16px rgba(0, 0, 0, 0.4));
+  }
+  h2[data-long] { font-size: clamp(1.5rem, min(10cqi, 128cqi / var(--word)), 3.2rem); line-height: 1.04; }
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0 12px;
+  button {
+    height: 52px;
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 22px;
+    border: 0;
+    border-radius: 99px;
+    background: #fff;
+    color: #0e0e10;
+    font-size: 0.98rem;
+    font-weight: 750;
+    white-space: nowrap;
+    &:active { transform: scale(0.97); }
+    &[data-second] { background: rgba(255, 255, 255, 0.16); color: #fff; }
+  }
+}
+// Con letra, el cartel es la letra y la funda se queda de sello.
+.lyrics {
+  position: absolute;
+  inset: 0 0 38cqb;
+  --lyrics-opacity: 1;
+  --lyrics-area-phone: 16px var(--side) 0;
+}
+.slide[data-singing] {
+  .record { flex: 0 0 66px; width: 66px; height: 66px; margin: auto 0 12px; > span { box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5); } }
+  h2 { font-size: clamp(1.5rem, min(9.5cqi, 128cqi / var(--word)), 3rem); -webkit-line-clamp: 2; }
+}
+.thumbs {
+  display: flex;
+  gap: 7px;
+  padding: 4px var(--side) 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+  button {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: #1c1c21;
+    opacity: 0.55;
+    transition: opacity 200ms ease, box-shadow 200ms ease;
+    > * { width: 100%; height: 100%; border-radius: 0; object-fit: cover; }
+    &[aria-pressed="true"] { opacity: 1; box-shadow: 0 0 0 2px #0e0e10, 0 0 0 4px #fff; }
+  }
+}
+
+.blocks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; padding: 14px var(--side) 0; > :first-child:not(:only-child) { margin-inline: -8px; } &:empty { display: none; } }
+
+// ---------- La estantería, tumbada ----------
+.shelf {
+  padding: 26px var(--side) 0;
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  header button { height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px 0 12px; border: 0; border-radius: 99px; background: rgba(255, 255, 255, 0.1); color: #fff; font-size: 0.88rem; font-weight: 700; }
+}
+.pills {
+  display: flex;
+  gap: 6px;
+  margin: 16px 0 12px;
+  button { height: 40px; padding: 0 15px; border: 0; border-radius: 99px; background: rgba(255, 255, 255, 0.08); color: #ddd; font-size: 0.88rem; font-weight: 650; small { margin-left: 6px; color: #9d9d9d; font-size: 0.78rem; } }
+  button[aria-pressed="true"] { background: #fff; color: #111; small { color: #555; } }
+}
+.pile {
+  display: grid;
+  gap: 4px;
+  article {
+    position: relative;
+    height: 68px;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    isolation: isolate;
+    border-radius: 6px;
+    background: #1c1c21;
+    > :first-child { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; border-radius: 0; object-fit: cover; }
+    &::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, rgba(10, 10, 12, 0.86) 20%, rgba(10, 10, 12, 0.42)); }
+    &[data-current] { box-shadow: inset 4px 0 #1ed760; }
+  }
+}
+.spine {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 0 0 16px;
+  border: 0;
+  background: none;
+  color: #fff;
+  text-align: left;
+  strong, small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  strong { font-size: 1.14rem; font-weight: 850; letter-spacing: -0.03em; }
+  small { margin-top: 3px; color: rgba(255, 255, 255, 0.78); font-size: 0.8rem; font-weight: 500; }
+}
+.start { width: 60px; height: 100%; flex: 0 0 60px; display: grid; place-items: center; border: 0; background: none; color: #fff; svg { filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.8)); } }
+.rest { height: 50px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, 0.08); color: #fff; font-size: 0.92rem; font-weight: 700; }
+.empty { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 10px; background: rgba(255, 255, 255, 0.055); p { flex: 1; color: #c4c4c4; font-size: 0.92rem; line-height: 1.4; } button { height: 44px; padding: 0 20px; border: 0; border-radius: 99px; background: #fff; color: #111; font-weight: 750; } }
+
+// ---------- Ritmo ----------
+.ritmo {
+  position: relative;
+  min-height: 108px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  margin: 30px var(--side) 0;
+  padding: 18px 128px 18px 18px;
+  border-radius: 10px;
+  background: #18181d;
+  color: #fff;
+  text-decoration: none;
+  strong { font-size: 1.6rem; font-weight: 900; letter-spacing: -0.04em; line-height: 1; }
+  small { margin-top: 7px; color: rgba(255, 255, 255, 0.74); font-size: 0.86rem; line-height: 1.35; }
+  // Cuatro carriles con sus notas cayendo.
+  > span { position: absolute; inset: -20px 14px -20px auto; width: 104px; display: flex; gap: 5px; transform: rotate(9deg); }
+  i { flex: 1; background: linear-gradient(var(--note), var(--note)) 0 var(--at) / 100% 15px no-repeat, linear-gradient(transparent, rgba(255, 255, 255, 0.09)); }
+  i:nth-child(1) { --note: #ff4d6d; --at: 34%; }
+  i:nth-child(2) { --note: #35c2ff; --at: 66%; }
+  i:nth-child(3) { --note: #1ed760; --at: 20%; }
+  i:nth-child(4) { --note: #ffc93c; --at: 50%; }
+}
+
+.spin { animation: turn 900ms linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+@keyframes turn-out { from { transform: translateX(36%) rotate(0); } to { transform: translateX(36%) rotate(360deg); } }
+@keyframes flick { from { transform: translateX(-10%) rotate(14deg) scale(0.86); } 50% { transform: rotate(-4deg); } to { transform: translateX(10%) rotate(-20deg) scale(0.86); } }
+@media (prefers-reduced-motion: reduce) {
+  .record, .record[data-sounding] > i { animation: none; }
+  .slides { scroll-behavior: auto; }
+}

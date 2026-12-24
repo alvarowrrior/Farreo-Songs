@@ -13,9 +13,10 @@ import {
   useMusicPlayer, type PlaybackQueueEntry, type MusicTrack,
   type MusicPlaylistSource,
 } from "@/components/MusicPlayerProvider";
-import { addSongToPrivatePlaylist, getPrivatePlaylist } from "@/lib/privatePlaylists";
-import { getMediaUrl, MUSIC_API_URL, radioGet, type ApiSong } from "@/lib/radioApi";
-import { lookupYoutubeTracks } from "@/lib/youtubeTracks";
+import { addSongToPrivatePlaylist } from "@/lib/privatePlaylists";
+import { usePreview } from "@/lib/preview";
+import { setPanel, usePanel } from "@/lib/uiPanels";
+import { loadSourceSongs, songToTrack } from "@/lib/sourceTracks";
 import styles from "./PlaybackQueueIsland.module.scss";
 
 interface LocalMenu {
@@ -46,49 +47,12 @@ const ALL_SHUFFLE_SOURCE: MusicPlaylistSource = {
   id: "__farreo_all__", name: "Todas las playlists", type: "song",
 };
 const ALL_SHUFFLE_SOURCE_KEY = sourceKey(ALL_SHUFFLE_SOURCE);
-const mapApiTrack = (song: ApiSong): MusicTrack => ({
-  id: song.id, name: song.name, url: getMediaUrl(song.url),
-  iconUrl: song.iconUrl, duration: song.duration, variantes: song.variantes,
-  lyricsSrt: song.lyricsSrt, lyricsUrl: song.lyricsUrl,
-  lyricsFileName: song.lyricsFileName, staticLyrics: song.staticLyrics,
-  advancedCoverUrl: song.advancedCoverUrl, advancedCoverType: song.advancedCoverType,
-  createdAt: song.createdAt,
-});
-
-// One native catalogue query is shared when "Todas" resolves several private
-// playlists. The cache is short lived and holds metadata, never audio data.
-let nativeCatalogueRequest: Promise<ApiSong[]> | null = null;
-let nativeCatalogueExpiresAt = 0;
-function nativeCatalogue(): Promise<ApiSong[]> {
-  if (nativeCatalogueRequest && Date.now() < nativeCatalogueExpiresAt) return nativeCatalogueRequest;
-  nativeCatalogueExpiresAt = Date.now() + 60_000;
-  nativeCatalogueRequest = radioGet<ApiSong[]>("/canciones").catch((error) => {
-    nativeCatalogueRequest = null;
-    nativeCatalogueExpiresAt = 0;
-    throw error;
-  });
-  return nativeCatalogueRequest;
-}
-
 async function resolveSourceTracks(
   source: MusicPlaylistSource, existing: PlaybackQueueEntry[],
 ): Promise<MusicTrack[]> {
-  if (source.type === "global") {
-    const response = await fetch(`${MUSIC_API_URL}/playlist/${encodeURIComponent(source.id)}`);
-    if (!response.ok) throw new Error("No se pudo consultar esa playlist.");
-    const data = await response.json() as { canciones?: ApiSong[] };
-    return (data.canciones || []).map(mapApiTrack);
-  }
-  if (source.type === "private") {
-    const playlist = await getPrivatePlaylist(source.id);
-    if (!playlist) throw new Error("Playlist no encontrada.");
-    const [native, youtube] = await Promise.all([
-      nativeCatalogue(),
-      lookupYoutubeTracks(playlist.songIds),
-    ]);
-    const byId = new Map([...native, ...youtube].map((song) => [song.id, song]));
-    return playlist.songIds.map((id) => byId.get(id)).filter((song): song is ApiSong => !!song).map(mapApiTrack);
-  }
+  // Los álbumes se quedan con lo que ya hay en la cola: sus pistas dependen de lo revelado.
+  const songs = source.type === "album" ? null : await loadSourceSongs(source);
+  if (songs) return songs.map(songToTrack);
   return existing.filter((entry) => entry.source && sourceKey(entry.source) === sourceKey(source))
     .map((entry) => entry.track);
 }
@@ -103,7 +67,12 @@ export default function PlaybackQueueIsland() {
     removeFromPlaybackQueue, clearPlaybackHistory,
     clearPlaybackUpcoming, addToPlaybackQueue,
   } = useMusicPlayer();
-  const [expanded, setExpanded] = useState(false);
+  // En el rediseño la cola no flota: es un panel que abre el reproductor.
+  const docked = usePreview();
+  const panelOpen = usePanel("queue");
+  const [islandExpanded, setIslandExpanded] = useState(false);
+  const expanded = docked ? panelOpen : islandExpanded;
+  const toggleExpanded = () => (docked ? setPanel("queue", (value) => !value) : setIslandExpanded((value) => !value));
   const [historyLimit, setHistoryLimit] = useState(3);
   const [menu, setMenu] = useState<LocalMenu | null>(null);
   const [notice, setNotice] = useState("");
@@ -226,7 +195,6 @@ export default function PlaybackQueueIsland() {
       window.removeEventListener("keydown", onKey);
     };
     // Refs hold the current queue; the drag listeners are installed only once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playPlaybackQueueEntry, reorderPlaybackQueueEntry]);
 
   useEffect(() => {
@@ -382,18 +350,18 @@ export default function PlaybackQueueIsland() {
   ] : [];
 
   // Desktop only. Radio has its own shared queue, not this personal queue.
-  if (playerMode === "radio" || pathname.startsWith("/admin")) return null;
+  if (playerMode === "radio" || pathname.startsWith("/admin") || (docked && !expanded)) return null;
 
   const draggedEntry = drag?.active ? playbackUpcoming.find((item) => item.key === drag.key) : null;
 
   return (
-    <aside className={`playback-queue-island ${styles.island} ${expanded ? styles.open : ""}`} aria-label="Cola de reproducción">
+    <aside className={`playback-queue-island ${styles.island} ${expanded ? styles.open : ""} ${docked ? styles.docked : ""}`} aria-label="Cola de reproducción">
       <button type="button" className={styles.toggle}
-        onClick={() => { setExpanded((value) => !value); setMenu(null); cancelDrag(); }}
+        onClick={() => { toggleExpanded(); setMenu(null); cancelDrag(); }}
         aria-expanded={expanded} title={expanded ? "Plegar cola" : "Abrir cola"}>
         <ListMusicIcon size={20} className={styles.logo} strokeWidth={1.8} />
         <span className={styles.toggleName}>{expanded ? "Cola de reproducción" : "Cola"}</span>
-        {expanded ? <ChevronUpIcon size={18} className={styles.toggleArrow} />
+        {docked ? <XIcon size={18} className={styles.toggleArrow} /> : expanded ? <ChevronUpIcon size={18} className={styles.toggleArrow} />
           : <ChevronDownIcon size={18} className={styles.toggleArrow} />}
       </button>
 

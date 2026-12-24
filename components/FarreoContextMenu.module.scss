@@ -1,4 +1,4 @@
-.menu { max-width: min(310px, calc(100vw - 16px)); max-height: min(320px, calc(100vh - 16px)); }
+.menu { max-width: min(310px, calc(100vw - 16px)); max-height: none; }
 .menu[data-flip="true"] :global(.farreo-context-menu__submenu) {
   left: auto;
   right: calc(100% + 5px);

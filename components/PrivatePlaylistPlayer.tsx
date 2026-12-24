@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import {
   GlobeIcon,
-  LibraryIcon,
   LockIcon,
   MoreHorizontalIcon,
   PauseIcon,
@@ -33,6 +32,9 @@ import {
 } from "@/lib/privatePlaylists";
 import { useHiddenSongs } from "@/lib/useHiddenSongs";
 import { useMusicPlayer, type MusicPlaylistSource } from "@/components/MusicPlayerProvider";
+import DownloadButton from "@/components/preview/DownloadButton";
+import { ListCover, ListGlow } from "@/components/preview/ListHero";
+import { titleFit } from "@/lib/titleFit";
 import PlaylistSongTable, { type PlaylistSongRow } from "@/components/PlaylistSongTable";
 import PlaylistSuggestions from "@/components/PlaylistSuggestions";
 import SongArtwork from "@/components/SongArtwork";
@@ -187,12 +189,11 @@ export default function PrivatePlaylistPlayer({ playlistId }: { playlistId: stri
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, hiddenLoading, playlistId, user?.uid]);
 
+  // Solo al abrirla, no cada vez que cambia su contenido.
+  const openedId = isOwner ? playlist?.id : undefined;
   useEffect(() => {
-    if (!playlist || !isOwner) return;
-    void touchPrivatePlaylist(playlist.id)
-      .then(() => window.dispatchEvent(new Event("farreo:library-updated")))
-      .catch(() => undefined);
-  }, [isOwner, playlist]);
+    if (openedId) void touchPrivatePlaylist(openedId).catch(() => undefined);
+  }, [openedId]);
 
   const filteredPickerSongs = useMemo(() => {
     const currentIds = new Set(tracks.map((track) => track.id));
@@ -410,19 +411,13 @@ export default function PrivatePlaylistPlayer({ playlistId }: { playlistId: stri
 
   return (
     <main className="playlist-admin">
+      <ListGlow iconUrl={playlist?.iconUrl} tracks={tracks} sounding={isCurrentSource} />
       <div className="playlist-admin__content" style={{ paddingBottom: "120px" }}>
         <header className="playlist-admin__header playlist-admin__header--playlist">
           <div className="playlist-admin__playlist-heading">
-            {playlist?.iconUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={playlist.iconUrl} alt="" className="playlist-admin__playlist-icon playlist-admin__playlist-icon--hero" />
-            ) : (
-              <span className="playlist-admin__playlist-icon playlist-admin__playlist-icon--hero playlist-admin__playlist-icon--fallback">
-                <LibraryIcon size={28} />
-              </span>
-            )}
+            <ListCover iconUrl={playlist?.iconUrl} tracks={tracks} />
             <div className="playlist-admin__playlist-heading-content">
-              <h1 className="playlist-admin__title">{playlist?.nombre || "Playlist propia"}</h1>
+              <h1 className="playlist-admin__title" style={titleFit(playlist?.nombre || "Playlist propia")}>{playlist?.nombre || "Playlist propia"}</h1>
               <p className="playlist-admin__subtitle">
                 {tracks.length} canciones, {formatPlaylistDuration(tracks)} · {playlist?.visibility === "public" ? "Pública" : "Privada"}
               </p>
@@ -448,6 +443,13 @@ export default function PrivatePlaylistPlayer({ playlistId }: { playlistId: stri
                     </div>
                   )}
                 </div>
+                {playlist && (
+                  <DownloadButton
+                    source={{ id: playlist.id, type: "private", name: playlist.nombre, iconUrl: playlist.iconUrl }}
+                    tracks={tracks}
+                    loading={loading}
+                  />
+                )}
               </div>
             </div>
           </div>

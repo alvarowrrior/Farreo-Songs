@@ -1,0 +1,382 @@
+// Rediseño (html[data-preview]): reproductor, su letra y el panel de la canción.
+// Solo escritorio: en /mobile y en el editor de letras no existe .player-dock.
+
+html[data-preview] {
+  .player-dock {
+    .playlist-admin__player {
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      gap: 28px;
+      padding: 0 20px;
+      border-top: 0;
+      background: #121215;
+      isolation: isolate;
+      overflow: hidden;
+    }
+
+    // La portada, desenfocada, tiñe la barra entera.
+    .player-dock__glow {
+      position: absolute;
+      z-index: -1;
+      inset: -140px -6%;
+      --glow-x: 0px;
+      --glow-y: 0px;
+      --glow-base: #121215;
+      --glow-filter: blur(52px) saturate(1.6) brightness(0.42);
+    }
+
+    // Funda y vinilo, como en el escenario de Inicio.
+    .playlist-admin__now-playing { z-index: 1; }
+    .playlist-admin__now-playing-inner { position: relative; align-items: center; gap: 0; }
+    .playlist-admin__now-playing-artwork {
+      position: relative;
+      width: 60px;
+      height: 60px;
+      flex-basis: 60px;
+      margin: 0 34px 0 0;
+      transform: rotate(-3deg);
+      border-radius: 4px;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+    }
+    .player-dock__disc {
+      position: absolute;
+      left: 0;
+      top: calc(50% - 28px);
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle, #0c0c0e 0 4%, #e9e6df 5% 17%, transparent 18%),
+        conic-gradient(from 20deg, transparent 0 12%, rgba(255, 255, 255, 0.22) 16%, transparent 21% 60%, rgba(255, 255, 255, 0.18) 66%, transparent 71%),
+        repeating-radial-gradient(circle, #101012 0 1px, #1b1b1f 2px 3px);
+      transform: translateX(8px);
+      transition: transform 600ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    &[data-playing] .player-dock__disc { transform: translateX(24px); animation: player-dock-spin 3.4s linear infinite 600ms; }
+
+    .playlist-admin__now-playing-title { font-size: 1.06rem; font-weight: 800; letter-spacing: -0.02em; }
+    .playlist-admin__now-playing-source { color: rgba(255, 255, 255, 0.68); font-size: 0.8rem; &:hover { color: #fff; } }
+    .playlist-admin__now-playing-pitch { padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.8); font-size: 0.67rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .playlist-admin__pitch-reset { border: 0; background: rgba(255, 255, 255, 0.12); color: #fff; &:hover { background: #fff; color: #111; } }
+
+    // El progreso recorre todo el borde de arriba; los tiempos flanquean los botones.
+    .playlist-admin__player-center { display: grid; grid-template-columns: 46px auto 46px; align-items: center; gap: 18px; }
+    .playlist-admin__player-buttons { grid-column: 2; grid-row: 1; gap: 20px; }
+    .playlist-admin__progress { display: contents; }
+    .playlist-admin__progress-time {
+      grid-row: 1;
+      color: rgba(255, 255, 255, 0.72);
+      font-size: 0.78rem;
+      font-weight: 600;
+      &:first-child { grid-column: 1; text-align: right; }
+      &:last-child { grid-column: 3; text-align: left; }
+    }
+    .playlist-admin__progress-bar {
+      position: absolute;
+      inset: 0 0 auto;
+      width: 100%;
+      height: 16px;
+      margin: 0;
+      border-radius: 0;
+      // El degradado llega en línea desde el reproductor: aquí solo se recorta.
+      background-size: 100% 4px !important;
+      background-repeat: no-repeat !important;
+      background-position: 0 0 !important;
+      transition: background-size 140ms ease;
+      &:hover, &:focus-visible { background-size: 100% 9px !important; }
+      &:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+      &::-webkit-slider-thumb, &:hover::-webkit-slider-thumb { opacity: 0; }
+      &::-moz-range-thumb, &:hover::-moz-range-thumb { opacity: 0; }
+    }
+
+    .playlist-admin__control-btn {
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      color: rgba(255, 255, 255, 0.76);
+      svg { width: 19px; height: 19px; }
+      &:hover { color: #fff; background: rgba(255, 255, 255, 0.12); }
+      &:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+      &:disabled { opacity: 0.4; cursor: default; }
+    }
+    .playlist-admin__control-btn--active { color: #1ed760; &:hover { color: #1ed760; } }
+    .playlist-admin__control-btn--play {
+      width: 52px;
+      height: 52px;
+      padding: 0;
+      background: #fff;
+      color: #0e0e10;
+      svg { width: 22px; height: 22px; fill: currentColor; }
+      .farreo-video-start-spinner { fill: none; }
+      &:hover { background: #1ed760; color: #0e0e10; transform: scale(1.05); }
+    }
+    .playlist-admin__player-right { gap: 14px; min-width: 0; }
+    .playlist-admin__mini-slider {
+      background: rgba(255, 255, 255, 0.26);
+      &:disabled { opacity: 0.4; cursor: default; }
+      &:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+      &:hover::-webkit-slider-thumb { background: #fff; }
+    }
+
+    // Reproductor local en espera mientras suena la radio: mismo aspecto, progreso fijo.
+    .farreo-radio-local-snapshot .playlist-admin__progress > div { position: absolute; inset: 0 0 auto; width: 100%; height: 4px; border-radius: 0; }
+    .farreo-radio-local-snapshot .playlist-admin__now-playing-artwork { margin-right: 16px; }
+
+    // Letra: flota sin caja, centrada con el botón de reproducir. Lo que haya a los
+    // lados (barra, panel, cola) solo limita su ancho, y siempre por igual.
+    .playlist-admin__lyrics-bar {
+      --side: 96px;
+      left: 0;
+      right: 0;
+      height: 118px;
+      padding: 0 var(--side) 13px;
+      align-items: flex-end;
+      border: 0;
+      background: none;
+      backdrop-filter: none;
+      overflow: visible;
+      transition: opacity 260ms ease, padding var(--panel-time) var(--panel-ease);
+      &::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        background: radial-gradient(ellipse min(46vw, 760px) 100% at 50% 100%, rgba(10, 10, 12, 0.94), rgba(10, 10, 12, 0.74) 42%, transparent);
+      }
+      &::after { display: none; }
+    }
+    .playlist-admin__lyrics-window { height: auto; min-height: 30px; padding: 0; overflow: visible; }
+    .playlist-admin__lyrics-line {
+      inset: auto 0 0;
+      display: block;
+      overflow: visible;
+      font-size: 1.42rem;
+      font-weight: 850;
+      line-height: 1.24;
+      letter-spacing: -0.025em;
+      white-space: normal;
+      text-wrap: balance;
+      text-shadow: 0 1px 14px rgba(0, 0, 0, 0.55);
+    }
+    .playlist-admin__lyrics-line--entering { animation-duration: 360ms; }
+    .farreo-lyric-word { display: inline-block; white-space: pre; transition: opacity 160ms ease, text-shadow 260ms ease; }
+    .farreo-lyric-word[data-word="next"] { opacity: 0.36; }
+    .farreo-lyric-word[data-word="sung"] { opacity: 0.74; }
+    .farreo-lyric-word[data-word="now"] { filter: none; text-shadow: 0 0 20px rgba(255, 255, 255, 0.5); }
+  }
+  body:has(.app-sidebar--expanded) .player-dock .playlist-admin__lyrics-bar { --side: 264px; }
+  body:has(.song-info-sidebar--open, .playback-queue-island) .player-dock .playlist-admin__lyrics-bar { --side: min(404px, 27vw); }
+
+  // En Inicio ya se ven gigantes detrás del título.
+  &[data-stage-lyrics] .player-dock .playlist-admin__lyrics-bar { visibility: hidden; }
+  // En los menús de Ritmo taparía las tarjetas, que llegan justo hasta el reproductor.
+  &[data-ritmo-room] .player-dock .playlist-admin__lyrics-bar { display: none; }
+
+  @media (max-width: 1100px) {
+    .player-dock .playlist-admin__player { gap: 14px; }
+    .player-dock .playlist-admin__player-buttons { gap: 8px; }
+    .player-dock .playlist-admin__player-center { gap: 8px; }
+    .player-dock .playlist-admin__mini-slider { width: 56px; }
+  }
+  @media (max-width: 720px) {
+    .player-dock .playlist-admin__player { grid-template-columns: minmax(0, 1fr); padding: 14px 12px 8px; }
+    .player-dock .playlist-admin__player-center { justify-content: center; }
+    .player-dock .playlist-admin__lyrics-bar { --side: 76px; .playlist-admin__lyrics-line { font-size: 1.1rem; } }
+  }
+
+  // ---------- Panel de la canción ----------
+  // Panel y página se mueven con la misma curva. LEAVE_MS (SongInfoSidebar.tsx) cubre este tiempo.
+  --panel-time: 440ms;
+  --panel-ease: cubic-bezier(0.3, 0.75, 0.15, 1);
+  // 1 % del ancho que le queda a la página con el panel abierto, lo esté o no: barra (76 o
+  // 244 px), panel (396) y barra de desplazamiento (16). Más estrecha, el panel flota encima.
+  --u: 1cqi;
+  @media (min-width: 1400px) {
+    // Se anima en la página y no en body: así cada paso solo recalcula lo que la usa.
+    body:has(.app-sidebar--expanded) { --bar: 244px; }
+    .app-main--with-sidebar { --u: calc((100vw - 412px - var(--bar)) / 100); }
+  }
+  .song-info-dock {
+    --panel-w: min(372px, calc(100vw - 96px));
+    @media (max-width: 900px) { --panel-w: min(360px, calc(100vw - 82px)); }
+  }
+  .song-info-sidebar--open, .song-info-sidebar--locked-hidden, .song-info-sidebar__edge {
+    transform: translateX(var(--panel-x, 0px));
+    transition: transform var(--panel-time) var(--panel-ease), opacity var(--panel-time) ease;
+  }
+  // Al irse sale entero por la derecha, sin apagarse antes de tiempo ni perder el desplazamiento.
+  .song-info-sidebar--locked-hidden, .song-info-sidebar__edge[data-hidden] { transform: translateX(calc(var(--panel-w) + 40px)); pointer-events: none; }
+  .song-info-sidebar--locked-hidden { display: block; opacity: 0.35; overflow: hidden auto; }
+  @starting-style {
+    :is(.song-info-sidebar--open, .song-info-sidebar__edge)[data-entering] { transform: translateX(calc(var(--panel-w) + 40px)); }
+  }
+  .song-info-dock[data-dragging] {
+    cursor: grabbing;
+    user-select: none;
+    > * { transition: none; }
+  }
+  .song-info-dock [data-panel-grip] { touch-action: pan-y; img { -webkit-user-drag: none; } }
+
+  // Tirador: todo el borde izquierdo del panel lo pliega, con un clic o arrastrando.
+  .song-info-sidebar__edge {
+    position: fixed;
+    z-index: 171;
+    top: 12px;
+    right: calc(var(--panel-w) + 2px);
+    bottom: 96px;
+    width: 28px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #0e0e10;
+    cursor: pointer;
+    &::before {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 5px;
+      height: 60px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.5);
+      box-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+      transform: translate(-50%, -50%);
+      transition: width 200ms ease, height 260ms var(--panel-ease), background 200ms ease;
+    }
+    svg { position: absolute; top: 50%; left: 50%; opacity: 0; transform: translate(-50%, -50%); transition: opacity 160ms ease; }
+    &:hover, &:focus-visible {
+      outline: none;
+      &::before { width: 26px; height: 108px; background: #fff; }
+      svg { opacity: 1; }
+    }
+    &:focus-visible::before { outline: 2px solid #fff; outline-offset: 2px; }
+  }
+  // El panel se asoma hacia donde va a irse.
+  .song-info-dock:not([data-dragging]):has(.song-info-sidebar__edge:hover) .song-info-sidebar--open { transform: translateX(6px); }
+  // La cola se abre encima y tiene su propio cierre.
+  body:has(.playback-queue-island) .song-info-sidebar__edge { display: none; }
+  .song-info-sidebar--open, .song-info-sidebar--locked-hidden {
+    top: 12px;
+    right: 12px;
+    bottom: 96px;
+    max-height: none;
+    border: 0;
+    border-radius: 14px;
+    background: #131316;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+    backdrop-filter: none;
+    isolation: isolate;
+    scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
+  }
+  // La portada tiñe el panel y se queda quieta mientras se desplaza.
+  .song-info-sidebar__glow {
+    position: sticky;
+    z-index: -1;
+    top: 0;
+    height: 0;
+    --glow-x: 0px;
+    --glow-y: 0px;
+    --glow-filter: blur(60px) saturate(1.5) brightness(0.4);
+    > * { bottom: auto; height: calc(100dvh - 108px); }
+  }
+  .song-info-sidebar__header {
+    height: 58px;
+    margin-bottom: -58px;
+    padding: 0 14px;
+    border: 0;
+    background: linear-gradient(rgba(0, 0, 0, 0.84), rgba(0, 0, 0, 0.56) 52%, transparent);
+    backdrop-filter: none;
+    button { border-radius: 50%; background: rgba(0, 0, 0, 0.38); color: #fff; &:hover { background: rgba(0, 0, 0, 0.7); } }
+    span, .song-info-sidebar__header-link { font-size: 0.88rem; font-weight: 700; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7); }
+    .song-info-sidebar__header-link:hover { color: #fff; }
+  }
+  .song-info-sidebar__body { padding: 0 0 26px; gap: 0; }
+
+  // Portada a sangre, con el título encima.
+  .song-info-sidebar .song-info-sidebar__artwork { border-radius: 0; box-shadow: none; mask-image: linear-gradient(#000 58%, transparent); }
+  .song-info-sidebar__song {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr) 52px;
+    align-items: end;
+    margin-top: -92px;
+    padding: 0 20px;
+    min-height: 92px;
+    h2 { padding-bottom: 0.06em; font-size: 1.95rem; font-weight: 900; line-height: 0.96; letter-spacing: -0.04em; overflow-wrap: anywhere; text-shadow: 0 2px 22px rgba(0, 0, 0, 0.6); }
+  }
+  .song-info-sidebar__advanced-cover { border-radius: 0; box-shadow: none; }
+  .song-info-sidebar__advanced-cover-text h2 { font-size: 1.7rem; font-weight: 900; letter-spacing: -0.04em; }
+  .song-info-sidebar__play-toggle, .song-info-sidebar__play-toggle--playing {
+    width: 52px;
+    height: 52px;
+    background: #fff;
+    color: #0e0e10;
+    svg { width: 21px; height: 21px; fill: currentColor; }
+    &:hover { background: #1ed760; }
+    &:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+  }
+
+  // La letra manda: grande, sin minutos y con lo ya cantado apagándose.
+  .song-info-sidebar__lyrics, .song-info-sidebar__meta, .song-discovery { border: 0; border-radius: 0; background: transparent; }
+  .song-info-sidebar__section-header { min-height: 0; padding: 26px 20px 4px; > span { font-size: 0.88rem; font-weight: 700; color: rgba(255, 255, 255, 0.72); svg { display: none; } } }
+  .song-info-sidebar__chip, .song-info-sidebar__icon-btn { border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: #fff; font-weight: 700; }
+  .song-info-sidebar__chip { padding: 0 12px; }
+  .song-info-sidebar__chip--active { background: #fff; color: #111; }
+  .song-info-sidebar__lyrics-window {
+    max-height: 300px;
+    padding: 14px 20px 34px;
+    scrollbar-width: none;
+    mask-image: linear-gradient(transparent, #000 16px calc(100% - 46px), transparent);
+    &::-webkit-scrollbar { display: none; }
+  }
+  .song-info-sidebar__lyrics--expanded .song-info-sidebar__lyrics-window { max-height: calc(100dvh - 210px); }
+  .song-info-sidebar__lyric-line {
+    display: block;
+    padding: 5px 0;
+    color: rgba(255, 255, 255, 0.36);
+    font-size: 1.42rem;
+    line-height: 1.12;
+    letter-spacing: -0.03em;
+    transition: color 260ms ease;
+    small { display: none; }
+    span { font-weight: 850; }
+    &:hover { background: none; color: rgba(255, 255, 255, 0.8); }
+    &:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  }
+  .song-info-sidebar__lyric-line--active { color: #fff; }
+  .song-info-sidebar__static-lyrics { color: rgba(255, 255, 255, 0.82); font-size: 1.12rem; font-weight: 700; line-height: 1.32; letter-spacing: -0.015em; p { margin-bottom: 0.5rem; } }
+  .song-info-sidebar__empty { color: rgba(255, 255, 255, 0.55); }
+  .song-info-sidebar__meta, .mobile-farreo__info-grid {
+    padding: 22px 20px 10px;
+    color: rgba(255, 255, 255, 0.6);
+    font-size: 0.8rem;
+    strong { color: #fff; font-size: 1.35rem; font-weight: 900; letter-spacing: -0.03em; }
+  }
+  .song-discovery__heading { min-height: 50px; padding: 0 20px; font-weight: 700; > span { font-weight: 800; svg { display: none; } } }
+  .song-discovery__list { max-height: none; padding: 0 12px 10px; }
+  .song-discovery__row { border-radius: 8px; padding: 6px 8px; small { color: rgba(255, 255, 255, 0.6); } }
+
+  .song-info-sidebar--collapsed {
+    animation: panel-tab-in var(--panel-time) var(--panel-ease);
+    top: 12px;
+    width: 40px;
+    border: 0;
+    border-radius: 14px 0 0 14px;
+    background: rgba(255, 255, 255, 0.07);
+    backdrop-filter: none;
+    &:hover { width: 46px; background: rgba(255, 255, 255, 0.14); color: #fff; }
+  }
+  @media (max-width: 720px) { .song-info-sidebar, .song-info-sidebar__edge { display: none; } }
+  @media (prefers-reduced-motion: reduce) { --panel-time: 1ms; }
+}
+// Lo que ocupa la barra de la izquierda. Registrado: los textos que se miden en --u crecen a la vez que ella.
+@property --bar { syntax: "<length>"; inherits: true; initial-value: 76px; }
+// Número registrado: así se puede animar (Home.module.scss).
+@property --tuck { syntax: "<number>"; inherits: true; initial-value: 0; }
+@keyframes panel-tab-in { from { transform: translateX(100%); } }
+
+@keyframes player-dock-spin { from { transform: translateX(24px) rotate(0); } to { transform: translateX(24px) rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  html[data-preview] .player-dock { .player-dock__disc { animation: none; transition: none; } }
+}

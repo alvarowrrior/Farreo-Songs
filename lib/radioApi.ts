@@ -7,6 +7,18 @@ export const getMediaUrl = (url?: string | null) => {
   return `${MUSIC_API_URL}${url}`;
 };
 
+const songIcon = (url?: string | null) => url?.match(/^\/song-icons\/([^/?#]+)$/)?.[1];
+/** Tamaños que sirve el backend para los iconos de canción. */
+export const songIconSrcSet = (url?: string | null) => {
+  const icon = songIcon(url);
+  return icon && [64, 96, 128, 256, 512].map((size) => `${MUSIC_API_URL}/song-icon/${size}/${encodeURIComponent(icon)} ${size}w`).join(", ");
+};
+/** Versión pequeña de un icono de canción; de cualquier otra imagen, la original. */
+export const getSongIconUrl = (url: string, size: 64 | 96 | 128 | 256 | 512) => {
+  const icon = songIcon(url);
+  return icon ? `${MUSIC_API_URL}/song-icon/${size}/${encodeURIComponent(icon)}` : getMediaUrl(url);
+};
+
 export interface ApiSong {
   id: string;
   name: string;

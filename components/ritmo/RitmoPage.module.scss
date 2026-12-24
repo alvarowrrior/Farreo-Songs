@@ -1420,3 +1420,9 @@
 .page .flatBoard > header {
   display: none;
 }
+
+// Rediseño: los grupos de botones dejan pasar el color del fondo.
+:global(html[data-preview]) .pills {
+  .seg, .death { border-color: transparent; background: rgba(255, 255, 255, 0.09); }
+  .groupLabel { font-size: 0.78rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
+}

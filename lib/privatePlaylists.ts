@@ -11,6 +11,7 @@ import {
   where,
 } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
+import { recordOpened } from "@/lib/openedLists";
 import { MUSIC_API_URL } from "@/lib/radioApi";
 
 export type PrivatePlaylistVisibility = "private" | "public";
@@ -129,7 +130,12 @@ const mapPrivatePlaylist = (id: string, data: Record<string, unknown>): PrivateP
   };
 };
 
+// Sube con cada cambio de contenido: una lectura que ya iba en camino no debe
+// guardarse encima con los datos de antes.
+let revision = 0;
+
 const invalidatePlaylistCaches = () => {
+  revision += 1;
   listCache.clear();
   listPending.clear();
   docCache.clear();
@@ -139,6 +145,39 @@ const rememberPlaylist = (playlist: PrivatePlaylist) => {
   docCache.set(playlist.id, { expiresAt: Date.now() + DOC_CACHE_TTL_MS, playlist });
   return playlist;
 };
+
+/**
+ * Aplica en las caches lo que se acaba de escribir en Firestore, en vez de
+ * tirarlas y volver a leer la biblioteca entera. La caducidad no se alarga:
+ * los cambios hechos en otro dispositivo llegan igual que antes.
+ */
+const patchCachedPlaylist = (id: string, change: Partial<PrivatePlaylist> | null) => {
+  listCache.forEach((entry, ownerId) => {
+    if (!entry.playlists.some((item) => item.id === id)) return;
+    listCache.set(ownerId, {
+      ...entry,
+      playlists: change
+        ? entry.playlists.map((item) => (item.id === id ? { ...item, ...change } : item))
+        : entry.playlists.filter((item) => item.id !== id),
+    });
+  });
+  const cached = docCache.get(id);
+  if (!cached) return;
+  if (change) docCache.set(id, { ...cached, playlist: { ...cached.playlist, ...change } });
+  else docCache.delete(id);
+};
+
+const contentChanged = (id: string, change: Partial<PrivatePlaylist> | null) => {
+  revision += 1;
+  listPending.clear();
+  patchCachedPlaylist(id, change);
+};
+
+async function saveSongEntries(id: string, songEntries: PrivatePlaylistSongEntry[]) {
+  const songIds = songEntries.map((entry) => entry.songId);
+  await updateDoc(doc(assertDb(), COLLECTION, id), { songIds, songEntries, updatedAt: serverTimestamp() });
+  contentChanged(id, { songIds, songEntries });
+}
 
 const isLegacyEmbeddedIcon = (value?: string | null) => Boolean(value?.startsWith(LEGACY_DATA_URL_PREFIX));
 const isManagedPrivateIcon = (value?: string | null) => Boolean(
@@ -209,16 +248,21 @@ export async function listOwnPrivatePlaylists(ownerId: string) {
   const existing = listPending.get(ownerId);
   if (existing) return existing;
 
+  const startedAt = revision;
   const request = (async () => {
     const ref = collection(assertDb(), COLLECTION);
     const q = query(ref, where("ownerId", "==", ownerId));
     const snap = await getDocs(q);
     const raw = snap.docs.map((item) => mapPrivatePlaylist(item.id, item.data()));
     const playlists = await Promise.all(raw.map(migrateLegacyPrivatePlaylistIcon));
-    playlists.forEach(rememberPlaylist);
-    listCache.set(ownerId, { expiresAt: Date.now() + LIST_CACHE_TTL_MS, playlists });
+    if (startedAt === revision) {
+      playlists.forEach(rememberPlaylist);
+      listCache.set(ownerId, { expiresAt: Date.now() + LIST_CACHE_TTL_MS, playlists });
+    }
     return playlists;
-  })().finally(() => listPending.delete(ownerId));
+  })().finally(() => {
+    if (listPending.get(ownerId) === request) listPending.delete(ownerId);
+  });
 
   listPending.set(ownerId, request);
   return request;
@@ -285,7 +329,11 @@ export async function updatePrivatePlaylist(id: string, input: {
   }
 
   await updateDoc(doc(assertDb(), COLLECTION, id), update);
-  invalidatePlaylistCaches();
+  contentChanged(id, {
+    ...(input.nombre !== undefined ? { nombre: input.nombre } : {}),
+    ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
+    ...(input.iconUrl !== undefined ? { iconUrl: resolvePrivatePlaylistIconUrl(update.iconUrl as string | null) } : {}),
+  });
 }
 
 export async function deletePrivatePlaylist(id: string) {
@@ -298,24 +346,25 @@ export async function deletePrivatePlaylist(id: string) {
     await removePrivatePlaylistIcon(id).catch(() => null);
   }
   await deleteDoc(doc(assertDb(), COLLECTION, id));
-  invalidatePlaylistCaches();
+  contentChanged(id, null);
 }
 
 export async function touchPrivatePlaylist(id: string) {
-  await updateDoc(doc(assertDb(), COLLECTION, id), {
+  await recordOpened(`private:${id}`, () => updateDoc(doc(assertDb(), COLLECTION, id), {
     lastOpenedAt: serverTimestamp(),
-  });
-  invalidatePlaylistCaches();
+  }));
+  patchCachedPlaylist(id, { lastOpenedAt: new Date().toISOString() });
 }
 
 export async function getPrivatePlaylist(id: string) {
   const cached = docCache.get(id);
   if (cached && cached.expiresAt > Date.now()) return cached.playlist;
 
+  const startedAt = revision;
   const snap = await getDoc(doc(assertDb(), COLLECTION, id));
   if (!snap.exists()) return null;
   const playlist = await migrateLegacyPrivatePlaylistIcon(mapPrivatePlaylist(snap.id, snap.data()));
-  return rememberPlaylist(playlist);
+  return startedAt === revision ? rememberPlaylist(playlist) : playlist;
 }
 
 export async function addSongToPrivatePlaylist(id: string, songId: string) {
@@ -323,26 +372,14 @@ export async function addSongToPrivatePlaylist(id: string, songId: string) {
   if (!playlist) throw new Error("Playlist no encontrada.");
   if (playlist.songIds.includes(songId)) return;
 
-  const songEntries = [...playlist.songEntries, { songId, addedAt: new Date().toISOString() }];
-  await updateDoc(doc(assertDb(), COLLECTION, id), {
-    songIds: songEntries.map((entry) => entry.songId),
-    songEntries,
-    updatedAt: serverTimestamp(),
-  });
-  invalidatePlaylistCaches();
+  await saveSongEntries(id, [...playlist.songEntries, { songId, addedAt: new Date().toISOString() }]);
 }
 
 export async function removeSongFromPrivatePlaylist(id: string, songId: string) {
   const playlist = await getPrivatePlaylist(id);
   if (!playlist) throw new Error("Playlist no encontrada.");
 
-  const songEntries = playlist.songEntries.filter((entry) => entry.songId !== songId);
-  await updateDoc(doc(assertDb(), COLLECTION, id), {
-    songIds: songEntries.map((entry) => entry.songId),
-    songEntries,
-    updatedAt: serverTimestamp(),
-  });
-  invalidatePlaylistCaches();
+  await saveSongEntries(id, playlist.songEntries.filter((entry) => entry.songId !== songId));
 }
 
 export async function reorderPrivatePlaylistSongs(id: string, songIds: string[]) {
@@ -372,14 +409,5 @@ export async function reorderPrivatePlaylistSongs(id: string, songIds: string[])
     const [entry] = remainingEntries.splice(index, 1);
     return entry;
   };
-  const songEntries = [
-    ...songIds.map(takeEntry),
-    ...remainingEntries,
-  ];
-  await updateDoc(doc(assertDb(), COLLECTION, id), {
-    songIds: songEntries.map((entry) => entry.songId),
-    songEntries,
-    updatedAt: serverTimestamp(),
-  });
-  invalidatePlaylistCaches();
+  await saveSongEntries(id, [...songIds.map(takeEntry), ...remainingEntries]);
 }

@@ -2052,6 +2052,32 @@
   justify-self: center;
 }
 
+// Rediseño: columna sin nombre para la marca de descargada, pegada a la fecha.
+.playlist-song-table--saved {
+  .playlist-song-table__header,
+  .playlist-song-table__row {
+    grid-template-columns: 64px minmax(0, 1.5fr) 64px 130px 100px 94px;
+  }
+
+  .playlist-song-table__header button { justify-self: center; white-space: nowrap; }
+  .playlist-song-table__header button:nth-child(-n + 2) { justify-self: start; }
+
+  .playlist-song-table__saved {
+    display: flex;
+    justify-content: flex-end;
+
+    > span { margin: 0; }
+  }
+
+  @media (max-width: 760px) {
+    .playlist-song-table__header,
+    .playlist-song-table__row { grid-template-columns: 42px minmax(0, 1fr) 58px; }
+
+    .playlist-song-table__saved,
+    .playlist-song-table__header button:nth-child(n + 4) { display: none; }
+  }
+}
+
 .playlist-song-table__row {
   min-height: 58px;
   padding: 0.45rem 1rem;

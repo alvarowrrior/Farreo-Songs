@@ -11,6 +11,7 @@ import {
   where,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { recordOpened } from "@/lib/openedLists";
 
 const COLLECTION = "globalPlaylistFollows";
 const CACHE_TTL_MS = 60_000;
@@ -116,10 +117,17 @@ export async function listFollowedGlobalPlaylists(userId: string) {
 }
 
 export async function touchFollowedGlobalPlaylist(userId: string, playlistId: string) {
-  await setDoc(doc(assertDb(), COLLECTION, followDocId(userId, playlistId)), {
+  await recordOpened(`global:${playlistId}`, () => setDoc(doc(assertDb(), COLLECTION, followDocId(userId, playlistId)), {
     lastOpenedAt: serverTimestamp(),
-  }, { merge: true });
-  invalidateUser(userId);
+  }, { merge: true }));
+  // Se anota la fecha en la cache; tirarla obligaba a releer todo lo que sigue.
+  const cached = followedCache.get(userId);
+  if (!cached) return;
+  const lastOpenedAt = new Date().toISOString();
+  followedCache.set(userId, {
+    ...cached,
+    items: cached.items.map((item) => (item.playlistId === playlistId ? { ...item, lastOpenedAt } : item)),
+  });
 }
 
 export async function countGlobalPlaylistFollowers(playlistId: string) {

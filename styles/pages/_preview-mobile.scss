@@ -1,0 +1,147 @@
+// Rediseño del móvil (html[data-preview]): los tonos del PC sobre las pantallas de /mobile.
+// Las clases se conservan: varias ayudas (filtro de temas, actualización) las buscan.
+
+html[data-preview]:has(.mobile-farreo), html[data-preview] body:has(.mobile-farreo) { background: #0e0e10; }
+html[data-preview] .mobile-farreo {
+  --flat: rgba(255, 255, 255, 0.07);
+  padding: 0 0 calc(156px + env(safe-area-inset-bottom, 0px));
+  background: #0e0e10;
+
+  > .mobile-farreo__section { padding: 0 18px; }
+
+  // ---------- Reproductor: pantalla completa ----------
+  .mobile-farreo__player-sheet { inset: 0; max-height: none; height: 100dvh; gap: 0; padding: 0; border-radius: 0; background: #0e0e10; overscroll-behavior: contain; }
+
+  // ---------- Piezas comunes ----------
+  .mobile-farreo__page-title { margin: 0 0 18px; padding-top: 44px; font-size: 2.9rem; font-weight: 900; line-height: 1; letter-spacing: -0.045em; }
+  .mobile-farreo__section { gap: 0; }
+  .mobile-farreo__eyebrow { color: rgba(255, 255, 255, 0.86); font-size: 0.95rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
+  .mobile-farreo__toast { bottom: calc(144px + env(safe-area-inset-bottom, 0px)); left: 14px; right: 14px; max-width: 492px; margin: 0 auto; border: 0; border-radius: 10px; background: #f1f1f1; color: #111; font-size: 0.9rem; font-weight: 650; }
+  .mobile-farreo__empty { border: 0; border-radius: 10px; background: var(--flat); color: #c4c4c4; }
+  .mobile-farreo__load-more { min-height: 50px; border: 0; border-radius: 99px; background: var(--flat); color: #fff; font-weight: 700; }
+  button:focus-visible, a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+  // Filas de canción: planas, con la portada grande y el título con peso.
+  .mobile-farreo__song-list { gap: 0; }
+  .mobile-farreo__song-row--playlist, .mobile-farreo__song-row--catalog {
+    grid-template-columns: 54px minmax(0, 1fr);
+    gap: 14px;
+    min-height: 68px;
+    padding: 7px 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    strong { display: block; font-size: 1.04rem; font-weight: 750; svg { display: inline-block; margin-right: 2px; vertical-align: -3px; } letter-spacing: -0.02em; }
+    small { margin-top: 3px; color: rgba(255, 255, 255, 0.64); font-size: 0.84rem; font-weight: 500; }
+    .mobile-farreo__song-art, .mobile-farreo__song-art-wrap { width: 54px; height: 54px; border-radius: 5px; box-shadow: none; }
+  }
+  .mobile-farreo__song-row--current { background: none; small { color: rgba(255, 255, 255, 0.64); } }
+  .mobile-farreo__row-menu, .mobile-farreo__playlist-song .mobile-farreo__row-menu { width: 44px; border: 0; background: none; box-shadow: none; color: rgba(255, 255, 255, 0.7); }
+
+  // ---------- Buscar ----------
+  .mobile-farreo__search {
+    top: 8px;
+    height: 54px;
+    margin-bottom: 14px;
+    padding: 0 8px 0 18px;
+    border: 0;
+    border-radius: 99px;
+    background: #2a2a2f;
+    color: rgba(255, 255, 255, 0.8);
+    &:focus-within { box-shadow: 0 0 0 2px #fff; }
+    input { height: 100%; font-weight: 600; &::placeholder { color: rgba(255, 255, 255, 0.6); } }
+  }
+  // Listas encontradas: fundas cuadradas con el nombre debajo.
+  .mobile-farreo__global-carousel { gap: 12px; margin: 0 -18px 14px; padding: 2px 18px; }
+  .mobile-farreo__global-slide { flex: 0 0 132px; width: 132px; }
+  .mobile-farreo__playlist-card { min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .mobile-farreo__playlist-art { width: 132px; height: 132px; border-radius: 6px; object-fit: cover; }
+  .mobile-farreo__playlist-title { font-size: 0.95rem; font-weight: 750; letter-spacing: -0.015em; }
+
+  // ---------- Listas y álbumes ----------
+  .mobile-farreo__playlist-detail--standalone { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+  .mobile-farreo__playlist-hero {
+    min-height: 0;
+    margin: 0 -18px;
+    padding: 74px 18px 6px;
+    background: none;
+    overflow: visible;
+    &::before { display: none; }
+    &::after { inset: 0 0 -90px; background: linear-gradient(rgba(10, 10, 12, 0.16), rgba(10, 10, 12, 0.5) 55%, #0e0e10); }
+  }
+  .mobile-farreo__playlist-hero-backdrop {
+    inset: 0 0 -90px;
+    opacity: 1;
+    background: #1c1c21;
+    .song-artwork { position: absolute; inset: -18%; width: 136%; height: 136%; border-radius: 0; filter: blur(52px) saturate(1.7); transform: none; }
+    .song-artwork--fallback { display: none; }
+  }
+  .mobile-farreo__playlist-back { top: 14px; left: 10px; width: 48px; height: 48px; background: rgba(0, 0, 0, 0.3); }
+  // Funda y vinilo, como la cabecera del PC.
+  .mobile-farreo__playlist-hero-content {
+    --cover: min(56vw, 236px);
+    container-type: inline-size;
+    &::before {
+      content: "";
+      position: absolute;
+      top: calc(var(--cover) * 0.03);
+      left: calc(var(--cover) * 0.24);
+      width: calc(var(--cover) * 0.94);
+      height: calc(var(--cover) * 0.94);
+      border-radius: 50%;
+      background:
+        radial-gradient(circle, #0c0c0e 0 3%, #e9e6df 3.4% 15%, transparent 15.4%),
+        conic-gradient(from 20deg, transparent 0 12%, rgba(255, 255, 255, 0.16) 16%, transparent 21% 60%, rgba(255, 255, 255, 0.13) 66%, transparent 71%),
+        repeating-radial-gradient(circle, #131316 0 2px, #1d1d21 3px 4px);
+    }
+  }
+  .mobile-farreo__playlist-hero-art { position: relative; width: var(--cover); height: var(--cover); margin: 0 0 24px; border-radius: 7px; background: #1c1c21; object-fit: cover; transform: rotate(-3deg); box-shadow: 0 26px 60px rgba(0, 0, 0, 0.5); }
+  .mobile-farreo__playlist-hero-copy {
+    h1 { margin-top: 6px; padding-bottom: 0.12em; -webkit-line-clamp: 3; font-size: clamp(1.8rem, min(14cqi, 135cqi / var(--word)), 4.4rem); font-weight: 900; line-height: 1; letter-spacing: -0.045em; text-wrap: balance; overflow-wrap: anywhere; }
+    p { margin-top: 10px; color: rgba(255, 255, 255, 0.8); font-weight: 600; }
+  }
+  .mobile-farreo__detail-actions {
+    min-height: 72px;
+    margin: 0 -18px 6px;
+    padding: 6px 18px;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    // Al llegar arriba se queda fija, ya con fondo y con el nombre de la lista.
+    &--stuck { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; min-height: 64px; background: rgba(14, 14, 16, 0.97); transition: none; }
+  }
+  .mobile-farreo__detail-name { grid-area: 1 / 1; min-width: 0; height: 48px; padding: 0; border: 0; background: none; color: #fff; font-family: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.2rem; font-weight: 850; letter-spacing: -0.03em; ~ .mobile-farreo__detail-utilities { display: none; } }
+  .mobile-farreo__detail-utility { width: 48px; height: 48px; color: #fff; &--label { width: auto; background: rgba(255, 255, 255, 0.14); font-weight: 700; } &--active { color: #1ed760; } &--followed { color: #ff6b78; } }
+  .mobile-farreo__round-button--playlist-play { background: #fff; color: #0e0e10; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35); }
+  .mobile-farreo__detail-name ~ .mobile-farreo__round-button--playlist-play { width: 50px; height: 50px; }
+  .mobile-farreo__album-track { border: 0; border-radius: 8px; }
+  &.mobile-farreo--album-disc {
+    .mobile-farreo__song-row, .mobile-farreo__album-track { background: none; backdrop-filter: none; }
+    .mobile-farreo__playlist-hero-backdrop { opacity: 0; }
+    .mobile-farreo__playlist-hero::after { background: linear-gradient(transparent 40%, rgba(14, 14, 16, 0.6)); }
+    .mobile-farreo__detail-actions:not(.mobile-farreo__detail-actions--stuck) { background: none; backdrop-filter: none; }
+  }
+
+  // ---------- Cuenta ----------
+  .mobile-farreo__account-card, .mobile-farreo__profile-card { border: 0; border-radius: 12px; background: var(--flat); box-shadow: none; }
+  .mobile-farreo__section--account { gap: 10px; }
+  .mobile-farreo__account-action { min-height: 54px; border: 0; border-radius: 12px; background: var(--flat); color: #fff; font-weight: 700; }
+  .mobile-farreo__profile-card > button { background: #fff; color: #0e0e10; }
+
+  // ---------- Más información de la canción: lo tipográfico viene del panel de PC ----------
+  .mobile-farreo__info-grid {
+    border: 0;
+    background: none;
+    box-shadow: none;
+    > div { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+    span { margin: 0 0 6px; color: inherit; }
+  }
+
+  // ---------- Hojas ----------
+  .mobile-farreo__modal-card, .mobile-farreo__action-sheet { max-width: 520px; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); border: 0; background: #1a1a1e; }
+  .mobile-farreo__action-sheet { padding-inline: 10px; }
+  .mobile-farreo__action-head { padding: 14px 10px 12px; h2 { overflow-wrap: anywhere; font-size: 1.5rem; font-weight: 900; line-height: 1.08; letter-spacing: -0.035em; } p { margin-top: 5px; color: rgba(255, 255, 255, 0.64); font-size: 0.9rem; } }
+  .mobile-farreo__action-list { gap: 0; }
+  .mobile-farreo__action-item { min-height: 56px; border-radius: 10px; background: none; strong { font-size: 1rem; font-weight: 650; &:last-child { grid-row: 1 / span 2; } } > span { background: none; color: rgba(255, 255, 255, 0.86); } &:active { background: rgba(255, 255, 255, 0.09); } &--danger > span { color: #ff8b8b; } }
+  .mobile-farreo__segment--active, .mobile-farreo__submit { background: #fff; color: #0e0e10; }
+}

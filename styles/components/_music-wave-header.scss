@@ -32,6 +32,8 @@ body:has(.app-sidebar--expanded) .music-wave-header:not(.music-wave-header--simp
   left: 244px;
 }
 
+html[data-preview] .music-wave-header { transition: left var(--panel-time) var(--panel-ease), opacity 320ms ease; }
+
 @media (max-width: 720px) {
   .music-wave-header {
     left: 64px;

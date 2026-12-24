@@ -355,3 +355,11 @@ $line: #282828;
   font-weight: 900;
   color: $text !important;
 }
+
+// Rediseño: el oro queda en el podio, no en el fondo de la tarjeta.
+:global(html[data-preview]) .card {
+  background: rgba(12, 12, 14, 0.46);
+  &:hover { border-color: transparent; background: rgba(255, 255, 255, 0.12); box-shadow: none; }
+  .chip { border-color: transparent; font-size: 0.74rem; font-weight: 700; letter-spacing: 0; text-transform: none; }
+  .block { border-color: transparent; }
+}

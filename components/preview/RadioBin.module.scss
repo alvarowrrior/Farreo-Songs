@@ -1,0 +1,40 @@
+// Ocupa el ancho que le den. Las capas van de atrás adelante: boca, disco, chapa y tapa.
+.bin {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 120 / 140;
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.55));
+  pointer-events: none;
+  > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  &[data-state="over"] { filter: drop-shadow(0 0 18px rgba(255, 70, 78, 0.85)); }
+}
+.lid {
+  transform-origin: 9% 24%;
+  transition: transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1);
+  .bin[data-state="ready"] & { transform: rotate(-48deg); }
+  .bin[data-state="over"] & { transform: rotate(-82deg); }
+  .bin[data-gulp] & { animation: slam 640ms ease-in; }
+}
+.cover {
+  position: absolute;
+  left: 24%;
+  top: 30%;
+  width: 52%;
+  opacity: 0;
+  animation: fall 460ms cubic-bezier(0.5, 0, 0.9, 0.6);
+  > * { display: block; width: 100%; aspect-ratio: 1; border-radius: 3px; object-fit: cover; }
+}
+.bin[data-gulp] { animation: thud 260ms 560ms ease-out; }
+
+@keyframes fall {
+  from { opacity: 1; transform: translateY(-165%) rotate(-12deg) scale(1.15); }
+  45% { transform: translateY(-120%) rotate(4deg); }
+  to { opacity: 1; transform: translateY(8%) rotate(24deg) scale(0.86); }
+}
+@keyframes slam { 0%, 62% { transform: rotate(-82deg); } 92% { transform: rotate(3deg); } }
+@keyframes thud { 20% { transform: scale(1.07, 0.93); } 45% { transform: scale(0.97, 1.04) rotate(-2deg); } 70% { transform: rotate(1.5deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .bin[data-gulp], .bin[data-gulp] .lid, .cover { animation: none; }
+  .lid { transition: none; }
+}

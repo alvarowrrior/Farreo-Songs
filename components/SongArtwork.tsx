@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { MusicIcon } from "lucide-react";
-import { getMediaUrl, MUSIC_API_URL } from "@/lib/radioApi";
+import { getMediaUrl, songIconSrcSet } from "@/lib/radioApi";
 
 interface SongArtworkProps {
   src?: string | null;
@@ -23,12 +23,7 @@ export default function SongArtwork({
   useEffect(() => { onReadyRef.current = onReady; }, [onReady]);
 
   const resolvedSrc = src ? getMediaUrl(src) : "";
-  const songIconMatch = src?.match(/^\/song-icons\/([^/?#]+)$/);
-  const srcSet = !nativeQuality && songIconMatch
-    ? [64, 96, 128, 256, 512]
-      .map(size => `${MUSIC_API_URL}/song-icon/${size}/${encodeURIComponent(songIconMatch[1])} ${size}w`)
-      .join(", ")
-    : undefined;
+  const srcSet = nativeQuality ? undefined : songIconSrcSet(src);
 
   useEffect(() => {
     setFailed(false);

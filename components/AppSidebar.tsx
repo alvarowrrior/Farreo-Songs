@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import {
-  ChevronLeftIcon,
+  ChartNoAxesColumnIcon,
   ChevronRightIcon,
   Disc3Icon,
   GlobeIcon,
@@ -41,6 +41,9 @@ import {
 import { listFollowedGlobalPlaylistIds, unfollowGlobalPlaylist } from "@/lib/globalPlaylistFollows";
 import FarreoContextMenu, { type FarreoContextMenuItem } from "@/components/FarreoContextMenu";
 import SongArtwork from "@/components/SongArtwork";
+import SidebarLibrary, { type SidebarLibraryItem } from "@/components/preview/SidebarLibrary";
+import { usePreview } from "@/lib/preview";
+import { setPanel } from "@/lib/uiPanels";
 import { useHiddenSongs } from "@/lib/useHiddenSongs";
 import { useMusicPlayer, type MusicTrack } from "@/components/MusicPlayerProvider";
 import { listAlbums, unfollowAlbum, type AlbumCard } from "@/lib/albums";
@@ -49,6 +52,16 @@ const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "")
   .split(",")
   .map((email) => email.trim())
   .filter(Boolean);
+
+const PREVIEW_NAV = [
+  { href: "/", label: "Inicio", icon: HouseIcon },
+  { href: "/radio", label: "Radio", icon: RadioIcon },
+  { href: "/ritmo", label: "Ritmo", icon: Gamepad2Icon },
+];
+const PREVIEW_TOOLS = [
+  { href: "/estadisticas", label: "Estadísticas", icon: ChartNoAxesColumnIcon },
+  { href: "/tools", label: "Herramientas", icon: WrenchIcon },
+];
 
 interface SidebarEditorState {
   open: boolean;
@@ -99,6 +112,8 @@ function PlaylistContextIcon({ playlist }: { playlist: PrivatePlaylist }) {
   );
 }
 
+const SIDEBAR_KEY = "farreo-sidebar";
+
 const normalizeSearch = (value: string) =>
   value
     .normalize("NFD")
@@ -119,7 +134,14 @@ export default function AppSidebar() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const { isVisible, loading: hiddenLoading } = useHiddenSongs();
   const { currentTrack, playQueue } = useMusicPlayer();
+  const preview = usePreview();
   const [expanded, setExpanded] = useState(false);
+  // En el rediseño la barra recuerda si la dejaste abierta (por defecto, sí en pantallas anchas).
+  useEffect(() => {
+    if (!preview) return;
+    const saved = window.localStorage.getItem(SIDEBAR_KEY);
+    setExpanded(saved ? saved === "open" : window.innerWidth >= 1400);
+  }, [preview]);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [songSearchQuery, setSongSearchQuery] = useState("");
@@ -357,10 +379,13 @@ export default function AppSidebar() {
     window.dispatchEvent(new Event("farreo:library-updated"));
   };
 
-  const privateContextItems = (playlist: PrivatePlaylist): FarreoContextMenuItem[] => [
-    { label: "Compartir", icon: <ShareIcon size={15} />, onSelect: () => sharePrivatePlaylist(playlist) },
+  const ownContextItems = (playlist: PrivatePlaylist): FarreoContextMenuItem[] => [
     { label: "Editar", icon: <PencilIcon size={15} />, onSelect: () => openEdit(playlist) },
     { label: "Borrar", icon: <TrashIcon size={15} />, danger: true, onSelect: () => void deleteOwnPlaylist(playlist) },
+  ];
+  const privateContextItems = (playlist: PrivatePlaylist): FarreoContextMenuItem[] => [
+    { label: "Compartir", icon: <ShareIcon size={15} />, onSelect: () => sharePrivatePlaylist(playlist) },
+    ...ownContextItems(playlist),
   ];
 
   const followedContextItems = (playlist: ApiPlaylistInfo): FarreoContextMenuItem[] => [
@@ -414,6 +439,24 @@ export default function AppSidebar() {
     openContextMenu(event, songAddContextItems(song));
   };
 
+  const libraryItems = useMemo<SidebarLibraryItem[]>(() => [
+    ...privatePlaylists.map((playlist) => ({
+      id: playlist.id, type: "private" as const, name: playlist.nombre, iconUrl: playlist.iconUrl,
+      detail: `${playlist.songIds.length} canciones · Tuya`,
+      extra: ownContextItems(playlist),
+    })),
+    ...followedPlaylists.map((playlist) => ({
+      id: playlist.id, type: "global" as const, name: playlist.nombre, iconUrl: playlist.iconUrl,
+      detail: `${playlist.numCanciones} canciones`,
+    })),
+    ...followedAlbums.map((album) => ({
+      id: album.id, type: "album" as const, name: album.nombre, iconUrl: album.iconUrl,
+      detail: `Álbum · ${album.numCanciones} canciones`,
+    })),
+    // Editar y borrar solo dependen de la playlist.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [privatePlaylists, followedPlaylists, followedAlbums]);
+
   const userLabel = user?.displayName || user?.email || "Login";
 
   return (
@@ -422,7 +465,10 @@ export default function AppSidebar() {
         <div className="app-sidebar__top">
           <Link href="/" className="app-sidebar__brand" aria-label="Farreo">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={expanded ? "/brand/farreo.png" : "/brand/farreo-f.png"} alt="Farreo" />
+            <img src={expanded && !preview ? "/brand/farreo.png" : "/brand/farreo-f.png"} alt="Farreo" />
+            {/* El logo entero lleva la F en el mismo sitio: encima, solo se ve aparecer el resto. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {preview && <img src="/brand/farreo.png" alt="" className="app-sidebar__brand-full" />}
           </Link>
           <button
             type="button"
@@ -430,13 +476,43 @@ export default function AppSidebar() {
             onClick={() => {
               if (expanded) setLibraryOpen(false);
               setExpanded(!expanded);
+              if (preview) window.localStorage.setItem(SIDEBAR_KEY, expanded ? "closed" : "open");
             }}
             title={expanded ? "Plegar barra" : "Desplegar barra"}
           >
-            {expanded ? <ChevronLeftIcon size={26} /> : <ChevronRightIcon size={26} />}
+            <ChevronRightIcon size={26} />
           </button>
         </div>
 
+        {preview ? (
+          <nav className="app-sidebar__nav app-sidebar__nav--preview" aria-label="Navegación principal">
+            <button type="button" className="app-sidebar__nav-item" onClick={() => setPanel("search", true)} title="Buscar (Ctrl+K)">
+              <SearchIcon size={20} />
+              <span>Buscar</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+            {PREVIEW_NAV.map(({ href, label, icon: Icon }) => (
+              <Link
+                key={href}
+                href={href}
+                className={`app-sidebar__nav-item ${(href === "/" ? pathname === "/" : pathname.startsWith(href)) ? "app-sidebar__nav-item--active" : ""}`}
+                title={label}
+              >
+                <Icon size={20} />
+                <span>{label}</span>
+              </Link>
+            ))}
+            <div className="app-sidebar__nav-tools">
+              {PREVIEW_TOOLS.map(({ href, label, icon: Icon }) => (
+                <Link key={href} href={href} title={label} aria-label={label} aria-current={pathname.startsWith(href) ? "page" : undefined}>
+                  <Icon size={19} />
+                </Link>
+              ))}
+            </div>
+            <SidebarLibrary items={libraryItems} expanded={expanded} signedIn={Boolean(user)} onCreate={openCreate} />
+          </nav>
+        ) : (
+        <>
         <nav className="app-sidebar__nav" aria-label="Navegación principal">
           <div className={`app-sidebar__search ${searchOpen ? "app-sidebar__search--open" : ""}`}>
             {expanded ? (
@@ -645,6 +721,9 @@ export default function AppSidebar() {
           </a>
         </div>
 
+        </>
+        )}
+
         <div className="app-sidebar__bottom">
           {isAdmin && (
             <Link
@@ -662,8 +741,8 @@ export default function AppSidebar() {
                 <Avatar user={user} />
                 <span>{userLabel}</span>
               </Link>
-              {expanded && auth && (
-                <button type="button" className="app-sidebar__signout" onClick={() => { if (auth) void signOut(auth); }} title="Cerrar sesión">
+              {(expanded || preview) && auth && (
+                <button type="button" className="app-sidebar__signout" inert={!expanded} onClick={() => { if (auth) void signOut(auth); }} title="Cerrar sesión">
                   <LogOutIcon size={16} />
                 </button>
               )}

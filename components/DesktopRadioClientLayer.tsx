@@ -23,6 +23,24 @@ import styles from "./DesktopRadioClientLayer.module.scss";
 const PLAYER_STORAGE_KEY = "farreo-player-state";
 const LOCAL_BACKUP_KEY = "farreo-radio-local-player-backup-v1";
 
+/** Al quitarse la isla, una copia inerte sale por arriba: React ya ha retirado la de verdad. */
+function leaveUpwards(island: HTMLElement | null) {
+  if (!island) return;
+  return () => queueMicrotask(() => {
+    // En desarrollo React suelta y vuelve a poner la referencia sin quitar la isla.
+    if (island.isConnected || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const ghost = island.cloneNode(true) as HTMLElement;
+    ghost.inert = true;
+    ghost.style.animation = "none";
+    document.body.append(ghost);
+    const leaving = ghost.animate(
+      { opacity: [1, 0], transform: ["translateX(-50%)", "translate(-50%, -140%)"] },
+      { duration: 360, easing: "cubic-bezier(0.5, 0, 0.75, 0.4)", fill: "forwards" },
+    );
+    leaving.onfinish = leaving.oncancel = () => ghost.remove();
+  });
+}
+
 type LocalPlayerSnapshot = {
   currentTrack: MusicTrack | null;
   queue: MusicTrack[];
@@ -291,7 +309,7 @@ export default function DesktopRadioClientLayer() {
   return (
     <>
       {islandVisible ? (
-        <section className={styles.island} aria-label="Reproductor de radio">
+        <section ref={leaveUpwards} className={styles.island} aria-label="Reproductor de radio">
           <Link href="/radio" className={styles.radioBadge} title="Abrir Radio">
             <RadioIcon size={18} />
           </Link>
@@ -368,6 +386,7 @@ export default function DesktopRadioClientLayer() {
       ) : null}
 
       {islandVisible ? (
+      <div className="player-dock">
       <div className={`playlist-admin__player farreo-radio-local-snapshot ${styles.localSnapshot}`}>
           <div className="playlist-admin__now-playing">
             {localSnapshot?.currentTrack ? (
@@ -428,6 +447,7 @@ export default function DesktopRadioClientLayer() {
               </>
             ) : null}
           </div>
+        </div>
         </div>
         ) : null}
     </>

@@ -1,0 +1,204 @@
+.section, .weekly {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  :where(h2, p, ol) { margin: 0; padding: 0; }
+  :where(button) { font: inherit; cursor: pointer; }
+  > p { margin-top: 9px; color: #b3b3b3; font-size: 0.92rem; }
+}
+
+// ---------- Lo que se tiene entre manos: se mueve ----------
+// Cada lista es un campo con el color de su portada, y ocupa según lo que pesa.
+.table {
+  --gap: 6px;
+  position: relative;
+  height: 372px;
+  margin: calc(18px - var(--gap) / 2) calc(var(--gap) / -2) calc(var(--gap) / -2);
+  &[data-rows="1"] { height: 240px; }
+}
+.tile {
+  position: absolute;
+  padding: calc(var(--gap) / 2);
+  animation: arrive 520ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: left var(--slide), top var(--slide), width var(--slide), height var(--slide);
+  --slide: 620ms cubic-bezier(0.3, 0.85, 0.2, 1);
+  // Ancho con el que se compone el nombre: el que tendrá con los dos paneles abiertos (--share es
+  // la parte que le toca), para que moverlos no recoloque las palabras.
+  --w: 100cqi;
+  --pad: 32px;
+  --scale: 0.16;
+  --low: 1rem;
+  --top: 1.7rem;
+  &[data-lead] { --pad: 44px; --scale: 0.19; --low: 1.4rem; --top: 3.1rem; }
+  @media (min-width: 1400px) { --w: calc(var(--table, 100cqi) * var(--share) - var(--gap)); }
+  > div {
+    position: relative;
+    container-type: size;
+    height: 100%;
+    overflow: hidden;
+    isolation: isolate;
+    border-radius: 10px;
+    background: #1c1c21;
+  }
+}
+.glow {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  --glow-base: #232329;
+  --glow-filter: blur(34px) saturate(1.7) brightness(0.8);
+}
+// La portada entra entera por la derecha y se deshace en su propio color.
+.art {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  right: 0;
+  width: min(100cqw, 100cqh);
+  max-width: none;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  object-fit: cover;
+  // En las casi cuadradas la portada va de fondo entero y se deshace hacia abajo. --tall pasa de
+  // 0 a 1 poco a poco, para que al mover los paneles no cambie de golpe.
+  --tall: clamp(0, (1.3 - tan(atan2(100cqw, 100cqh))) / 0.3, 1);
+  mask-image: linear-gradient(90deg, rgb(0 0 0 / var(--tall)), #000 72%), linear-gradient(0deg, rgb(0 0 0 / calc(1 - var(--tall))) 8%, #000 62%);
+  mask-composite: intersect;
+  transition: transform 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+span.art { opacity: 0; }
+.open {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 14px 16px;
+  border: 0;
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.6), transparent 72%);
+  color: #fff;
+  text-align: left;
+  text-decoration: none;
+  &:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+  strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    padding-bottom: 0.06em;
+    overflow-wrap: anywhere;
+    font-size: clamp(var(--low), min(var(--w) * var(--scale), (var(--w) - var(--pad)) / (var(--word) * 0.65)), var(--top));
+    font-weight: 850;
+    letter-spacing: -0.035em;
+    line-height: 1.02;
+    text-shadow: 0 1px 14px rgba(0, 0, 0, 0.45);
+    // El nombre se compone para el cuadro más estrecho y crece con él (--grow), letra y ancho a la
+    // vez y hasta su tope: las palabras caen siempre en la misma línea.
+    @media (min-width: 1400px) {
+      --base: clamp(0.7rem, min(var(--w) * var(--scale), (var(--w) - var(--pad)) / (var(--word) * 0.65)), var(--top));
+      --grow: clamp(1, tan(atan2(100cqw, var(--w))), tan(atan2(var(--top), var(--base))));
+      max-width: calc((var(--w) - var(--pad)) * var(--grow));
+      font-size: calc(var(--base) * var(--grow));
+    }
+  }
+  small { max-width: 100%; margin-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255, 255, 255, 0.86); font-size: 0.8rem; font-weight: 550; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
+}
+.open .why { order: -1; max-width: calc(min(100%, var(--w) - var(--pad)) - 56px); margin: 0 0 auto; padding: 5px 10px; border-radius: 14px; background: rgba(0, 0, 0, 0.42); white-space: normal; line-height: 1.2; color: #fff; font-size: 0.74rem; font-weight: 700; text-shadow: none; }
+.play {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: #0e0e10;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 160ms ease, transform 160ms ease, background 160ms ease;
+  &:hover { background: #1ed760; }
+}
+.tile:is(:hover, :focus-within, [data-lead], [data-active]) .play { opacity: 1; transform: none; }
+.tile:hover .art { transform: scale(1.05); }
+.tile[data-active] .open strong { color: #1ed760; }
+.tile[data-lead] {
+  .open { padding: 22px 22px 20px; small { font-size: 0.92rem; } .why { font-size: 0.8rem; } }
+  .play { top: 18px; right: 18px; width: 54px; height: 54px; }
+}
+
+// ---------- Lo de la semana: quieto ----------
+.weekly {
+  ol { flex: 1; display: flex; flex-direction: column; margin-top: 18px; list-style: none; }
+  li {
+    flex: 1;
+    min-height: 78px;
+    max-height: 124px;
+    display: flex;
+    align-items: center;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    &:last-child { border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+    &[data-active] strong { color: #1ed760; }
+    > :first-child {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: #fff;
+      text-align: left;
+      text-decoration: none;
+      > :last-child { min-width: 0; }
+      &:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+    }
+    > :last-child {
+      width: 44px;
+      height: 44px;
+      flex: 0 0 44px;
+      display: grid;
+      place-items: center;
+      margin-left: 8px;
+      border: 0;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      transition: background 160ms ease, color 160ms ease;
+      &:hover { background: #fff; color: #0e0e10; }
+    }
+  }
+  strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 0.95rem; font-weight: 750; line-height: 1.22; }
+  strong::first-letter { text-transform: uppercase; }
+  small { display: block; margin-top: 4px; color: #a9a9a9; font-size: 0.8rem; }
+}
+.cover {
+  width: 60px;
+  height: 60px;
+  flex: 0 0 60px;
+  overflow: hidden;
+  border-radius: 5px;
+  > * { width: 100%; height: 100%; border-radius: 0; object-fit: cover; }
+}
+
+// ---------- En el móvil ----------
+.section[data-phone] {
+  .table { height: 490px; &[data-rows="1"] { height: 300px; } }
+  .play { opacity: 1; transform: none; }
+  // Aquí el botón está siempre a la vista: el nombre deja libre su esquina.
+  .tile:not([data-lead]) {
+    .open strong { font-size: clamp(1rem, min(var(--w) * 0.14, (var(--w) - 32px) / (var(--word) * 0.65)), 1.3rem); }
+    .play { top: 8px; right: 8px; width: 36px; height: 36px; }
+  }
+  .tile[data-lead] .open strong { font-size: clamp(1.5rem, min(10cqi, (100cqi - 44px) / (var(--word) * 0.65)), 2.8rem); }
+}
+@keyframes arrive { from { opacity: 0; transform: scale(0.94); } }
+@media (hover: none) { .play { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tile { animation: none; transition: none; } }

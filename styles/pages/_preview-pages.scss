@@ -1,0 +1,22 @@
+// Rediseño, retoques ligeros en Estadísticas, Herramientas y Perfil:
+// fondo plano, titulares como los de Inicio y superficies sin borde.
+
+html[data-preview] .app-main--with-sidebar {
+  --surface: rgba(255, 255, 255, 0.055);
+
+  > .statistics-page { background: #0e0e10; &::before { display: none; } }
+
+  :is(.tools-page__title, .profile-page__title, .statistics-page h1) {
+    font-size: clamp(2.4rem, 4.4vw, 4.4rem);
+    font-weight: 900;
+    line-height: 0.96;
+    letter-spacing: -0.045em;
+  }
+  :is(.tools-page, .profile-page) :is(.playlist-admin__subtitle, .tools-page__subtitle, .profile-page__subtitle) { color: rgba(255, 255, 255, 0.72); font-size: 0.96rem; font-weight: 500; }
+
+  .profile-page__card, .tools-page__panel { border: 0; border-radius: 14px; background: var(--surface); backdrop-filter: none; }
+}
+
+// La isla de la radio ya hacía hueco en playlists y perfil, pero tapaba estos títulos.
+html[data-preview] .app-main--with-sidebar > :is(.statistics-page, .tools-page) { transition: padding var(--panel-time) var(--panel-ease); }
+html[data-preview][data-farreo-radio-island="true"] .app-main--with-sidebar > :is(.statistics-page, .tools-page) { padding-top: 150px; }

@@ -467,3 +467,31 @@
 .coverPlayback:hover { background: rgba(0,0,0,.66); }
 .coverPlayback:focus-visible { outline: 2px solid #1ed760; outline-offset: -3px; }
 @media (hover: none) { .coverPlayback { opacity: .78; background: rgba(0,0,0,.35); } }
+
+/* Vista previa: la cola es un panel a la derecha, no una isla sobre el contenido. */
+.island.docked.open,
+:global(body:has(.app-sidebar--expanded)) .island.docked.open {
+  display: block;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  visibility: visible;
+  top: auto;
+  left: auto;
+  right: 12px;
+  bottom: 96px;
+  width: min(372px, calc(100vw - 96px));
+  z-index: 175;
+  border: 0;
+  border-radius: 14px;
+  background: #131316;
+  animation: dockIn 220ms cubic-bezier(.22, 1, .36, 1);
+  .body { height: calc(100dvh - 180px); max-height: none; }
+  .toggleName { font-size: 1.15rem; font-weight: 900; letter-spacing: -.03em; }
+  .logo { display: none; }
+  .sectionHeading { font-size: .82rem; }
+  .sectionHeading > span { display: inline-block; text-transform: lowercase; &::first-letter { text-transform: uppercase; } }
+  .current { border: 0; background: rgba(255, 255, 255, .08); }
+}
+@keyframes dockIn { from { transform: translateX(24px); } }
+@media (prefers-reduced-motion: reduce) { .island.docked.open { animation: none; } }

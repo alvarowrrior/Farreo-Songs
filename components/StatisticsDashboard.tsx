@@ -359,7 +359,7 @@ export default function StatisticsDashboard() {
   }
 
   return (
-    <section className={styles.page}>
+    <section className={`statistics-page ${styles.page}`}>
       <div className={styles.mobileBlock}>
         <ShieldCheckIcon size={30} />
         <strong>Estadísticas está disponible en escritorio</strong>

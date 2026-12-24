@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent as ReactChangeEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User } from "firebase/auth";
 import { MAX_PROFILE_NAME, googleProfile, prepareNewAccount, saveProfileWithPhoto } from "@/lib/profileSetup";
 import AvatarPicker, { avatarValueOf } from "@/components/AvatarPicker";
@@ -11,6 +11,7 @@ import {
   ChevronDownIcon,
   CompassIcon,
   DicesIcon,
+  DownloadIcon,
   Disc3Icon,
   Gamepad2Icon,
   SlidersHorizontalIcon,
@@ -48,6 +49,22 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { playRitmoSong, ritmoAdvancedHref } from "@/lib/ritmo/launch";
+import DownloadButton, { DownloadedMark } from "@/components/preview/DownloadButton";
+import MobileDock from "@/components/preview/mobile/MobileDock";
+import MobileHome from "@/components/preview/mobile/MobileHome";
+import MobileRadio from "@/components/preview/mobile/MobileRadio";
+import MobilePlayer from "@/components/preview/mobile/MobilePlayer";
+import type { ListCard, MobilePlayback } from "@/components/preview/mobile/types";
+import type { ActTarget, HomePlayer } from "@/components/preview/useStageActs";
+import { notePick } from "@/lib/playPicks";
+import { recordRecent } from "@/lib/recents";
+import { titleFit } from "@/lib/titleFit";
+import { useLivePosition } from "@/lib/useLivePosition";
+import { downloadKey, useDownloads, type DownloadSource } from "@/lib/downloads";
+import { usePreview } from "@/lib/preview";
+import { toggleListDownload } from "@/lib/listActions";
+import { addListToRadio } from "@/lib/radioLists";
+import { loadSourceSongs, normalizeText } from "@/lib/sourceTracks";
 import SongArtwork from "@/components/SongArtwork";
 import YouTubeSongImport from "@/components/YouTubeSongImport";
 import { lookupYoutubeTracks } from "@/lib/youtubeTracks";
@@ -328,31 +345,9 @@ function MobileMiniPlayer({
   onPrevious,
   onNext,
 }: MobileMiniPlayerProps) {
-  const [nativeProgress, setNativeProgress] = useState({
-    position: initialPosition,
-    duration,
-  });
-
-  useEffect(() => {
-    if (!nativeAvailable) return undefined;
-    let disposed = false;
-    const handle = addFarreoNativeListener("progress", (payload) => {
-      if (disposed || document.visibilityState === "hidden" || !payload || typeof payload !== "object") return;
-      const progress = payload as { position?: number; duration?: number };
-      setNativeProgress((current) => ({
-        position: typeof progress.position === "number" ? progress.position : current.position,
-        duration: typeof progress.duration === "number" ? progress.duration : current.duration,
-      }));
-    });
-
-    return () => {
-      disposed = true;
-      void handle.then((listener) => listener?.remove()).catch(() => undefined);
-    };
-  }, [nativeAvailable]);
-
-  const displayPosition = nativeAvailable ? nativeProgress.position : webPosition;
-  const displayDuration = nativeAvailable ? nativeProgress.duration || duration : duration;
+  const live = useLivePosition(nativeAvailable, initialPosition, duration);
+  const displayPosition = nativeAvailable ? live.position : webPosition;
+  const displayDuration = live.duration || duration;
   const displayLyric = nativeAvailable
     ? computeCurrentLyric(lyricCues, displayPosition, displayDuration)
     : webLyric;
@@ -420,9 +415,10 @@ export default function MobilePage() {
     togglePlayPause,
     volume,
   } = useMusicPlayer();
-  const { currentLyric, currentTime } = useMusicPlayerTime();
+  const { currentLyric, currentTime, lyricOffset } = useMusicPlayerTime();
   const { isVisible, loading: hiddenLoading } = useHiddenSongs();
   const [tab, setTab] = useState<MobileTab>("home");
+  const [loadingListId, setLoadingListId] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const noRecommendIds = useNoRecommendIds();
   const router = useRouter();
@@ -535,6 +531,9 @@ export default function MobilePage() {
     .sort((left, right) => getCreatedAtTime(right.song.createdAt) - getCreatedAtTime(left.song.createdAt) || left.index - right.index)
     .map(({ song }) => song), [query, visibleSongs]);
 
+  const downloads = useDownloads();
+  const preview = usePreview();
+
   const searchedSongs = useMemo(
     () => matchingSongs.slice(0, searchPage * SEARCH_PAGE_SIZE),
     [matchingSongs, searchPage],
@@ -638,6 +637,7 @@ export default function MobilePage() {
   const activeIsBuffering = nativeAvailable ? Boolean(nativeState?.isBuffering) : false;
   const showPlaybackLoading = playbackStarting || (activeIsBuffering && !activeIsPlaying);
   const activeCurrentTime = nativeAvailable ? nativeState?.position ?? 0 : currentTime;
+  const heardTime = nativeAvailable ? activeCurrentTime : currentTime + lyricOffset;
   const activePitch = nativeAvailable ? nativeState?.pitch ?? playbackPitch : playbackPitch;
   const displayedPitch = pitchPreview ?? activePitch;
   const activeVolume = nativeAvailable ? nativeState?.volume ?? volume : volume;
@@ -655,6 +655,11 @@ export default function MobilePage() {
       ? duration || displayedRadioState?.currentItem?.song.duration || 0
       : duration || currentTrack?.duration || 0;
   const liveRadioPosition = displayedRadioState ? getLiveRadioPosition(displayedRadioState) : 0;
+  const listQuery = normalizeText(query);
+  const matchingLists = preview && listQuery
+    ? [...new Map([...libraryPlaylists, ...allGlobalCards, ...allAlbumCards].map((list) => [`${list.kind}:${list.id}`, list])).values()]
+      .filter((list) => normalizeText(list.name).includes(listQuery)).slice(0, 12)
+    : [];
   const loopGlobalCards = allGlobalCards.length > 1
     ? [...allGlobalCards, ...allGlobalCards, ...allGlobalCards]
     : allGlobalCards;
@@ -724,6 +729,23 @@ export default function MobilePage() {
   useEffect(() => {
     trackPlayback({ songId: activeTrackId, isPlaying: activeIsPlaying, durationSeconds: currentDuration, source: listenSource, rate: activePitch });
   }, [activeTrackId, activeIsPlaying, currentDuration, listenSource, activePitch]);
+
+  // «Sigue escuchando»: PreviewShell apunta lo del reproductor web y aquí, lo del nativo.
+  useEffect(() => {
+    if (preview && nativeAvailable && activeIsPlaying) recordRecent(activeSource, activeTrack);
+  }, [activeIsPlaying, activeSource, activeTrack, nativeAvailable, preview]);
+
+  // Cada pestaña se abre arriba, e Inicio, por donde se dejó.
+  const homeScrollRef = useRef(0);
+  const openedListId = selectedPlaylist?.id;
+  useLayoutEffect(() => {
+    if (!preview) return undefined;
+    window.scrollTo(0, tab === "home" ? homeScrollRef.current : 0);
+    if (tab !== "home") return undefined;
+    const remember = () => { homeScrollRef.current = window.scrollY; };
+    window.addEventListener("scroll", remember, { passive: true });
+    return () => window.removeEventListener("scroll", remember);
+  }, [openedListId, preview, tab]);
 
   useEffect(() => {
     selectedTracksRef.current = selectedTracks;
@@ -903,6 +925,16 @@ export default function MobilePage() {
     longPressFiredRef.current = false;
     return true;
   };
+
+  /** Pulsación larga que se traga el toque con el que termina. */
+  const holdProps = (open: () => void) => ({
+    ...longPressProps(open),
+    onClickCapture: (event: ReactMouseEvent) => {
+      if (!consumeLongPressClick()) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+  });
 
   const beginGlobalCarouselDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     // Touch devices already provide inertial horizontal scrolling. Keep the
@@ -1585,7 +1617,7 @@ export default function MobilePage() {
 
   const playSong = useCallback(async (song: ApiSong) => {
     const track = mapSongToTrack(song);
-    await playTracks([track], { id: song.id, name: "Cancion suelta", type: "song" }, 0, { shuffle: false });
+    await playTracks([track], { id: song.id, name: "Canción suelta", type: "song" }, 0, { shuffle: false });
   }, [playTracks]);
 
   const revealDailyRecommendation = useCallback(() => {
@@ -1607,7 +1639,7 @@ export default function MobilePage() {
     handledDeepLinkRef.current = key;
     const song = songs.find((entry) => entry.id === requestedSongId);
     if (!song) {
-      showMessage("No se encontro la cancion compartida.");
+      showMessage("No se encontró la canción compartida.");
       return;
     }
 
@@ -1653,12 +1685,12 @@ export default function MobilePage() {
       ? `https://www.youtube.com/watch?v=${song.id.slice("youtube:".length)}`
       : getMediaUrl(song.url);
     setActionSheet({
-      title: "Compartir cancion",
+      title: "Compartir canción",
       subtitle: song.name,
       items: [
         {
           label: "Copiar enlace de Farreo",
-          detail: "Abre esta cancion en Farreo",
+          detail: "Abre esta canción en Farreo",
           icon: <Share2Icon size={18} />,
           onSelect: () => copyShareLink(farreoUrl, "Enlace de Farreo copiado."),
         },
@@ -1685,15 +1717,15 @@ export default function MobilePage() {
           setSelectedTracks(privatePlaylistTracks(refreshedPlaylist, youtubeSongs));
         }
       }
-      showMessage(`Anadida a ${playlist.nombre}.`);
+      showMessage(`Añadida a ${playlist.nombre}.`);
     } catch {
-      showMessage("No se pudo anadir la cancion.");
+      showMessage("No se pudo añadir la canción.");
     }
   };
 
   const openAddToPlaylistSheet = (song: Pick<ApiSong, "id" | "name">) => {
     setActionSheet({
-      title: "Anadir a playlist",
+      title: "Añadir a playlist",
       subtitle: song.name,
       items: privatePlaylists.length > 0
         ? privatePlaylists.map((playlist) => ({
@@ -1715,7 +1747,7 @@ export default function MobilePage() {
   const openPlaylistEditor = (mode: "create" | "edit", playlist?: MobilePlaylist) => {
     if (!user) {
       setTab("account");
-      showMessage("Inicia sesion para crear playlists.");
+      showMessage("Inicia sesión para crear playlists.");
       return;
     }
 
@@ -1826,7 +1858,7 @@ export default function MobilePage() {
     if (playlist.kind !== "global") return;
     if (!user) {
       setTab("account");
-      showMessage("Inicia sesion para seguir playlists.");
+      showMessage("Inicia sesión para seguir playlists.");
       return;
     }
 
@@ -1846,7 +1878,7 @@ export default function MobilePage() {
     if (playlist.kind !== "album") return;
     if (!user) {
       setTab("account");
-      showMessage("Inicia sesion para seguir albumes.");
+      showMessage("Inicia sesión para seguir álbumes.");
       return;
     }
     try {
@@ -1862,7 +1894,7 @@ export default function MobilePage() {
         ? { ...current, isFollowing: !following, followerCount: Math.max(0, current.followerCount + (following ? -1 : 1)) }
         : current);
     } catch {
-      showMessage("No se pudo actualizar el seguimiento del album.");
+      showMessage("No se pudo actualizar el seguimiento del álbum.");
     }
   };
 
@@ -1875,9 +1907,9 @@ export default function MobilePage() {
         ? { ...current, count: Math.max(0, current.count - 1) }
         : current);
       await reloadUserLibrary();
-      showMessage("Cancion quitada.");
+      showMessage("Canción quitada.");
     } catch {
-      showMessage("No se pudo quitar la cancion.");
+      showMessage("No se pudo quitar la canción.");
     }
   };
 
@@ -1950,9 +1982,9 @@ export default function MobilePage() {
       });
       calibrateRadioClock(nextState, Date.now());
       setRadioPreviewState(nextState);
-      showMessage("Anadida a la radio.");
+      showMessage("Añadida a la radio.");
     } catch {
-      showMessage("No se pudo anadir a la radio.");
+      showMessage("No se pudo añadir a la radio.");
     }
   };
 
@@ -1991,6 +2023,75 @@ export default function MobilePage() {
     }
     if (!activeIsPlaying) beginPlaybackFeedback();
     togglePlayPause();
+  };
+
+  const inRadio = nativeAvailable ? activeSource?.type === "radio" : playerMode === "radio";
+  // El rediseño recibe siempre lo que suena de verdad: en la APK el reproductor web está parado.
+  const playback: MobilePlayback = {
+    native: nativeAvailable,
+    track: activeTrack,
+    source: activeSource,
+    playing: activeIsPlaying,
+    loading: showPlaybackLoading,
+    position: activeCurrentTime,
+    duration: currentDuration,
+    rate: activePitch,
+    cues: lyricCues,
+    canNext: activeCanPlayNext,
+    canPrevious: activeCanPlayPrev,
+    swipe: !inRadio,
+    onToggle: () => void toggleMobilePlayback(),
+    onNext: () => void nextMobileTrack(),
+    onPrevious: () => void previousMobileTrack(),
+  };
+
+  const playFrom = (tracks: MusicTrack[], source: MusicPlaylistSource, index: number) => {
+    notePick();
+    // Una cola de cientos de canciones con su letra tarda en llegar al reproductor nativo.
+    const queue = [...tracks.slice(index), ...tracks.slice(0, index)].slice(0, 120);
+    return playTracks(queue, source, 0, { shuffle: false });
+  };
+  const homePlayer: HomePlayer = {
+    track: activeTrack,
+    source: activeSource,
+    playing: activeIsPlaying,
+    inRadio,
+    volume: activeVolume,
+    toggle: () => void toggleMobilePlayback(),
+    playTrack: (track, tracks, source) => {
+      const single = tracks.length === 1;
+      if (activeTrack?.id === track.id && (single || activeSource?.id === source.id)) void toggleMobilePlayback();
+      else void playFrom(tracks, source, Math.max(0, tracks.findIndex((item) => item.id === track.id)));
+    },
+    playList: async (source, fromTrackId) => {
+      if (activeSource?.id === source.id && activeSource.type === source.type) return toggleMobilePlayback();
+      setLoadingListId(source.id);
+      try {
+        const list = await loadSourceSongs(source);
+        const tracks = (list || []).filter((song) => isVisible(song.id)).map((song) => mapSongToTrack(song)).reverse();
+        if (tracks.length === 0) showMessage("Esta lista no tiene canciones disponibles.");
+        else {
+          const from = tracks.findIndex((track) => track.id === fromTrackId);
+          await playFrom(tracks, source, from >= 0 ? from : activeShuffle ? Math.floor(Math.random() * tracks.length) : 0);
+        }
+      } catch {
+        showMessage("No se pudo reproducir la lista.");
+      } finally {
+        setLoadingListId(null);
+      }
+    },
+    loadingId: loadingListId,
+  };
+  const cardOf = (list: Pick<ListCard, "id" | "kind">) =>
+    [...libraryPlaylists, ...allGlobalCards, ...allAlbumCards].find((item) => item.id === list.id && item.kind === list.kind);
+  const openTarget = (target: ActTarget) => {
+    if (target.type === "radio") setTab("radio");
+    else if (target.type === "weekly") void loadPlaylist(toMobileRecommendation(target.item));
+    else {
+      const { id, name, type } = target.source;
+      const kind = type as "private" | "global" | "album";
+      void loadPlaylist(cardOf({ id, kind }) ?? { kind, id, name, count: 0 });
+    }
   };
 
   const nextMobileTrack = async () => {
@@ -2086,8 +2187,50 @@ export default function MobilePage() {
     setIsShuffle((prev) => !prev);
   };
 
+  /** Descarga y radio de una lista entera, sin tener que abrirla. */
+  const listActions = (source: DownloadSource): MobileActionItem[] => {
+    const downloaded = downloads.lists.has(downloadKey(source));
+    const addToRadio = async (insertAt: "next" | "last", shuffle = false) => {
+      try {
+        const next = await addListToRadio(source, { insertAt, shuffle, randomPitch: activeAutoRandomPitch, pitch: activeAutoRandomPitch ? undefined : activePitch });
+        calibrateRadioClock(next, Date.now());
+        setRadioPreviewState(next);
+        showMessage(`«${source.name}» añadida a la radio.`);
+      } catch (error) {
+        showMessage(error instanceof Error && error.message ? error.message : "No se pudo añadir a la radio.");
+      }
+    };
+    return [
+      {
+        label: downloaded ? "Quitar descarga" : "Descargar sin conexión",
+        icon: downloaded ? <TrashIcon size={18} /> : <DownloadIcon size={18} />,
+        onSelect: async () => {
+          try {
+            await toggleListDownload(source, downloaded, isVisible);
+          } catch (error) {
+            showMessage(error instanceof Error ? error.message : "No se pudo descargar la lista.");
+          }
+        },
+      },
+      {
+        label: "Añadir a la radio",
+        icon: <RadioIcon size={18} />,
+        onSelect: () => setActionSheet({
+          title: source.name,
+          subtitle: "Añadir entera a la radio",
+          items: [
+            { label: "A continuación", icon: <RadioIcon size={18} />, onSelect: () => addToRadio("next") },
+            { label: "Al final de la cola", icon: <ListMusicIcon size={18} />, onSelect: () => addToRadio("last") },
+            { label: "Al final, mezclada", icon: <ShuffleIcon size={18} />, onSelect: () => addToRadio("last", true) },
+          ],
+        }),
+      },
+    ];
+  };
+
   const openPlaylistActions = (playlist: MobilePlaylist) => {
     const commonItems: MobileActionItem[] = [
+      ...(preview && playlist.kind !== "recommendation" ? listActions({ id: playlist.id, type: playlist.kind, name: playlist.name, iconUrl: playlist.iconUrl }) : []),
       { label: "Compartir", icon: <Share2Icon size={18} />, onSelect: () => sharePlaylist(playlist) },
     ];
 
@@ -2097,13 +2240,13 @@ export default function MobilePage() {
         subtitle: "Playlist propia",
         items: [
           {
-            label: "Anadir canciones",
+            label: "Añadir canciones",
             detail: "Buscar en tu biblioteca",
             icon: <PlusIcon size={18} />,
             onSelect: () => {
               setQuery("");
               setTab("search");
-              showMessage("Busca una cancion para anadirla.");
+              showMessage("Busca una canción para añadirla.");
             },
           },
           ...commonItems,
@@ -2125,7 +2268,7 @@ export default function MobilePage() {
       ];
       setActionSheet({
         title: playlist.name,
-        subtitle: playlist.revelationEnabled ? "Album en Revelacion" : "Album",
+        subtitle: playlist.revelationEnabled ? "Álbum en Revelación" : "Álbum",
         items: albumItems,
       });
       return;
@@ -2134,7 +2277,7 @@ export default function MobilePage() {
     if (playlist.kind === "recommendation") {
       setActionSheet({
         title: playlist.name,
-        subtitle: "Seleccion semanal",
+        subtitle: "Selección semanal",
         items: commonItems,
       });
       return;
@@ -2188,12 +2331,12 @@ export default function MobilePage() {
           if (apiSong) void playSong(apiSong);
         }
       } },
-      { label: "Anadir a playlist", icon: <PlusIcon size={18} />, onSelect: () => openAddToPlaylistSheet(song) },
+      { label: "Añadir a playlist", icon: <PlusIcon size={18} />, onSelect: () => openAddToPlaylistSheet(song) },
       { label: "Compartir", icon: <Share2Icon size={18} />, onSelect: () => openSongShareSheet({ ...song, url: song.url || options?.track?.url || "" }) },
     ];
 
     if (!options?.fromPlaylist) {
-      items.splice(2, 0, { label: "Anadir a radio", icon: <RadioIcon size={18} />, onSelect: () => {
+      items.splice(2, 0, { label: "Añadir a radio", icon: <RadioIcon size={18} />, onSelect: () => {
         const apiSong = songs.find((entry) => entry.id === song.id) || (options?.track ? { ...options.track, id: song.id, url: options.track.url || "", createdAt: options.track.createdAt instanceof Date ? options.track.createdAt.toISOString() : options.track.createdAt } : null);
         if (apiSong) void addSongToRadio(apiSong);
       } });
@@ -2222,7 +2365,7 @@ export default function MobilePage() {
 
     setActionSheet({
       title: song.name,
-      subtitle: options?.fromPlaylist ? "Cancion en playlist" : "Cancion",
+      subtitle: options?.fromPlaylist ? "Canción en playlist" : "Canción",
       items,
     });
   };
@@ -2274,7 +2417,7 @@ export default function MobilePage() {
         {playlist.count} canciones
         {playlist.kind === "private" && playlist.visibility === "private" ? " · Privada" : ""}
         {playlist.kind === "global" && playlist.followed ? " · Siguiendo" : ""}
-        {playlist.kind === "album" && playlist.revelationEnabled ? " · Revelacion" : ""}
+        {playlist.kind === "album" && playlist.revelationEnabled ? " · Revelación" : ""}
         {playlist.kind === "album" && playlist.followed ? " · Siguiendo" : ""}
       </span>
     </button>
@@ -2305,13 +2448,15 @@ export default function MobilePage() {
         <article className="mobile-farreo__playlist-detail mobile-farreo__playlist-detail--standalone">
           <header ref={playlistHeroRef} className="mobile-farreo__playlist-hero">
             <div className="mobile-farreo__playlist-hero-backdrop" aria-hidden="true">
-              <SongArtwork src={selectedPlaylist.iconUrl} alt="" />
+              <SongArtwork src={selectedPlaylist.iconUrl || (preview ? selectedTracks.at(-1)?.iconUrl : null)} alt="" />
             </div>
             <button type="button" className="mobile-farreo__playlist-back" onClick={() => setTab("home")} aria-label="Volver a Home">
               <ArrowLeftIcon size={24} />
             </button>
             <div className="mobile-farreo__playlist-hero-content">
-              {selectedPlaylist.kind === "recommendation" ? (
+              {preview && !selectedPlaylist.iconUrl && selectedPlaylist.kind !== "recommendation" && selectedTracks.some((track) => track.iconUrl) ? (
+                <RecommendationArtwork songs={selectedTracks.filter((track) => track.iconUrl).slice(-4).reverse()} className="mobile-farreo__playlist-hero-art mobile-farreo__playlist-hero-art--recommendation" sizes="194px" />
+              ) : selectedPlaylist.kind === "recommendation" ? (
                 <RecommendationArtwork songs={selectedPlaylist.songs} className="mobile-farreo__playlist-hero-art mobile-farreo__playlist-hero-art--recommendation" sizes="194px" />
               ) : (
                 <SongArtwork src={selectedPlaylist.iconUrl} alt={selectedPlaylist.name} className={`mobile-farreo__playlist-hero-art ${selectedPlaylist.kind === "album" ? "mobile-farreo__playlist-hero-art--album" : ""}`} />
@@ -2320,9 +2465,9 @@ export default function MobilePage() {
                 <span className="mobile-farreo__eyebrow">{selectedPlaylist.kind === "private"
                   ? "Playlist propia"
                   : selectedPlaylist.kind === "album"
-                    ? selectedPlaylist.revelationEnabled ? "Album en Revelacion" : "Album"
-                    : selectedPlaylist.kind === "recommendation" ? "Seleccion semanal" : "Playlist global"}</span>
-                <h1>{selectedPlaylist.name}</h1>
+                    ? selectedPlaylist.revelationEnabled ? "Álbum en Revelación" : "Álbum"
+                    : selectedPlaylist.kind === "recommendation" ? "Selección semanal" : "Playlist global"}</span>
+                <h1 style={titleFit(selectedPlaylist.name)}>{selectedPlaylist.name}</h1>
                 <p>
                   {selectedPlaylist.count} canciones, {formatPlaylistDuration(selectedTracks)} · {selectedPlaylist.kind === "private"
                     ? selectedPlaylist.visibility === "public" ? "Pública" : "Privada"
@@ -2331,7 +2476,10 @@ export default function MobilePage() {
               </div>
             </div>
           </header>
-          <div className="mobile-farreo__detail-actions">
+          <div className={`mobile-farreo__detail-actions ${showPlaylistReturn ? "mobile-farreo__detail-actions--stuck" : ""}`}>
+            {preview && showPlaylistReturn && (
+              <button type="button" className="mobile-farreo__detail-name" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} aria-label={`${selectedPlaylist.name}. Volver arriba`}>{selectedPlaylist.name}</button>
+            )}
             <div className="mobile-farreo__detail-utilities">
               {showPlaylistReturn && (
                 <button
@@ -2351,11 +2499,11 @@ export default function MobilePage() {
                   onClick={() => {
                     setQuery("");
                     setTab("search");
-                    showMessage("Busca una cancion para anadirla.");
+                    showMessage("Busca una canción para añadirla.");
                   }}
                 >
                   <PlusIcon size={20} />
-                  <span>Anadir</span>
+                  <span>Añadir</span>
                 </button>
               )}
               <button
@@ -2386,6 +2534,14 @@ export default function MobilePage() {
                   <HeartIcon size={20} fill={selectedPlaylist.followed ? "currentColor" : "none"} />
                 </button>
               )}
+              {selectedPlaylist.kind !== "recommendation" && (
+                <DownloadButton
+                  compact
+                  source={{ id: selectedPlaylist.id, type: selectedPlaylist.kind, name: selectedPlaylist.name, iconUrl: selectedPlaylist.iconUrl }}
+                  tracks={selectedTracks}
+                  loading={loadingPlaylist}
+                />
+              )}
               <button type="button" className="mobile-farreo__detail-utility" onClick={() => openPlaylistActions(selectedPlaylist)} aria-label="Opciones de playlist">
                 <MoreVerticalIcon size={22} />
               </button>
@@ -2395,7 +2551,7 @@ export default function MobilePage() {
               className="mobile-farreo__round-button mobile-farreo__round-button--playlist-play"
               onClick={() => {
                 if (selectedTracks.length === 0) {
-                  showMessage(selectedPlaylist.kind === "album" ? "Descubre primero una pista del album." : "Esta playlist esta vacia.");
+                  showMessage(selectedPlaylist.kind === "album" ? "Descubre primero una pista del álbum." : "Esta playlist está vacía.");
                   return;
                 }
                 if (selectedPlaylistIsActive) {
@@ -2475,9 +2631,9 @@ export default function MobilePage() {
                         onClick={() => void playTracks(playbackTracks, source, Math.max(0, playbackIndex), { shuffle: false })}
                       >
                         <SongArtwork src={track.iconUrl} alt={track.name} className="mobile-farreo__song-art" />
-                        <span><strong>{isCurrentTrack && <AudioLinesIcon size={18} />} {track.name}</strong><small>{entry.song.firstListenPending ? "Primera escucha" : formatTime(track.duration)}</small></span>
+                        <span><strong>{isCurrentTrack && <AudioLinesIcon size={18} />} {track.name}</strong><small><DownloadedMark songId={track.id} />{entry.song.firstListenPending ? "Primera escucha" : formatTime(track.duration)}</small></span>
                       </button>
-                      <button type="button" className="mobile-farreo__row-menu" onClick={() => openSongActions({ id: track.id, name: track.name, url: track.url }, { fromPlaylist: true, track })} aria-label="Opciones de cancion"><MoreVerticalIcon size={22} /></button>
+                      <button type="button" className="mobile-farreo__row-menu" onClick={() => openSongActions({ id: track.id, name: track.name, url: track.url }, { fromPlaylist: true, track })} aria-label="Opciones de canción"><MoreVerticalIcon size={22} /></button>
                       {revealState && (
                         <span className="mobile-farreo__album-reveal-overlay" aria-hidden="true">
                           <span className="mobile-farreo__album-mystery-art"><Disc3Icon size={21} /></span>
@@ -2530,21 +2686,21 @@ export default function MobilePage() {
                       <SongArtwork src={track.iconUrl} alt={track.name} className="mobile-farreo__song-art" />
                       <span>
                         <strong>{isCurrentTrack && <AudioLinesIcon size={18} />} {track.name}</strong>
-                        <small>{formatTime(track.duration)}</small>
+                        <small><DownloadedMark songId={track.id} />{formatTime(track.duration)}</small>
                       </span>
                     </button>
                     <button
                       type="button"
                       className="mobile-farreo__row-menu"
                       onClick={() => openSongActions({ id: track.id, name: track.name, url: track.url }, { fromPlaylist: true, track })}
-                      aria-label="Opciones de cancion"
+                      aria-label="Opciones de canción"
                     >
                       <MoreVerticalIcon size={22} />
                     </button>
                   </article>
                 );
               })}
-              {selectedPlaylist.kind !== "album" && selectedTracks.length === 0 && <div className="mobile-farreo__empty">Esta playlist esta vacia.</div>}
+              {selectedPlaylist.kind !== "album" && selectedTracks.length === 0 && <div className="mobile-farreo__empty">Esta playlist está vacía.</div>}
               {selectedPlaylist.kind === "album" && selectedAlbum?.tracks.length === 0 && <div className="mobile-farreo__empty">Este album esta vacio.</div>}
               {(() => {
                 // Solo en las playlists propias del usuario.
@@ -2611,10 +2767,47 @@ export default function MobilePage() {
         await prepareNewAccount(await signInWithPopup(auth, new GoogleAuthProvider()));
       }
     } catch (error) {
-      showMessage(error instanceof Error ? error.message : "No se pudo iniciar sesion con Google.");
+      showMessage(error instanceof Error ? error.message : "No se pudo iniciar sesión con Google.");
     } finally {
       setLoginLoading(false);
     }
+  };
+
+  const timelineProps = {
+    onPointerDown: beginTimelineGesture,
+    onPointerMove: moveTimelineGesture,
+    onPointerUp: finishTimelineGesture,
+    onPointerCancel: () => {
+      timelineGestureRef.current = null;
+      timelineSuppressSeekUntilRef.current = Date.now() + 300;
+    },
+    onChange: (event: ReactChangeEvent<HTMLInputElement>) => {
+      const position = Number(event.target.value);
+      if (timelineGestureRef.current) {
+        timelineGestureRef.current.pendingPosition = position;
+        return;
+      }
+      if (Date.now() < timelineSuppressSeekUntilRef.current) return;
+      void seekMobileTrack(position);
+    },
+  };
+  const pitchProps = {
+    onPointerDown: beginPitchGesture,
+    onPointerMove: movePitchGesture,
+    onPointerUp: (event: ReactPointerEvent<HTMLInputElement>) => void finishPitchGesture(event),
+    onPointerCancel: () => {
+      pitchGestureRef.current = null;
+      setPitchPreview(null);
+    },
+    onChange: (event: ReactChangeEvent<HTMLInputElement>) => {
+      const pitch = Number(event.target.value);
+      if (pitchGestureRef.current) {
+        pitchGestureRef.current.pendingPitch = pitch;
+        setPitchPreview(pitch);
+        return;
+      }
+      void setMobilePitch(pitch);
+    },
   };
 
   const renderAdvancedArtwork = () => {
@@ -2646,6 +2839,35 @@ export default function MobilePage() {
       <SongArtwork src={activeTrack.iconUrl} alt={activeTrack.name} className="mobile-farreo__sheet-art" sizes="92vw" eager />
     );
   };
+
+  const songDetails = activeTrack && (
+    <>
+      <div className="mobile-farreo__info-grid">
+        <div>
+          <span>Duración</span>
+          <strong>{formatTime(currentDuration)}</strong>
+        </div>
+        <div>
+          <span>Añadida a Farreo</span>
+          <strong>{formatDate(activeTrack.createdAt || activeTrack.addedAt)}</strong>
+        </div>
+      </div>
+      <SongDiscoverySections
+        track={activeTrack}
+        variant="mobile"
+        onPlaySong={(song) => void playSong(song)}
+        onMobileSongActions={(song) => openSongActions(song)}
+        onMobileAlbumActions={(album) => {
+          const card = allAlbumCards.find(item => item.id === album.id);
+          if (card) openPlaylistActions(card);
+        }}
+        onOpenMobileAlbum={(album) => {
+          const card = allAlbumCards.find(item => item.id === album.id);
+          if (card) void loadPlaylist(card);
+        }}
+      />
+    </>
+  );
 
   const sessionLoading = Boolean(user && loadedSessionUserId !== user.uid);
   if (!authReady || sessionLoading) {
@@ -2684,7 +2906,30 @@ export default function MobilePage() {
       )}
       {message && <div className="mobile-farreo__toast">{message}</div>}
 
-      {tab === "home" && (
+      {tab === "home" && preview && (
+        <MobileHome
+          data={recommendations}
+          songs={songs}
+          ready={!hiddenLoading}
+          isVisible={isVisible}
+          albums={albums}
+          own={libraryPlaylists}
+          globals={allGlobalCards}
+          albumCards={allAlbumCards}
+          player={homePlayer}
+          playback={playback}
+          signedIn={Boolean(user)}
+          viewer={user?.uid ?? null}
+          onOpen={openTarget}
+          onOpenList={(list) => { const card = cardOf(list); if (card) void loadPlaylist(card); }}
+          onCreate={() => openPlaylistEditor("create")}
+          onSignIn={() => setTab("account")}
+          songProps={(track) => holdProps(() => openSongActions({ id: track.id, name: track.name, url: track.url }, { track }))}
+          listProps={(list) => holdProps(() => { const card = cardOf(list); if (card) openPlaylistActions(card); })}
+        />
+      )}
+
+      {tab === "home" && !preview && (
         <section className="mobile-farreo__section">
           <div className="mobile-farreo__section-title mobile-farreo__section-title--library">
             <HomeIcon size={18} />
@@ -2767,11 +3012,11 @@ export default function MobilePage() {
                           {isCurrentDaily && activeIsPlaying ? <PauseIcon size={17} fill="currentColor" /> : <PlayIcon size={17} fill="currentColor" />}
                         </span>
                       </span>
-                      <span className="mobile-farreo__recommendation-copy"><strong>Cancion del dia</strong><small>{song.name}</small></span>
+                      <span className="mobile-farreo__recommendation-copy"><strong>Canción del día</strong><small>{song.name}</small></span>
                       {concealedDaily && (
                         <span className="mobile-farreo__recommendation-reveal" aria-hidden="true">
                           <Disc3Icon size={19} />
-                          <span><strong>Cancion del dia</strong><small>{dailyRecommendationRevealing ? "Revelando..." : "Toca para descubrirla"}</small></span>
+                          <span><strong>Canción del día</strong><small>{dailyRecommendationRevealing ? "Revelando..." : "Toca para descubrirla"}</small></span>
                           <span className="mobile-farreo__recommendation-reveal-particles"><i /><i /><i /><i /></span>
                         </span>
                       )}
@@ -2786,7 +3031,7 @@ export default function MobilePage() {
                     onClick={() => void loadPlaylist(toMobileRecommendation(weekly))}
                     {...longPressProps(() => setActionSheet({
                       title: weekly.name,
-                      subtitle: "Seleccion semanal",
+                      subtitle: "Selección semanal",
                       items: [{ label: "Compartir", icon: <Share2Icon size={18} />, onSelect: () => shareUrl(`${window.location.origin}${recommendationHref(weekly.shareToken)}`, weekly.name) }],
                     }))}
                   >
@@ -2840,7 +3085,7 @@ export default function MobilePage() {
             <>
               <div className="mobile-farreo__section-title mobile-farreo__section-title--spaced">
                 <Disc3Icon size={18} />
-                <h2>Albumes</h2>
+                <h2>Álbumes</h2>
               </div>
               <div className="mobile-farreo__global-carousel mobile-farreo__album-carousel" aria-label="Albumes">
                 {allAlbumCards.map((album) => (
@@ -2879,12 +3124,13 @@ export default function MobilePage() {
 
       {tab === "search" && (
         <section className="mobile-farreo__section">
+          {preview && <h1 className="mobile-farreo__page-title">Buscar</h1>}
           <label className="mobile-farreo__search">
             <SearchIcon size={19} />
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar canciones..."
+              placeholder={preview ? "Canciones, playlists y álbumes" : "Buscar canciones..."}
             />
           </label>
           <YouTubeSongImport
@@ -2903,6 +3149,13 @@ export default function MobilePage() {
               });
             }}
           />
+          {matchingLists.length > 0 && (
+            <div className="mobile-farreo__global-carousel" aria-label="Playlists y álbumes encontrados">
+              {matchingLists.map((playlist) => (
+                <div key={`search-${playlist.kind}-${playlist.id}`} className="mobile-farreo__global-slide">{renderPlaylistCard(playlist)}</div>
+              ))}
+            </div>
+          )}
           {hiddenLoading ? (
             <div className="mobile-farreo__empty">Preparando busqueda...</div>
           ) : (
@@ -2936,14 +3189,14 @@ export default function MobilePage() {
                       type="button"
                       className="mobile-farreo__row-menu"
                       onClick={() => openSongActions(song)}
-                      aria-label="Opciones de cancion"
+                      aria-label="Opciones de canción"
                     >
                       <MoreHorizontalIcon size={20} />
                     </button>
                   </article>
                 );
               })}
-              {searchedSongs.length === 0 && <div className="mobile-farreo__empty">No hay resultados.</div>}
+              {searchedSongs.length === 0 && <div className="mobile-farreo__empty">{matchingLists.length > 0 ? "No hay canciones con ese nombre." : "No hay resultados."}</div>}
               {searchedSongs.length < matchingSongs.length && (
                 <button
                   type="button"
@@ -2958,12 +3211,28 @@ export default function MobilePage() {
         </section>
       )}
 
-      {tab === "radio" && (
+      {tab === "radio" && preview && (
+        <MobileRadio
+          state={displayedRadioState}
+          isVisible={(id) => !hiddenLoading && isVisible(id)}
+          onState={setRadioPreviewState}
+          onMessage={showMessage}
+          openSheet={setActionSheet}
+          listening={inRadio}
+          onJoin={() => void enterRadio()}
+          onToggle={() => void toggleRadioPlayback()}
+          onOpenPlayer={openAdvancedPlayer}
+          songs={hiddenLoading ? [] : visibleSongs}
+          lists={[...privatePlaylists.map(toMobilePrivatePlaylist), ...allGlobalCards, ...allAlbumCards].filter((list) => list.kind !== "recommendation")}
+        />
+      )}
+
+      {tab === "radio" && !preview && (
         <section className="mobile-farreo__section">
           <article className="mobile-farreo__radio-card">
-            <span className="mobile-farreo__eyebrow">Estacion sincronizada</span>
-            <h2>{displayedRadioState?.currentItem?.song.name || "Radio vacia"}</h2>
-            <p>{displayedRadioState?.currentItem?.source.name || "Cualquiera puede anadir canciones a la cola."}</p>
+            <span className="mobile-farreo__eyebrow">Estación sincronizada</span>
+            <h2>{displayedRadioState?.currentItem?.song.name || "Radio vacía"}</h2>
+            <p>{displayedRadioState?.currentItem?.source.name || "Cualquiera puede añadir canciones a la cola."}</p>
             <div className="mobile-farreo__radio-progress">
               <span>{formatTime(liveRadioPosition)}</span>
               <div><span style={{ width: `${displayedRadioState?.currentItem?.song.duration ? (liveRadioPosition / displayedRadioState.currentItem.song.duration) * 100 : 0}%` }} /></div>
@@ -2983,7 +3252,7 @@ export default function MobilePage() {
           </article>
           <button type="button" className="mobile-farreo__radio-search-link" onClick={() => setTab("search")}>
             <SearchIcon size={18} />
-            Buscar canciones para anadir
+            Buscar canciones para añadir
           </button>
           <div className="mobile-farreo__section-title">
             <ListMusicIcon size={18} />
@@ -3002,13 +3271,14 @@ export default function MobilePage() {
                 </div>
               );
             })}
-            {(!displayedRadioState?.queue || displayedRadioState.queue.length === 0) && <div className="mobile-farreo__empty">La cola esta vacia.</div>}
+            {(!displayedRadioState?.queue || displayedRadioState.queue.length === 0) && <div className="mobile-farreo__empty">La cola está vacía.</div>}
           </div>
         </section>
       )}
 
       {tab === "account" && (
         <section className="mobile-farreo__section mobile-farreo__section--account">
+          {preview && <h1 className="mobile-farreo__page-title">Cuenta</h1>}
           <article className="mobile-farreo__account-card">
             {user && profileAvatar ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -3017,7 +3287,7 @@ export default function MobilePage() {
               <span><UserIcon size={28} /></span>
             )}
             <div>
-              <h2>{user?.displayName || user?.email || "Sin sesion"}</h2>
+              <h2>{user?.displayName || user?.email || "Sin sesión"}</h2>
               <p>{user?.email || "Correo no disponible"}</p>
             </div>
           </article>
@@ -3025,7 +3295,7 @@ export default function MobilePage() {
           {/* Recarga completa a proposito: /offline funciona sin red y fuera del shell. */}
           <a href="/offline" className="mobile-farreo__account-action">
             <WifiOffIcon size={18} />
-            Musica sin conexion
+            Música sin conexión
           </a>
           {user ? (
             <>
@@ -3058,20 +3328,34 @@ export default function MobilePage() {
               </article>
               <button type="button" className="mobile-farreo__account-action" onClick={() => auth && void signOut(auth)}>
                 <LogOutIcon size={18} />
-                Cerrar sesion
+                Cerrar sesión
               </button>
             </>
           ) : (
             <button type="button" className="mobile-farreo__account-action" onClick={() => void loginWithGoogle()} disabled={loginLoading}>
               <LogInIcon size={18} />
-              {loginLoading ? "Abriendo Google..." : "Iniciar sesion con Google"}
+              {loginLoading ? "Abriendo Google..." : "Iniciar sesión con Google"}
             </button>
           )}
           {apkVersion && <small className="mobile-farreo__apk-version">Farreo v{apkVersion}</small>}
         </section>
       )}
 
-      {activeTrack && (
+      {preview && (
+        <MobileDock
+          tab={tab}
+          onTab={(next) => {
+            if (next === tab) window.scrollTo({ top: 0, behavior: "smooth" });
+            else if (next === "playlist" && selectedPlaylist) void loadPlaylist(selectedPlaylist, false);
+            else setTab(next);
+          }}
+          list={selectedPlaylist?.kind ?? null}
+          playback={playback}
+          onOpenPlayer={openAdvancedPlayer}
+        />
+      )}
+
+      {activeTrack && !preview && (
         <MobileMiniPlayer
           key={`${nativeAvailable ? "native" : "web"}-${activeTrack.id}`}
           track={activeTrack}
@@ -3105,6 +3389,26 @@ export default function MobilePage() {
             onPointerCancelCapture={finishPlayerGesture}
             onClickCapture={guardPlayerClick}
           >
+            {preview ? (
+              <MobilePlayer
+                playback={playback}
+                open={playerOpen}
+                onClose={closeAdvancedPlayer}
+                onMenu={() => openSongActions({ id: activeTrack.id, name: activeTrack.name, url: activeTrack.url }, { track: activeTrack })}
+                onSeek={(position) => void seekMobileTrack(position)}
+                seekProps={timelineProps}
+                pitch={displayedPitch}
+                pitchLocked={activePitchLocked}
+                randomPitch={activeAutoRandomPitch}
+                onRandomPitch={() => void toggleMobileRandomPitch()}
+                onResetPitch={() => void resetMobilePitch()}
+                pitchProps={pitchProps}
+                shuffle={activeShuffle}
+                onShuffle={() => void setMobileShuffle()}
+              >
+                {songDetails}
+              </MobilePlayer>
+            ) : <>
             <div
               className="mobile-farreo__sheet-dismiss-zone"
               onPointerDown={beginSheetDismiss}
@@ -3126,7 +3430,7 @@ export default function MobilePage() {
             <div className="mobile-farreo__sheet-title-row">
               <div>
                 <h2>{activeTrack.name}</h2>
-                <p>{activeSource?.name || "Cancion suelta"}</p>
+                <p>{activeSource?.name || "Canción suelta"}</p>
               </div>
               <button type="button" onClick={() => openSongShareSheet({ id: activeTrack.id, name: activeTrack.name, url: activeTrack.url })} title="Compartir">
                 <Share2Icon size={20} />
@@ -3139,22 +3443,7 @@ export default function MobilePage() {
                 min={0}
                 max={currentDuration || 0}
                 value={Math.min(activeCurrentTime, currentDuration || activeCurrentTime)}
-                onPointerDown={beginTimelineGesture}
-                onPointerMove={moveTimelineGesture}
-                onPointerUp={finishTimelineGesture}
-                onPointerCancel={() => {
-                  timelineGestureRef.current = null;
-                  timelineSuppressSeekUntilRef.current = Date.now() + 300;
-                }}
-                onChange={(event) => {
-                  const position = Number(event.target.value);
-                  if (timelineGestureRef.current) {
-                    timelineGestureRef.current.pendingPosition = position;
-                    return;
-                  }
-                  if (Date.now() < timelineSuppressSeekUntilRef.current) return;
-                  void seekMobileTrack(position);
-                }}
+                {...timelineProps}
               />
               <span>{formatTime(currentDuration)}</span>
             </div>
@@ -3204,22 +3493,7 @@ export default function MobilePage() {
                   step={0.01}
                   value={displayedPitch}
                   disabled={activePitchLocked}
-                  onPointerDown={beginPitchGesture}
-                  onPointerMove={movePitchGesture}
-                  onPointerUp={(event) => void finishPitchGesture(event)}
-                  onPointerCancel={() => {
-                    pitchGestureRef.current = null;
-                    setPitchPreview(null);
-                  }}
-                  onChange={(event) => {
-                    const pitch = Number(event.target.value);
-                    if (pitchGestureRef.current) {
-                      pitchGestureRef.current.pendingPitch = pitch;
-                      setPitchPreview(pitch);
-                      return;
-                    }
-                    void setMobilePitch(pitch);
-                  }}
+                  {...pitchProps}
                 />
               </div>
             </div>
@@ -3246,7 +3520,7 @@ export default function MobilePage() {
                         <span>{formatTime(cue.start)}</span>
                         <strong>
                           {active && cue.words?.length ? (
-                            <LyricWords text={cue.text} words={cue.words} time={activeCurrentTime} playing={activeIsPlaying} rate={activePitch} />
+                            <LyricWords text={cue.text} words={cue.words} time={heardTime} playing={activeIsPlaying} rate={activePitch} />
                           ) : (
                             cue.text
                           )}
@@ -3260,42 +3534,20 @@ export default function MobilePage() {
               ) : lyricsOpen ? (
                 <div className="mobile-farreo__empty">
                   <LockIcon size={18} />
-                  <span>Esta cancion no tiene lyrics disponibles.</span>
+                  <span>Esta canción no tiene lyrics disponibles.</span>
                 </div>
               ) : (
                 <p className="mobile-farreo__lyrics-preview">
                   {activeLyric?.state === "active" && activeLyric.words?.length ? (
-                    <LyricWords key={activeLyric.id} text={activeLyric.text} words={activeLyric.words} time={activeCurrentTime} playing={activeIsPlaying} rate={activePitch} />
+                    <LyricWords key={activeLyric.id} text={activeLyric.text} words={activeLyric.words} time={heardTime} playing={activeIsPlaying} rate={activePitch} />
                   ) : (
                     activeLyric?.text || (lyricCues.length > 0 || activeTrack.staticLyrics ? "Lyrics disponibles" : "Sin lyrics disponibles")
                   )}
                 </p>
               )}
             </article>
-            <div className="mobile-farreo__info-grid">
-              <div>
-                <span>Duracion</span>
-                <strong>{formatTime(currentDuration)}</strong>
-              </div>
-              <div>
-                <span>Anadida a Farreo</span>
-                <strong>{formatDate(activeTrack.createdAt || activeTrack.addedAt)}</strong>
-              </div>
-            </div>
-            <SongDiscoverySections
-              track={activeTrack}
-              variant="mobile"
-              onPlaySong={(song) => void playSong(song)}
-              onMobileSongActions={(song) => openSongActions(song)}
-              onMobileAlbumActions={(album) => {
-                const card = allAlbumCards.find(item => item.id === album.id);
-                if (card) openPlaylistActions(card);
-              }}
-              onOpenMobileAlbum={(album) => {
-                const card = allAlbumCards.find(item => item.id === album.id);
-                if (card) void loadPlaylist(card);
-              }}
-            />
+            {songDetails}
+            </>}
           </section>
         </div>
       )}
@@ -3443,7 +3695,7 @@ export default function MobilePage() {
         </div>
       )}
 
-      <nav className={`mobile-farreo__tabs ${selectedPlaylist ? "" : "mobile-farreo__tabs--no-playlist"}`} aria-label="Navegacion movil">
+      {!preview && <nav className={`mobile-farreo__tabs ${selectedPlaylist ? "" : "mobile-farreo__tabs--no-playlist"}`} aria-label="Navegación móvil">
         <button type="button" className={tab === "radio" ? "mobile-farreo__tab mobile-farreo__tab--radio mobile-farreo__tab--active" : "mobile-farreo__tab mobile-farreo__tab--radio"} onClick={() => setTab("radio")}>
           <RadioIcon size={20} />
           <span>Radio</span>
@@ -3451,7 +3703,7 @@ export default function MobilePage() {
         {selectedPlaylist && (
           <button type="button" className={tab === "playlist" ? "mobile-farreo__tab mobile-farreo__tab--playlist mobile-farreo__tab--active" : "mobile-farreo__tab mobile-farreo__tab--playlist"} onClick={() => void loadPlaylist(selectedPlaylist, false)}>
             {selectedPlaylist.kind === "album" ? <Disc3Icon size={20} /> : <ListMusicIcon size={20} />}
-            <span>{selectedPlaylist.kind === "album" ? "Album" : "Playlist"}</span>
+            <span>{selectedPlaylist.kind === "album" ? "Álbum" : "Playlist"}</span>
           </button>
         )}
         <button type="button" className={tab === "home" ? "mobile-farreo__home-tab mobile-farreo__home-tab--active" : "mobile-farreo__home-tab"} onClick={() => setTab("home")}>
@@ -3466,7 +3718,7 @@ export default function MobilePage() {
           <UserIcon size={20} />
           <span>Cuenta</span>
         </button>
-      </nav>
+      </nav>}
     </div>
   );
 }

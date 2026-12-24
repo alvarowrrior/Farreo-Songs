@@ -1,0 +1,206 @@
+// Las medidas van en --u (1 % de la página con el panel abierto): abrirlo no cambia el texto.
+.albums {
+  display: grid;
+  gap: 14px;
+  :where(h2, p, ol) { margin: 0; padding: 0; }
+  :where(button) { font: inherit; }
+}
+.album {
+  --cover: clamp(180px, 17vw, 268px);
+  // Lo que le queda al título con el panel abierto: la banda menos portada, botones y márgenes.
+  --head: calc(var(--u) * 91 - var(--cover) - 200px - 8.4vw);
+  position: relative;
+  display: grid;
+  grid-template: "cover head actions" auto "cover box box" 1fr / auto minmax(0, 1fr) auto;
+  gap: 18px clamp(18px, 2.4vw, 36px);
+  overflow: hidden;
+  isolation: isolate;
+  padding: clamp(18px, 1.8vw, 28px);
+  border-radius: 14px;
+  background: #1b1b20;
+  color: #fff;
+}
+.glow {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  --glow-base: #26262d;
+  --glow-filter: blur(60px) saturate(1.9);
+  &::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8, 8, 10, 0.3), rgba(8, 8, 10, 0.62)); }
+}
+.cover {
+  grid-area: cover;
+  width: var(--cover);
+  a, button { display: block; width: 100%; aspect-ratio: 1; overflow: hidden; padding: 0; border: 0; border-radius: 6px; background: #232329; box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45); }
+  a > *, button > * { width: 100%; height: 100%; border-radius: 0; object-fit: cover; }
+}
+.head {
+  grid-area: head;
+  min-width: 0;
+  p { color: rgba(255, 255, 255, 0.84); font-size: 1rem; font-weight: 600; }
+  p strong { color: #fff; font-weight: 800; }
+  h2 {
+    margin: 8px 0 10px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    padding-bottom: 0.06em;
+    max-width: var(--head);
+    // El último término reparte el nombre en dos líneas con holgura.
+    font-size: clamp(1.7rem, min(var(--u) * 5.4, var(--head) / (var(--word) * 0.62), var(--head) * 3 / var(--chars)), 4.4rem);
+    font-weight: 900;
+    letter-spacing: -0.045em;
+    line-height: 0.98;
+    overflow-wrap: anywhere;
+  }
+}
+.actions {
+  grid-area: actions;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  button, .link {
+    height: 48px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 0 22px;
+    border: 0;
+    border-radius: 99px;
+    background: #fff;
+    color: #0e0e10;
+    font-size: 0.95rem;
+    font-weight: 750;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 160ms ease;
+    &:hover { background: #1ed760; }
+    &:disabled { cursor: default; opacity: 0.7; background: #fff; }
+  }
+  .link, button[data-second] { background: rgba(255, 255, 255, 0.16); color: #fff; &:hover { background: rgba(255, 255, 255, 0.26); } }
+}
+
+// ---------- La caja de fundas ----------
+// Cada hueco se reparte el ancho y la funda asoma por encima del siguiente: de una a
+// cuarenta canciones, siempre caben en una fila. La última necesita su ancho entero.
+.box {
+  --size: clamp(104px, 9.6vw, 148px);
+  grid-area: box;
+  align-self: end;
+  min-width: 0;
+  display: flex;
+  height: calc(var(--size) + 26px);
+  padding-top: 22px;
+  list-style: none;
+  li {
+    position: relative;
+    container-type: inline-size; // el número se ajusta a lo que asoma la funda
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: calc(var(--size) + 10px);
+    height: var(--size);
+    transition: flex-grow 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    &:last-child { flex: 0 0 var(--size); }
+  }
+  button {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: var(--size);
+    height: var(--size);
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: #fff;
+    cursor: pointer;
+    transform-style: preserve-3d;
+    perspective: 700px;
+    transition: transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    &:disabled { cursor: default; }
+  }
+  li:hover button:not(:disabled), button:focus-visible, li[data-current] button { transform: translateY(-14px); }
+  li[data-fresh] { flex: 0 0 calc(var(--size) + 18px); max-width: none; button { transform: translateY(-14px); } }
+}
+.seal, .face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 5px;
+  box-shadow: -10px 0 26px rgba(0, 0, 0, 0.42);
+  > :first-child { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 0; object-fit: cover; }
+}
+// Precintada: la portada del álbum a oscuras, con su número.
+.seal {
+  background: linear-gradient(140deg, #34343d, #1b1b21);
+  box-shadow: -10px 0 26px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  > :first-child { opacity: 0.5; filter: brightness(0.5) saturate(1.3) blur(3px); }
+  > :global(.song-artwork--fallback) { display: none; }
+  b { position: absolute; top: 9px; left: min(11px, 15cqi); font-size: min(1.7rem, 58cqi); font-weight: 900; letter-spacing: -0.05em; line-height: 1; }
+  small { position: absolute; bottom: 10px; left: 11px; display: flex; align-items: center; gap: 5px; opacity: calc((100cqi - 60px) / 1px); font-size: 0.76rem; font-weight: 700; white-space: nowrap; }
+}
+.box li[data-state="mystery"] {
+  // Un brillo recorre las que esperan.
+  .seal::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, 0.34) 50%, transparent 62%) 130% 0 / 260% 100% no-repeat;
+    animation: glint 5.5s ease-in-out infinite;
+  }
+  &:nth-child(3n + 2) .seal::after { animation-delay: 0.5s; }
+  &:nth-child(3n) .seal::after { animation-delay: 1s; }
+  &:hover b { transform: scale(1.12); transform-origin: 0 0; }
+}
+.box li[data-state="scheduled"] .seal { > :first-child { filter: grayscale(1) brightness(0.35); } b { opacity: 0.55; } }
+.box li[data-busy] .seal { animation: tremble 90ms linear infinite alternate; }
+.face {
+  background: #232329;
+  small { position: absolute; inset: auto 0 0; padding: 26px 9px 8px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.88)); font-size: 0.78rem; font-weight: 750; line-height: 1.2; text-align: left; overflow-wrap: anywhere; opacity: 0; transition: opacity 160ms ease; }
+}
+.box li:is(:hover, :focus-within, [data-fresh], [data-current]) .face small { opacity: 1; }
+.box li[data-current] .face { box-shadow: 0 0 0 3px #1ed760, -10px 0 26px rgba(0, 0, 0, 0.42); }
+.box li[data-fresh] {
+  .seal { animation: open-seal 700ms cubic-bezier(0.5, 0, 0.7, 0.4) both; backface-visibility: hidden; }
+  .face { animation: open-face 700ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 300ms both; }
+}
+@keyframes glint { 0%, 55% { background-position: 130% 0; } 85%, 100% { background-position: -40% 0; } }
+@keyframes tremble { from { transform: rotate(-1.4deg); } to { transform: rotate(1.4deg); } }
+@keyframes open-seal { to { transform: rotateY(-90deg); opacity: 0; } }
+@keyframes open-face { from { transform: rotateY(90deg) scale(0.9); filter: brightness(2.6); } }
+
+.album[data-empty] {
+  grid-template: "cover head actions" auto / auto minmax(0, 1fr) auto;
+  align-items: center;
+  .cover { width: clamp(110px, 10vw, 150px); }
+}
+
+// ---------- Con poco sitio ----------
+@media (max-width: 767px) {
+  .album, .album[data-empty] {
+    grid-template: "cover head" auto "actions actions" auto "box box" auto / auto minmax(0, 1fr);
+    gap: 16px;
+    padding: 16px;
+    align-items: center;
+  }
+  .cover, .album[data-empty] .cover { width: 30vw; }
+  .head { p { font-size: 0.9rem; } h2 { max-width: none; margin: 5px 0 7px; font-size: clamp(1.4rem, min(8vw, 76vw / var(--word)), 2.4rem); } }
+  .actions { button, .link { padding: 0 16px; } }
+  // Aquí no hay ratón que las levante: la caja se pasa con el dedo.
+  .box {
+    --size: 30vw;
+    margin: 0 -16px;
+    padding: 18px 16px 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    li, li:last-child, li[data-fresh] { flex: 0 0 calc(var(--size) * 0.62); max-width: none; }
+    li:last-child { flex-basis: var(--size); }
+    li[data-fresh] { flex-basis: calc(var(--size) + 10px); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .box li[data-state="mystery"] .seal::after, .box li[data-busy] .seal, .box li[data-fresh] :is(.seal, .face) { animation-duration: 1ms; animation-iteration-count: 1; }
+}

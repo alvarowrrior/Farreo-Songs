@@ -8,8 +8,11 @@ import { MUSIC_API_URL, calibrateRadioClock, getLiveRadioPosition, getMediaUrl, 
 import { computeCurrentLyric, parseLyrics, type CurrentLyric } from "@/lib/lyrics";
 import LyricWords from "@/components/LyricWords";
 import { lastAtOrBefore, useLyricClock } from "@/lib/lyricClock";
+import { useLyricOffset } from "@/lib/lyricSync";
+import { cancelFade, fadeOutAndPause, isAudible, isFadingOut, playWithFadeIn, setChosenVolume } from "@/lib/audioFade";
 import { useSongBeats } from "@/lib/songBeats";
 import SongArtwork from "@/components/SongArtwork";
+import CoverGlow from "@/components/preview/CoverGlow";
 import staticLyricsStyles from "./StaticLyricsPopover.module.scss";
 import { claimAlbumFirstPlay } from "@/lib/albums";
 import { recordSongListened } from "@/lib/listeningHistory";
@@ -17,6 +20,10 @@ import { trackPlayback } from "@/lib/listeningEvents";
 import { notifyYoutubeVideoSeek, prepareYoutubeVideoStart } from "@/lib/youtubeVideoStartCoordinator";
 import { prepareAdvancedCoverBeforeAudio, shouldPrepareAdvancedCover } from "@/lib/advancedCoverStartPreparation";
 import { getYoutubeVideoWaitForReady } from "@/lib/youtubeVideoBackgroundPreference";
+import { playableUrl, useDownloadsReady } from "@/lib/downloads";
+import QueueToggle from "@/components/preview/QueueToggle";
+import { notePick } from "@/lib/playPicks";
+import { usePreview } from "@/lib/preview";
 import { ritmoOwnsKeyboard } from "@/lib/ritmo/launch";
 import { useRitmoPhone } from "@/lib/ritmo/touch";
 import { markActiveAudioPlaying, markAudioFirstTransition, markQueuedAudioPrepared, resetActiveAudioPlaying, resetQueuedAudioPrepared } from "@/lib/queueMediaPreload";
@@ -124,6 +131,8 @@ interface MusicPlayerTimeContextValue {
   currentTime: number;
   visualCurrentTime: number;
   currentLyric: CurrentLyric | null;
+  /** Segundos que sumar al tiempo para saber que se esta oyendo (lib/lyricSync.ts). */
+  lyricOffset: number;
 }
 
 const MusicPlayerContext = createContext<MusicPlayerContextValue | null>(null);
@@ -380,14 +389,14 @@ export function LyricsDisplay({ lyric, visible, time, playing = false, rate = 1,
 
 export function MusicLyricsBar() {
   const { currentTrack, hasCurrentLyrics, lyricsEnabled, isPlaying, playbackPitch } = useMusicPlayer();
-  const { currentLyric, currentTime } = useMusicPlayerTime();
+  const { currentLyric, currentTime, lyricOffset } = useMusicPlayerTime();
   const songBeats = useSongBeats(currentTrack?.id, lyricsEnabled && hasCurrentLyrics);
   const [staticLyricsOpen, setStaticLyricsOpen] = useState(false);
   const trackId = currentTrack?.id;
   useEffect(() => { setStaticLyricsOpen(false); }, [trackId]);
   if (!lyricsEnabled) return null;
   if (hasCurrentLyrics) {
-    return <LyricsDisplay lyric={currentLyric} visible time={currentTime} playing={isPlaying} rate={playbackPitch} beats={songBeats} />;
+    return <LyricsDisplay lyric={currentLyric} visible time={currentTime + lyricOffset} playing={isPlaying} rate={playbackPitch} beats={songBeats} />;
   }
   if (!currentTrack?.staticLyrics) return null;
   return (
@@ -449,6 +458,7 @@ export function PlayerProgressBar() {
 
 export default function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const downloadsReady = useDownloadsReady();
   const isMobileRoute = pathname.startsWith("/mobile");
   const playerStorageKey = isMobileRoute ? `${STORAGE_KEY}-mobile` : STORAGE_KEY;
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -513,6 +523,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     lyricsEnabled: boolean;
   } | null>(null);
   const volumeRef = useRef(0.8);
+  const chosenVolume = () => volumeRef.current;
   const lastNonZeroVolumeRef = useRef(0.8);
   const playerModeRef = useRef<"local" | "radio">("local");
   const radioStateRef = useRef<RadioState | null>(null);
@@ -599,9 +610,81 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
   const hasCurrentLyrics = lyricCues.length > 0;
   // Experimental: si la cancion tiene chart de Ritmo, la barra de letras late al ritmo.
   const songBeats = useSongBeats(currentTrack?.id, lyricsEnabled && hasCurrentLyrics);
+  /** El sonido del elemento activo pasando por Web Audio (visualizador y ajuste de la letra). */
+  const getAudioAnalysis = useCallback(() => {
+    if (typeof window === "undefined") return null;
+
+    const audio = activeIdRef.current === "a" ? elARef.current : elBRef.current;
+    if (!audio || audio.paused || audio.readyState < 2 || audioAnalysisUnavailableRef.current.has(audio)) {
+      return null;
+    }
+
+    // iOS/iPadOS: NO enrutar el <audio> por Web Audio. En WebKit,
+    // createMediaElementSource saca el sonido del reproductor nativo y lo pasa
+    // por un "tap" hacia el AudioContext; con playbackRate != 1 (pitch de
+    // Farreo) ese puente se queda sin muestras periodicamente y se oyen
+    // microcortes cada uno o pocos segundos. Ademas la conexion es permanente
+    // para ese elemento. Sin datos, el visualizador simplemente queda plano.
+    // Se comprueba antes de crear el AudioContext, que ya altera la sesion de
+    // audio en iOS. Android/escritorio (Chromium) no tienen este problema.
+    if (isAppleMobileWebKit()) return null;
+
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+
+    let context = audioContextRef.current;
+    if (!context) {
+      context = new AudioCtx();
+      audioContextRef.current = context;
+    }
+
+    if (context.state === "suspended") {
+      void context.resume().catch(() => undefined);
+      return null;
+    }
+
+    if (context.state === "closed") {
+      return null;
+    }
+
+    let connection = audioAnalysisConnectionsRef.current.get(audio);
+    if (!connection) {
+      try {
+        const source = context.createMediaElementSource(audio);
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.72;
+        source.connect(analyser);
+        analyser.connect(context.destination);
+        connection = {
+          source,
+          analyser,
+          data: new Uint8Array(analyser.frequencyBinCount),
+        };
+        audioAnalysisConnectionsRef.current.set(audio, connection);
+      } catch {
+        audioAnalysisUnavailableRef.current.add(audio);
+        return null;
+      }
+    }
+
+    return { ...connection, context };
+  }, []);
+
+  // Tras un salto, el navegador se equivoca de segundo: la letra sigue a lo que suena.
+  const lyricSync = useLyricOffset({
+    audioRef,
+    // En el movil no se enruta el sonido solo por esto: con la pantalla bloqueada el
+    // sistema suspende Web Audio y se quedaria mudo. Solo se usa si ya estaba puesto.
+    tap: (audio) => (isYoutubeProxyTrack(currentTrack) || (isMobileRoute && !audioAnalysisConnectionsRef.current.has(audio)) ? null : getAudioAnalysis()),
+    trackKey: currentTrack?.id,
+    enabled: lyricsEnabled && hasCurrentLyrics,
+    playing: isPlaying,
+  });
+  const lyricOffset = lyricSync.offset;
   const currentLyric = useMemo<CurrentLyric | null>(
-    () => computeCurrentLyric(lyricCues, currentTime, duration),
-    [currentTime, duration, lyricCues],
+    () => computeCurrentLyric(lyricCues, currentTime + lyricOffset, duration),
+    [currentTime, duration, lyricCues, lyricOffset],
   );
 
   const currentTrackId = currentTrack?.id;
@@ -762,13 +845,18 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     if (radioAwaitingUserGestureRef.current && !userInitiated) return;
 
     applyPlaybackPitch(audio, state.currentItem.pitch);
-    audio.volume = volumeRef.current;
     pendingRadioJoinSyncRef.current = true;
     syncAudioToLiveRadio(0.25);
     setIsRadioBuffering(true);
 
     try {
-      await audio.play();
+      // Una canción que empieza entra entera; el fundido es para quien se une o reanuda a medias.
+      if (audio.currentTime > 1) await playWithFadeIn(audio, chosenVolume);
+      else {
+        cancelFade(audio);
+        audio.volume = volumeRef.current;
+        await audio.play();
+      }
       syncAudioToLiveRadio(0.35);
       scheduleRadioJoinSync();
       setIsPlaying(true);
@@ -878,7 +966,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       if (!audio) return;
 
       applyPlaybackPitch(audio, item.pitch);
-      audio.volume = volumeRef.current;
+      setChosenVolume(audio, volumeRef.current);
 
       if (itemChanged || Math.abs(audio.currentTime - targetPosition) > 0.45) {
         try {
@@ -917,7 +1005,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
           return;
         }
 
-        if (itemChanged || audio.paused || audio.readyState === 0) {
+        if (itemChanged || !isAudible(audio) || audio.readyState === 0) {
           setIsRadioBuffering(true);
           joinLiveRadioAudio();
         } else {
@@ -926,7 +1014,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
           setIsRadioBuffering(false);
         }
       } else {
-        audio.pause();
+        fadeOutAndPause(audio, chosenVolume);
         setIsPlaying(false);
         setIsRadioBuffering(false);
         setRadioAwaitingGesture(false);
@@ -1093,6 +1181,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     const audio = audioRef.current;
     if (!audio) return;
 
+    cancelFade(audio);
     audio.pause();
     applyPlaybackPitch(audio, restoredPitch);
     audio.volume = restoredVolume;
@@ -1283,9 +1372,10 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       // network load. A delayed metadata event cannot leave the audio paused
       // while an optional video takes its first frame.
       pendingPlayRef.current = bypassVisualPreparation;
-      audio.src = nextTrack.url!;
+      audio.src = playableUrl(nextTrack);
       audio.load();
       applyPlaybackPitch(audio, pitch);
+      cancelFade(audio);
       audio.volume = volumeRef.current;
 
       const hiddenTab = document.visibilityState !== "visible";
@@ -1335,6 +1425,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     setQueueSource(source ?? null);
     setHistory([]);
     resetUpcomingOrder();
+    notePick();
     startTrack(track, source ?? null);
   };
 
@@ -1399,10 +1490,11 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       if (isPlaying) {
         localPlaybackIntentRef.current = false;
         pendingPlayRef.current = false;
-        audioRef.current.pause();
+        fadeOutAndPause(audioRef.current, chosenVolume);
       } else {
+        notePick();
         localPlaybackIntentRef.current = true;
-        audioRef.current.play().catch(() => setIsPlaying(false));
+        playWithFadeIn(audioRef.current, chosenVolume).catch(() => setIsPlaying(false));
       }
       setIsPlaying(!isPlaying);
       return;
@@ -1416,6 +1508,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     }
     setFutureCleared(false);
     playlistRemainingRef.current = Math.max(0, (tracks ?? queue).length - 1);
+    notePick();
     startTrack(track, source ?? queueSource);
   };
 
@@ -1578,6 +1671,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
 
   const playPlaybackQueueEntry = (key: string) => {
     if (playerModeRef.current === "radio") return;
+    notePick();
     const previous = history.find((entry) => entry.key === key);
     if (previous) {
       addHistory();
@@ -1688,65 +1782,10 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
   const getPreloadAudio = () => (activeIdRef.current === "a" ? elBRef.current : elARef.current);
 
   const getAudioFrequencyData = useCallback(() => {
-    if (typeof window === "undefined") return null;
-
-    const audio = activeIdRef.current === "a" ? elARef.current : elBRef.current;
-    if (!audio || audio.paused || audio.readyState < 2 || audioAnalysisUnavailableRef.current.has(audio)) {
-      return null;
-    }
-
-    // iOS/iPadOS: NO enrutar el <audio> por Web Audio. En WebKit,
-    // createMediaElementSource saca el sonido del reproductor nativo y lo pasa
-    // por un "tap" hacia el AudioContext; con playbackRate != 1 (pitch de
-    // Farreo) ese puente se queda sin muestras periodicamente y se oyen
-    // microcortes cada uno o pocos segundos. Ademas la conexion es permanente
-    // para ese elemento. Sin datos, el visualizador simplemente queda plano.
-    // Se comprueba antes de crear el AudioContext, que ya altera la sesion de
-    // audio en iOS. Android/escritorio (Chromium) no tienen este problema.
-    if (isAppleMobileWebKit()) return null;
-
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return null;
-
-    let context = audioContextRef.current;
-    if (!context) {
-      context = new AudioCtx();
-      audioContextRef.current = context;
-    }
-
-    if (context.state === "suspended") {
-      void context.resume().catch(() => undefined);
-      return null;
-    }
-
-    if (context.state === "closed") {
-      return null;
-    }
-
-    let connection = audioAnalysisConnectionsRef.current.get(audio);
-    if (!connection) {
-      try {
-        const source = context.createMediaElementSource(audio);
-        const analyser = context.createAnalyser();
-        analyser.fftSize = 1024;
-        analyser.smoothingTimeConstant = 0.72;
-        source.connect(analyser);
-        analyser.connect(context.destination);
-        connection = {
-          source,
-          analyser,
-          data: new Uint8Array(analyser.frequencyBinCount),
-        };
-        audioAnalysisConnectionsRef.current.set(audio, connection);
-      } catch {
-        audioAnalysisUnavailableRef.current.add(audio);
-        return null;
-      }
-    }
-
-    connection.analyser.getByteFrequencyData(connection.data);
-    return connection.data;
-  }, []);
+    const analysis = getAudioAnalysis();
+    analysis?.analyser.getByteFrequencyData(analysis.data);
+    return analysis?.data ?? null;
+  }, [getAudioAnalysis]);
 
   // Elige la siguiente pista SIN efectos secundarios (replica la logica de playNext).
   const pickNextTrack = (): MusicTrack | null => peekNextEntry()?.track ?? null;
@@ -1774,10 +1813,11 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     preloadedPitchRef.current = forced?.kind === "fixed" ? forced.pitch
       : forced?.kind === "random" || autoRandomPitch
         ? Math.random() * (1.2 - 0.8) + 0.8 : playbackPitch;
-    if (preloadedUrlRef.current !== next.url || preEl.error) {
-      preloadedUrlRef.current = next.url;
+    const nextUrl = playableUrl(next);
+    if (preloadedUrlRef.current !== nextUrl || preEl.error) {
+      preloadedUrlRef.current = nextUrl;
       preEl.preload = "auto";
-      preEl.src = next.url;
+      preEl.src = nextUrl;
       preEl.load();
     }
     if (preEl.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
@@ -1792,7 +1832,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     return Boolean(
       next?.url &&
       preEl &&
-      preloadedUrlRef.current === next.url &&
+      preloadedUrlRef.current === playableUrl(next) &&
       !preEl.error &&
       preEl.readyState >= 2,
     );
@@ -1962,16 +2002,21 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       if (playerModeRef.current === "radio") return;
       advanceToPreloaded();
     },
+    onSeeked: (e: SyntheticEvent<HTMLAudioElement>) => {
+      if (e.currentTarget === audioRef.current) lyricSync.seeked(e.currentTarget.currentTime);
+    },
     onPause: (e: SyntheticEvent<HTMLAudioElement>) => {
       if (e.currentTarget !== audioRef.current) return;
       if (playerModeRef.current === "radio" && radioStateRef.current?.status === "playing") {
         setIsRadioBuffering(true);
         return;
       }
+      lyricSync.paused();
       setIsPlaying(false);
     },
     onPlay: (e: SyntheticEvent<HTMLAudioElement>) => {
       if (e.currentTarget !== audioRef.current) return;
+      lyricSync.resumed();
       // El visualizador enruta el audio por un AudioContext: si el sistema lo
       // suspende (pantalla bloqueada, cambio de foco), el elemento "reproduce"
       // pero no suena nada. Reanudarlo en cada arranque/encadenado lo cubre.
@@ -2019,7 +2064,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       if (e.currentTarget !== audioRef.current) return;
       const el = e.currentTarget;
       setDuration(el.duration);
-      el.volume = volumeRef.current;
+      setChosenVolume(el, volumeRef.current);
       // Mantiene el rate ya elegido; solo fija preservesPitch (y su prefijo).
       applyPlaybackPitch(el, el.playbackRate);
       // Local track start/gapless swap already assigned its chosen pitch.
@@ -2039,7 +2084,9 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       // if this exact URL is being reloaded from persistent startup state.
       if (playerModeRef.current !== "radio") {
         const restore = startupResumeRef.current;
-        if (restore && el.getAttribute("src") === restore.url) {
+        const src = el.getAttribute("src");
+        // Una cancion descargada suena desde un blob: solo puede ser la restaurada.
+        if (restore && (src === restore.url || src?.startsWith("blob:"))) {
           startupResumeRef.current = null;
           try {
             el.currentTime = Number.isFinite(el.duration) && el.duration > 0
@@ -2077,7 +2124,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       if (e.currentTarget !== audioRef.current) {
         const candidate = preloadedTrackRef.current;
         if (candidate && e.currentTarget === getPreloadAudio()
-          && preloadedUrlRef.current === candidate.url) {
+          && preloadedUrlRef.current === playableUrl(candidate)) {
           markQueuedAudioPrepared(candidate.id);
         }
         return;
@@ -2193,18 +2240,22 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     if (!audio) return;
     // React's isPlaying can lag behind actual HTMLMediaElement state when a
     // double-buffer transition fails. Trust the media element, not stale UI.
-    if (!audio.paused) {
+    if (isAudible(audio)) {
       localPlaybackIntentRef.current = false;
       pendingPlayRef.current = false;
-      audio.pause();
+      fadeOutAndPause(audio, chosenVolume);
+      // El evento `pause` llega al acabar el fundido; el botón y la letra no pueden esperar.
+      setCurrentTime(audio.currentTime);
+      setIsPlaying(false);
     } else {
+      if (isFadingOut(audio)) setIsPlaying(true);
       localPlaybackIntentRef.current = true;
       pendingPlayRef.current = true;
       // A failed on-demand stream can leave the <audio> permanently in a
       // MEDIA_ERR state. Pressing Play must create a NEW request instead of
       // retrying play() against the same unusable media resource.
       if (audio.error || audio.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
-        const original = currentTrack?.url || audio.getAttribute("src") || "";
+        const original = playableUrl(currentTrack) || audio.getAttribute("src") || "";
         if (original) {
           const separator = original.includes("?") ? "&" : "?";
           const retry = isYoutubeProxyTrack(currentTrack)
@@ -2213,7 +2264,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
           audio.load();
         }
       }
-      void audio.play().then(() => {
+      void playWithFadeIn(audio, chosenVolume).then(() => {
         if (audioRef.current === audio) pendingPlayRef.current = false;
       }).catch((error: unknown) => {
         if (audioRef.current === audio) {
@@ -2230,14 +2281,13 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     volumeRef.current = nextVolume;
     // Set BOTH elements to the same chosen volume; never let the inactive
     // preloader retain an old gain when it becomes the active player.
-    if (elARef.current) elARef.current.volume = nextVolume;
-    if (elBRef.current) elBRef.current.volume = nextVolume;
+    if (elARef.current) setChosenVolume(elARef.current, nextVolume);
+    if (elBRef.current) setChosenVolume(elBRef.current, nextVolume);
     setVolume(nextVolume);
     if (nextVolume > 0.01) {
       lastNonZeroVolumeRef.current = nextVolume;
       setLastNonZeroVolume(nextVolume);
     }
-    if (audioRef.current) audioRef.current.volume = nextVolume;
   };
 
   const handlePitchChange = (val: number) => {
@@ -2492,15 +2542,26 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     if (url) {
       // getAttribute retains the original URL; .src may be normalized and
       // comparing it directly can trigger an unwanted reload during gapless.
-      if (audio.getAttribute("src") !== url) {
-        audio.src = url;
+      // La radio va siempre por la red; en local manda el archivo descargado.
+      const src = audio.getAttribute("src");
+      const target = playerModeRef.current === "radio" ? url : playableUrl(currentTrack);
+      if (src !== url && src !== target) {
+        audio.src = target;
+        audio.load();
+      } else if (src !== target && audio.paused && downloadsReady && !localPlaybackIntentRef.current) {
+        // Al recargar la pagina, el almacen local se abre un poco despues que
+        // el reproductor: en pausa se cambia a el conservando la posicion.
+        const position = startupResumeRef.current?.position ?? audio.currentTime;
+        startupResumeRef.current = position > 0 ? { url, position } : null;
+        audio.src = target;
         audio.load();
       }
     } else if (audio.getAttribute("src")) {
       audio.removeAttribute("src");
       audio.load();
     }
-  }, [currentTrack?.url]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTrack?.url, downloadsReady]);
 
   // The two upcoming automatic choices are committed only as needed. The
   // selection is updated AFTER render, never as a side effect of useMemo.
@@ -2683,12 +2744,14 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
   // Use refs to avoid re-binding handlers on state change
   const playPrevRef = useRef(playPrev);
   const playNextRef = useRef(playNext);
+  const enableRadioModeRef = useRef(enableRadioMode);
   const togglePlayPauseRef = useRef(togglePlayPause);
   const handleSeekRef = useRef(handleSeek);
 
   useEffect(() => {
     playPrevRef.current = playPrev;
     playNextRef.current = playNext;
+    enableRadioModeRef.current = enableRadioMode;
     togglePlayPauseRef.current = togglePlayPause;
     handleSeekRef.current = handleSeek;
   });
@@ -2696,17 +2759,24 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
   useEffect(() => {
     if (isMobileRoute || pathname.startsWith("/admin/lyrics")) return;
 
+    const isRadioPage = pathname === "/radio";
+    // En un deslizador el espacio no hace nada propio: pausa como en el resto.
+    // En la radio tampoco cuenta un buscador vacío, donde aún no se escribe nada.
     const isEditableTarget = (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
-      return target.isContentEditable || Boolean(target.closest("input, textarea, select, [contenteditable='true'], [role='textbox']"));
+      if (isRadioPage && target instanceof HTMLInputElement && target.type !== "number" && !target.value) return false;
+      return target.isContentEditable || Boolean(target.closest("input:not([type='range']), textarea, select, [contenteditable='true'], [role='textbox']"));
     };
     const isSpace = (event: KeyboardEvent) => event.code === "Space" || event.key === " ";
 
     const handleSpaceDown = (event: KeyboardEvent) => {
-      if (!isSpace(event) || event.repeat || isEditableTarget(event.target) || ritmoOwnsKeyboard()) return;
+      if (!isSpace(event) || isEditableTarget(event.target) || ritmoOwnsKeyboard()) return;
       event.preventDefault();
       event.stopPropagation();
-      if (currentTrack) togglePlayPauseRef.current();
+      if (event.repeat) return;
+      // Lo mismo que el botón grande de la radio: sin haberse unido, primero entra.
+      if (isRadioPage && playerModeRef.current !== "radio") void enableRadioModeRef.current().catch(() => undefined);
+      else if (currentTrack) togglePlayPauseRef.current();
     };
     const handleSpaceUp = (event: KeyboardEvent) => {
       if (!isSpace(event) || isEditableTarget(event.target) || ritmoOwnsKeyboard()) return;
@@ -2904,9 +2974,11 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     currentTime,
     visualCurrentTime,
     currentLyric,
-  }), [currentLyric, currentTime, visualCurrentTime]);
+    lyricOffset,
+  }), [currentLyric, currentTime, lyricOffset, visualCurrentTime]);
   const currentSourceHref = getSourceHref(currentSource);
   // Ritmo en el movil es a pantalla completa: sin el reproductor de escritorio.
+  const preview = usePreview();
   const isRitmoPhone = useRitmoPhone() && pathname.startsWith("/ritmo");
   const showDesktopPlayer = !pathname.startsWith("/admin") && !pathname.startsWith("/mobile") && !pathname.startsWith("/offline") && !isRitmoPhone;
 
@@ -2916,19 +2988,21 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       {children}
 
       {showDesktopPlayer && storageReady && (
-      <>
+      <div className="player-dock" data-playing={isPlaying || undefined}>
       <LyricsDisplay
         lyric={currentLyric}
         visible={lyricsEnabled && hasCurrentLyrics}
-        time={currentTime}
+        time={currentTime + lyricOffset}
         playing={isPlaying}
         rate={playbackPitch}
         beats={songBeats}
       />
       <div className="playlist-admin__player">
+        {preview && <CoverGlow src={currentTrack?.iconUrl} className="player-dock__glow" sizes="96px" />}
         <div className="playlist-admin__now-playing">
           {currentTrack ? (
             <div className="playlist-admin__now-playing-inner">
+              {preview && <span className="player-dock__disc" aria-hidden="true" />}
               <SongArtwork src={currentTrack.iconUrl} alt={currentTrack.name} className="playlist-admin__now-playing-artwork" />
               <div className="playlist-admin__now-playing-text">
                 <span className="playlist-admin__now-playing-title">{currentTrack.name}</span>
@@ -3003,6 +3077,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
         </div>
 
         <div className="playlist-admin__player-right">
+          <QueueToggle />
           <div className="playlist-admin__slider-group">
             <button
               className={`playlist-admin__control-btn playlist-admin__control-btn--pitch-toggle ${autoRandomPitch ? "playlist-admin__control-btn--active" : ""}`}
@@ -3047,7 +3122,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
         </div>
 
       </div>
-      </>
+      </div>
       )}
 
       <audio

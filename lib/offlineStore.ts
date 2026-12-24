@@ -47,9 +47,14 @@ export interface OfflinePlaylist {
   id: string;
   nombre: string;
   /** "private" = playlist privada (Firestore); "local" = solo existe en el movil; por defecto global. */
-  kind?: "global" | "private" | "local";
+  kind?: "global" | "private" | "local" | "album";
   songIds: string[];
   savedAt: number;
+  /** Lista completa la ultima vez que se sincronizo: permite saber que ha entrado o salido despues. */
+  remoteIds?: string[];
+  /** Metadatos (con letras) para mostrar la lista si el servidor no responde. */
+  tracks?: ApiSong[];
+  iconUrl?: string | null;
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -115,6 +120,24 @@ export function listOfflinePlaylists(): Promise<OfflinePlaylist[]> {
   );
 }
 
+/** Audio guardado en el navegador de cada cancion (las de la APK son archivos y no salen aqui). */
+export function listOfflineAudio(): Promise<Array<{ id: string; audio: Blob }>> {
+  return openDb().then((db) => new Promise((resolve, reject) => {
+    const out: Array<{ id: string; audio: Blob }> = [];
+    const tx = db.transaction(SONGS, "readonly");
+    const req = tx.objectStore(SONGS).openCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) return;
+      const { id, audio } = cursor.value as OfflineSong;
+      if (audio?.size) out.push({ id, audio });
+      cursor.continue();
+    };
+    tx.oncomplete = () => resolve(out);
+    tx.onerror = () => reject(tx.error);
+  }));
+}
+
 export function saveOfflinePlaylist(playlist: OfflinePlaylist) {
   return run(PLAYLISTS, "readwrite", (s) => s.put(playlist));
 }
@@ -123,10 +146,14 @@ export async function deleteOfflinePlaylist(id: string, removeOrphanSongs = true
   const playlists = await listOfflinePlaylists();
   const target = playlists.find((p) => p.id === id);
   await run(PLAYLISTS, "readwrite", (s) => s.delete(id));
-  if (!target || !removeOrphanSongs) return;
-  const stillUsed = new Set(playlists.filter((p) => p.id !== id).flatMap((p) => p.songIds));
-  for (const songId of target.songIds) {
-    if (!stillUsed.has(songId)) await removeSongRecord(songId);
+  if (target && removeOrphanSongs) await deleteUnusedSongs(target.songIds);
+}
+
+/** Borra los archivos de esas canciones que ya no están en ninguna lista. */
+export async function deleteUnusedSongs(ids: string[]) {
+  const used = new Set((await listOfflinePlaylists()).flatMap((p) => p.songIds));
+  for (const id of ids) {
+    if (!used.has(id)) await removeSongRecord(id);
   }
 }
 

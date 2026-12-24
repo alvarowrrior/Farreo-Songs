@@ -13,6 +13,7 @@ import {
 import { createPortal } from "react-dom";
 import { listSongThemes, type SongTheme } from "@/lib/songThemes";
 import styles from "@/components/SongThemeSelector.module.scss";
+import { useCloseOnScroll } from "@/lib/useCloseOnScroll";
 
 interface SongThemeSelectorProps {
   themes: SongTheme[];
@@ -57,6 +58,7 @@ export default function SongThemeSelector({
     setCatalog(sortThemes(themes));
   }, [themes]);
 
+  useCloseOnScroll(contextMenu, () => setContextMenu(null));
   useEffect(() => {
     if (!contextMenu) return;
     const close = () => setContextMenu(null);

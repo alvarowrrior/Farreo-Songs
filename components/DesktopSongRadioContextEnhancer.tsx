@@ -427,7 +427,7 @@ export default function DesktopSongRadioContextEnhancer() {
             && Math.abs(rect.top - request.y) < 400;
         });
         if (!menu) return;
-        inject(menu, request);
+        if (!menu.dataset.complete) inject(menu, request);
         found = true;
       };
       // React typically commits the menu during this event. Observe its first

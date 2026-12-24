@@ -1,0 +1,21 @@
+.layer {
+  position: absolute;
+  inset: 0;
+  background: var(--glow-base, #131316);
+  opacity: 0;
+  &[data-ready] { animation: melt 900ms ease-in-out both; }
+  > * {
+    position: absolute;
+    top: calc(var(--glow-y, 18%) * -1);
+    left: calc(var(--glow-x, 18%) * -1);
+    width: calc(100% + 2 * var(--glow-x, 18%));
+    height: calc(100% + 2 * var(--glow-y, 18%));
+    border: 0;
+    border-radius: 0;
+    object-fit: cover;
+    filter: var(--glow-filter, blur(64px) saturate(1.7));
+  }
+  > :global(.song-artwork--fallback) { display: none; }
+}
+@keyframes melt { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .layer[data-ready] { animation-duration: 1ms; } }

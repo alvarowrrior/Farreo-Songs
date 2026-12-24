@@ -6,7 +6,7 @@
 // reproduccion, sin re-renderizar React: el llamador recibe el tiempo en cada
 // fotograma y toca el DOM directamente.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 /** Como mucho se extrapola esto mas alla del ultimo aviso (un tiron de red no dispara las letras). */
 const MAX_EXTRAPOLATION_SEC = 0.6;
@@ -32,8 +32,9 @@ export function useLyricClock({ time, playing, rate = 1 }: LyricClockInput, onFr
     frameRef.current = onFrame;
   }, [onFrame]);
 
-  // Cada aviso del reproductor fija un nuevo punto de partida.
-  useEffect(() => {
+  // Cada aviso del reproductor fija un nuevo punto de partida. Antes de pintar: despues,
+  // lo que tarde la pagina en pintar se sumaria como retraso.
+  useLayoutEffect(() => {
     base.current = { time, at: performance.now(), playing, rate: rate > 0 ? rate : 1 };
     if (enabled) frameRef.current(time);
   }, [time, playing, rate, enabled]);

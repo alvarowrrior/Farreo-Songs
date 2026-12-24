@@ -1257,3 +1257,17 @@ img.heroIconImg {
     opacity: 0;
   }
 }
+
+// Rediseño: sin filos de neón ni rayas discontinuas; el color del reto queda en el fondo.
+:global(html[data-preview]) .section {
+  .manage { border-color: transparent; background: rgba(255, 255, 255, 0.14); color: #fff; }
+  .quiet { border: 0; background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.62); }
+  .strip {
+    border-color: transparent;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--accent) 16%, rgba(255, 255, 255, 0.07));
+    &::before { display: none; }
+    &:hover { background: color-mix(in srgb, var(--accent) 28%, rgba(255, 255, 255, 0.08)); box-shadow: none; }
+  }
+  .label { font-size: 0.74rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: rgba(255, 255, 255, 0.76); }
+}

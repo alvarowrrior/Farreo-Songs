@@ -3,8 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { onAuthStateChanged, type User } from "firebase/auth";
-import { HeartIcon, LibraryIcon, MoreHorizontalIcon, PauseIcon, PlayIcon, ShareIcon } from "lucide-react";
+import { HeartIcon, MoreHorizontalIcon, PauseIcon, PlayIcon, ShareIcon } from "lucide-react";
 import { useMusicPlayer, type MusicPlaylistSource } from "@/components/MusicPlayerProvider";
+import DownloadButton from "@/components/preview/DownloadButton";
+import { getDownloadedList } from "@/lib/downloads";
+import { isPreviewOn } from "@/lib/preview";
+import { ListCover, ListGlow } from "@/components/preview/ListHero";
+import { titleFit } from "@/lib/titleFit";
 import PlaylistSongTable, { type PlaylistSongRow } from "@/components/PlaylistSongTable";
 import { auth } from "@/lib/firebase";
 import {
@@ -63,6 +68,9 @@ export default function PlaylistPlayer({ playlistId, songId }: PlaylistPlayerPro
   const [playlistIcon, setPlaylistIcon] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // La URL admite mayúsculas y minúsculas; las descargas usan siempre el id del servidor.
+  const [canonicalId, setCanonicalId] = useState<string | null>(null);
+  const [savedCopyAt, setSavedCopyAt] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [shareSongTitle, setShareSongTitle] = useState("");
@@ -129,6 +137,7 @@ export default function PlaylistPlayer({ playlistId, songId }: PlaylistPlayerPro
           };
 
           setPlaylistTitle(plData.nombre || playlistId);
+          setCanonicalId(plData.id || playlistId);
           setPlaylistIcon(plData.iconUrl || null);
           setPlaylist(tracks);
           loadQueue(getPlaybackOrder(tracks), nextSource);
@@ -166,6 +175,16 @@ export default function PlaylistPlayer({ playlistId, songId }: PlaylistPlayerPro
 
         throw new Error("No se especifico que reproducir.");
       } catch (err: unknown) {
+        const saved = playlistId && isPreviewOn() ? await getDownloadedList({ id: playlistId, type: "global" }).catch(() => null) : null;
+        if (saved && saved.songs.length > 0) {
+          const tracks = saved.songs.map(mapSongToTrack).filter((track) => isVisible(track.id));
+          setPlaylistTitle(saved.list.nombre);
+          setPlaylistIcon(saved.list.iconUrl || null);
+          setPlaylist(tracks);
+          setSavedCopyAt(saved.list.savedAt);
+          loadQueue(getPlaybackOrder(tracks), { id: playlistId!, name: saved.list.nombre, type: "global" });
+          return;
+        }
         setError(err instanceof Error ? err.message : "No se pudo cargar la música.");
       } finally {
         setLoading(false);
@@ -184,8 +203,7 @@ export default function PlaylistPlayer({ playlistId, songId }: PlaylistPlayerPro
         const following = user ? await isFollowingGlobalPlaylist(user.uid, playlistId) : false;
         setIsFollowing(following);
         if (user && following) {
-          await touchFollowedGlobalPlaylist(user.uid, playlistId);
-          window.dispatchEvent(new Event("farreo:library-updated"));
+          await touchFollowedGlobalPlaylist(user.uid, playlistId).catch(() => undefined);
         }
       } catch {
         setFollowersCount(0);
@@ -276,19 +294,13 @@ export default function PlaylistPlayer({ playlistId, songId }: PlaylistPlayerPro
 
   return (
     <main className="playlist-admin">
+      <ListGlow iconUrl={playlistIcon} tracks={playlist} sounding={isCurrentSource} />
       <div className="playlist-admin__content" style={{ paddingBottom: "120px" }}>
         <header className="playlist-admin__header playlist-admin__header--playlist">
           <div className="playlist-admin__playlist-heading">
-            {playlistIcon ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={getMediaUrl(playlistIcon)} alt="" className="playlist-admin__playlist-icon playlist-admin__playlist-icon--hero" />
-            ) : (
-              <span className="playlist-admin__playlist-icon playlist-admin__playlist-icon--hero playlist-admin__playlist-icon--fallback">
-                <LibraryIcon size={28} />
-              </span>
-            )}
+            <ListCover iconUrl={playlistIcon} tracks={playlist} />
             <div className="playlist-admin__playlist-heading-content">
-              <h1 className="playlist-admin__title">{playlistId ? playlistTitle || playlistId : "Reproduciendo"}</h1>
+              <h1 className="playlist-admin__title" style={titleFit(playlistTitle || playlistId || "Reproduciendo")}>{playlistId ? playlistTitle || playlistId : "Reproduciendo"}</h1>
               <p className="playlist-admin__subtitle">
                 {playlist.length} canciones, {formatPlaylistDuration(playlist)}
                 {playlistId ? ` · Pública · ${followersCount} seguidores` : ""}
@@ -322,10 +334,23 @@ export default function PlaylistPlayer({ playlistId, songId }: PlaylistPlayerPro
                     )}
                   </div>
                 )}
+                {playlistId && (
+                  <DownloadButton
+                    source={{ id: canonicalId || playlistId, type: "global", name: playlistTitle || playlistId, iconUrl: playlistIcon }}
+                    tracks={playlist}
+                    loading={loading || Boolean(savedCopyAt)}
+                  />
+                )}
               </div>
             </div>
           </div>
         </header>
+
+        {savedCopyAt && (
+          <div className="playlist-admin__message">
+            El servidor de música no responde. Esta es tu copia descargada del {new Date(savedCopyAt).toLocaleDateString("es-ES")}.
+          </div>
+        )}
 
         {message && (
           <div className="playlist-admin__message playlist-admin__message--success">

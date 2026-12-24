@@ -4,15 +4,20 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronLeftIcon, ChevronRightIcon, ListMusicIcon, Maximize2Icon, Minimize2Icon, PauseIcon, PlayIcon } from "lucide-react";
 import SongArtwork from "@/components/SongArtwork";
+import CoverGlow from "@/components/preview/CoverGlow";
 import AdvancedCoverMedia from "@/components/AdvancedCoverMedia";
 import { useMusicPlayer, useMusicPlayerTime, type MusicPlaylistSource, type MusicTrack } from "@/components/MusicPlayerProvider";
 import { getMediaUrl } from "@/lib/radioApi";
 import { parseLyrics, type LyricCue } from "@/lib/lyrics";
 import LyricWords from "@/components/LyricWords";
 import SongDiscoverySections from "@/components/SongDiscoverySections";
+import { usePreview } from "@/lib/preview";
+import { usePanelDrag } from "@/components/preview/usePanelDrag";
 import { isAudioFirstTransition, onActiveAudioPlaying } from "@/lib/queueMediaPreload";
 
 const SIDEBAR_VISIBILITY_KEY = "farreo-song-info-sidebar";
+/** Lo que tarda en irse el panel del rediseño: --panel-time en _preview-player.scss. */
+const LEAVE_MS = 460;
 
 const formatTime = (seconds: number) => {
   const safe = Math.max(0, Math.floor(seconds));
@@ -56,8 +61,8 @@ type LyricCueList = LyricCue[];
 // Solo la linea que suena escucha el tiempo: la lista entera no se re-renderiza.
 function LiveCueWords({ cue }: { cue: LyricCue }) {
   const { isPlaying, playbackPitch } = useMusicPlayer();
-  const { visualCurrentTime } = useMusicPlayerTime();
-  return <LyricWords text={cue.text} words={cue.words} time={visualCurrentTime} playing={isPlaying} rate={playbackPitch} />;
+  const { visualCurrentTime, lyricOffset } = useMusicPlayerTime();
+  return <LyricWords text={cue.text} words={cue.words} time={visualCurrentTime + lyricOffset} playing={isPlaying} rate={playbackPitch} />;
 }
 
 const LyricsWindow = memo(function LyricsWindow({
@@ -138,7 +143,7 @@ const LyricsWindow = memo(function LyricsWindow({
           ))}
         </div>
       ) : (
-        <p className="song-info-sidebar__empty">Sin lyrics disponibles para esta cancion.</p>
+        <p className="song-info-sidebar__empty">Esta canción no tiene letra.</p>
       )}
     </div>
   );
@@ -146,7 +151,8 @@ const LyricsWindow = memo(function LyricsWindow({
 
 export default function SongInfoSidebar() {
   const { currentTrack, currentSource, duration, handleSeek, isPitchLocked, isPlaying, playbackPitch, playerMode, togglePlayPause, toggleTrack } = useMusicPlayer();
-  const { visualCurrentTime } = useMusicPlayerTime();
+  const { visualCurrentTime, lyricOffset } = useMusicPlayerTime();
+  const preview = usePreview();
   const [preferredOpen, setPreferredOpen] = useState(() => (
     typeof window === "undefined"
       ? true
@@ -200,13 +206,28 @@ export default function SongInfoSidebar() {
       .filter(Boolean) || []
   ), [displayTrack?.staticLyrics]);
   const sourceHref = getSourceHref(currentSource);
-  const activeLyricIndex = dynamicLyrics.findIndex((cue) => visualCurrentTime >= cue.start && visualCurrentTime <= cue.end);
+  const heardTime = visualCurrentTime + lyricOffset;
+  const activeLyricIndex = dynamicLyrics.findIndex((cue) => heardTime >= cue.start && heardTime <= cue.end);
   const advancedCoverUrl = displayTrack?.advancedCoverUrl ? getMediaUrl(displayTrack.advancedCoverUrl) : "";
   const albumFirstListenLocked = currentSource?.type === "album" && isPitchLocked;
   const open = currentSource?.type === "album"
     ? openedAlbumId === currentSource.id && preferredOpen
     : preferredOpen;
-  const displayTrackId = displayTrack?.id || null;
+  // En el rediseño el panel sigue montado mientras se va, y entra deslizándose
+  // (salvo al cargar la página, que ya está en su sitio).
+  const [wasOpen, setWasOpen] = useState(open);
+  const [leaving, setLeaving] = useState(false);
+  const [entering, setEntering] = useState(false);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    setLeaving(preview && !open);
+    setEntering(preview && open);
+  }
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => setLeaving(false), LEAVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [leaving]);
   // Artwork and animated covers continue loading independently. The provider
   // already waits for them when the user explicitly enables synchronized
   // advanced covers; this view must never add another playback gate.
@@ -224,44 +245,50 @@ export default function SongInfoSidebar() {
     if (currentSource?.type === "album") setOpenedAlbumId(currentSource.id);
   };
 
+  const drag = usePanelDrag(hidePanel);
+
   if (!displayTrack) return null;
 
-  if (!open && !albumFirstListenLocked) {
-    return (
+  const collapsed = !open && !albumFirstListenLocked;
+  const hidden = !open || albumFirstListenLocked;
+
+  return (
+    <div className="song-info-dock" {...(preview ? drag : {})}>
+    {collapsed && (
       <button
         type="button"
         className="song-info-sidebar song-info-sidebar--collapsed"
         onClick={showPanel}
-        title="Ver cancion actual"
+        title="Ver canción actual"
       >
         <ChevronLeftIcon size={20} />
       </button>
-    );
-  }
-
-  return (
+    )}
+    {(!collapsed || leaving) && (
     <aside
-      className={`song-info-sidebar ${albumFirstListenLocked ? "song-info-sidebar--locked-hidden" : "song-info-sidebar--open"}`}
-      aria-label="Informacion de la cancion actual"
-      aria-hidden={albumFirstListenLocked}
-      inert={albumFirstListenLocked}
+      className={`song-info-sidebar ${hidden ? "song-info-sidebar--locked-hidden" : "song-info-sidebar--open"}`}
+      data-entering={entering || undefined}
+      aria-label="Información de la canción actual"
+      aria-hidden={hidden}
+      inert={hidden}
     >
-      <header className="song-info-sidebar__header">
+      {preview && <CoverGlow src={displayTrack.iconUrl} className="song-info-sidebar__glow" sizes="96px" />}
+      <header className="song-info-sidebar__header" data-panel-grip>
         <button type="button" onClick={hidePanel} title="Plegar panel">
           <ChevronRightIcon size={18} />
         </button>
         {sourceHref ? (
           <Link href={sourceHref} className="song-info-sidebar__header-link">
-            {currentSource?.name || "Cancion actual"}
+            {currentSource?.name || "Canción actual"}
           </Link>
         ) : (
-          <span>{currentSource?.name || "Cancion actual"}</span>
+          <span>{currentSource?.name || "Canción actual"}</span>
         )}
       </header>
 
       <div className="song-info-sidebar__body">
         {advancedCoverUrl ? (
-          <div className="song-info-sidebar__advanced-cover">
+          <div className="song-info-sidebar__advanced-cover" data-panel-grip>
             <AdvancedCoverMedia
               src={advancedCoverUrl}
               mimeType={displayTrack.advancedCoverType}
@@ -297,13 +324,15 @@ export default function SongInfoSidebar() {
             </button>
           </div>
         ) : (
-          <SongArtwork
-            src={displayTrack.iconUrl}
-            alt={displayTrack.name}
-            className="song-info-sidebar__artwork"
-            sizes="420px"
-            eager
-          />
+          <div className="song-info-sidebar__cover" data-panel-grip>
+            <SongArtwork
+              src={displayTrack.iconUrl}
+              alt={displayTrack.name}
+              className="song-info-sidebar__artwork"
+              sizes="420px"
+              eager
+            />
+          </div>
         )}
 
         {!advancedCoverUrl && (
@@ -358,11 +387,11 @@ export default function SongInfoSidebar() {
 
         <section className="song-info-sidebar__meta">
           <div>
-            <span>Duracion</span>
+            <span>Duración</span>
             <strong>{duration > 0 ? formatTime(duration) : "Desconocida"}</strong>
           </div>
           <div>
-            <span>Anadida a Farreo</span>
+            <span>Añadida a Farreo</span>
             <strong>{formatCreatedAt(displayTrack.createdAt)}</strong>
           </div>
         </section>
@@ -372,11 +401,18 @@ export default function SongInfoSidebar() {
           track={displayTrack}
           onPlaySong={(song) => toggleTrack({ ...song, url: getMediaUrl(song.url) }, [{ ...song, url: getMediaUrl(song.url) }], {
             id: song.id,
-            name: "Cancion suelta",
+            name: "Canción suelta",
             type: "song",
           })}
         />
       </div>
     </aside>
+    )}
+    {preview && (!collapsed || leaving) && (
+      <button type="button" className="song-info-sidebar__edge" data-panel-grip data-entering={entering || undefined} data-hidden={hidden || undefined} inert={hidden} onClick={hidePanel} title="Plegar panel (clic o arrastrar)">
+        <ChevronRightIcon size={18} />
+      </button>
+    )}
+    </div>
   );
 }

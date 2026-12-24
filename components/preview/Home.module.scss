@@ -1,0 +1,392 @@
+:where(.home, .phone) {
+  h1, h2, p { margin: 0; }
+  button { font: inherit; cursor: pointer; }
+}
+main.home {
+  padding: 0 0 150px;
+  background: #0e0e10;
+  &::before { display: none; }
+  a:focus-visible, button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+}
+.body {
+  --edge: clamp(18px, 3vw, 44px);
+  // Con el panel plegado, su pestaña (40 px) pisa el borde derecho: se le deja sitio.
+  padding: 34px calc(var(--edge) + 40px) 0 var(--edge);
+  transition: padding var(--panel-time) var(--panel-ease);
+  > * + * { margin-top: 52px; }
+}
+:global(body:has(.song-info-sidebar--open, .playback-queue-island)) .body { padding-right: var(--edge); }
+.body, .phone { h2 { font-weight: 900; letter-spacing: -0.035em; line-height: 1; } }
+.body h2 { font-size: clamp(1.8rem, 2.6vw, 2.6rem); }
+// A la izquierda, lo que cambia con lo que se escucha; aparte, a la derecha, lo fijo de la semana.
+.mine {
+  --gutter: clamp(26px, 3vw, 54px);
+  display: flex;
+  gap: var(--gutter);
+  > :first-child { flex: 1; }
+  > :last-child:not(:first-child) { flex: 0 0 clamp(270px, var(--u) * 27, 400px); }
+  &:empty { display: none; }
+  // Mismo ancho con la barra izquierda abierta o plegada: los nombres no cambian de línea.
+  @media (min-width: 1400px) {
+    --week: clamp(270px, (100vw - 656px) * 0.27, 400px);
+    // Lo que le queda a la izquierda con los dos paneles abiertos (ContinueListening.module.scss).
+    --table: calc(100vw - 656px - 2 * var(--edge) - var(--gutter) - var(--week));
+    > :last-child:not(:first-child) { flex-basis: var(--week); }
+  }
+  @media (max-width: 1080px) { flex-direction: column; gap: 44px; > :last-child:not(:first-child) { flex: none; } }
+}
+
+// ---------- Escenario ----------
+.stage {
+  position: relative;
+  container-type: inline-size;
+  min-height: 574px; // lo que mide con el vinilo más grande: así no cambia de alto al mover los paneles
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  isolation: isolate;
+}
+:global(html[data-farreo-radio-island="true"]) {
+  // La isla de la radio flota sobre el escenario en vez de empujarlo.
+  main.home { padding-top: 0 !important; }
+  .stage { padding-top: 96px; }
+}
+.backdrop {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: #131316;
+  &::after { content: ""; position: absolute; inset: 0 0 -2px; background: linear-gradient(0deg, #0e0e10 8%, transparent 52%), linear-gradient(270deg, #0e0e10, transparent 12%), linear-gradient(90deg, rgba(8, 8, 10, 0.62), rgba(8, 8, 10, 0.16) 70%); }
+}
+// Con el videoclip de fondo activado, se ve a través del escenario.
+:global(html[data-farreo-youtube-video-background="true"]) .backdrop { background: none; > * { display: none; } }
+.front { position: relative; flex: 1; display: flex; }
+.act {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(24px, 5cqi, 80px);
+  padding: 74px clamp(18px, 3.6cqi, 60px) 30px;
+}
+// Título y botones se miden siempre con el ancho que deja el panel derecho abierto (--u es
+// su 1 %): al abrirlo o cerrarlo, ni el tamaño ni el corte de las líneas cambian.
+.copy {
+  min-width: 0;
+  max-width: calc(var(--u) * 51);
+  animation: rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  > p { color: rgba(255, 255, 255, 0.86); font-size: 1.02rem; font-weight: 600; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.4); }
+  h1 {
+    margin: 14px 0 18px;
+    padding-bottom: 0.08em;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    color: #fff;
+    // --word: letras de la palabra más larga, para que no se parta.
+    font-size: clamp(1.9rem, min(var(--u) * 9.6, var(--u) * 80 / var(--word)), 7.4rem);
+    font-weight: 900;
+    line-height: 0.93;
+    letter-spacing: -0.045em;
+    text-wrap: balance;
+  }
+  h1.long { font-size: clamp(1.9rem, min(var(--u) * 5.6, var(--u) * 80 / var(--word)), 4.8rem); letter-spacing: -0.04em; }
+}
+// Con letras gigantes de fondo, el título cede sitio.
+.singing {
+  .copy { max-width: calc(var(--u) * 42); }
+  .copy h1, .copy h1.long { font-size: clamp(1.7rem, min(var(--u) * 5.2, var(--u) * 50 / var(--word)), 4.4rem); }
+  // drop-shadow y no text-shadow: el título recorta lo que se sale de su caja y se vería el corte.
+  .copy h1 { filter: drop-shadow(0 2px 22px rgba(0, 0, 0, 0.5)); }
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 26px;
+  button, a {
+    height: 52px;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 24px;
+    border: 0;
+    border-radius: 999px;
+    font-size: 0.98rem;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  button, .main { background: #fff; color: #0e0e10; }
+  button:hover, .main:hover { background: #1ed760; }
+  a:not(.main) { color: #fff; background: rgba(255, 255, 255, 0.14); &:hover { background: rgba(255, 255, 255, 0.24); } }
+}
+// Funda y vinilo: el disco asoma siempre y sale girando cuando suena.
+.record {
+  position: relative;
+  width: clamp(190px, 29cqi, 390px);
+  aspect-ratio: 1;
+  margin-right: clamp(40px, 7cqi, 100px);
+  transform: rotate(-4deg);
+  animation: drop 520ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+// Con esa misma portada en el panel derecho, la funda se mete debajo y le deja el sitio a la
+// letra. --tuck va de 0 a 1 (_preview-player.scss), para que el hueco de la letra se deslice.
+.record { transition: transform var(--panel-time) var(--panel-ease), opacity var(--panel-time) ease, visibility 0s; }
+.stage {
+  // Hasta dónde llega la letra sin funda: el borde del escenario, o el del panel si flota encima.
+  // Al hueco se le restan 9cqi, lo que se salen las palabras al girar, crecer y latir: así el
+  // fundido solo roza lo que sobra y no se come la última letra.
+  --limit: 0px;
+  --lyrics-area: 58px calc(min(42cqi, 580px) * (1 - var(--tuck)) + (var(--limit) + 9cqi) * var(--tuck)) 0 calc(var(--u) * (23 + 9 * var(--tuck)));
+  --fade-right: calc(30cqi * (1 - var(--tuck)) + (var(--limit) + 2.5cqi) * var(--tuck));
+  --fade-end: calc(5cqi * (1 - var(--tuck)) + var(--limit) * var(--tuck));
+  transition: --tuck var(--panel-time) var(--panel-ease), padding-top var(--panel-time) var(--panel-ease);
+  @media (max-width: 1399px) { --limit: 396px; }
+}
+:global(body:has(.song-info-sidebar--open):not(:has(.playback-queue-island))) .stage[data-repeated] {
+  --tuck: 1;
+  .record {
+    opacity: 0;
+    visibility: hidden;
+    transform: translateX(60%) rotate(7deg) scale(0.9);
+    transition-delay: 0s, 0s, var(--panel-time);
+  }
+}
+.sleeve {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #1c1c21;
+  box-shadow: 0 34px 80px rgba(0, 0, 0, 0.55);
+  > * { width: 100%; height: 100%; object-fit: cover; }
+}
+.disc {
+  position: absolute;
+  inset: 3%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #0c0c0e 0 3%, #e9e6df 3.4% 15%, transparent 15.4%),
+    conic-gradient(from 20deg, transparent 0 12%, rgba(255, 255, 255, 0.16) 16%, transparent 21% 60%, rgba(255, 255, 255, 0.13) 66%, transparent 71%),
+    repeating-radial-gradient(circle, #131316 0 2px, #1d1d21 3px 4px);
+  transform: translateX(16%);
+  transition: transform 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sounding .disc { transform: translateX(32%); animation: turn 3.4s linear infinite; }
+.unknown {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #2c2c34, #17171b);
+  color: rgba(255, 255, 255, 0.72);
+  svg { width: 34%; height: 34%; }
+}
+.bill {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(196px, 1fr));
+  gap: 6px;
+  padding: 4px clamp(18px, 3.6cqi, 60px) 14px;
+  button {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 9px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #fff;
+    text-align: left;
+    transition: background 160ms ease;
+    &:hover { background: rgba(255, 255, 255, 0.1); }
+    &[aria-pressed="true"] { background: rgba(255, 255, 255, 0.18); }
+    > span:last-child { min-width: 0; }
+  }
+  strong, small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  strong { font-size: 0.84rem; font-weight: 700; }
+  small { margin-top: 2px; color: rgba(255, 255, 255, 0.68); font-size: 0.77rem; }
+  // Siempre en una fila: al abrir un panel se estrechan, no saltan a la de abajo.
+  @media (min-width: 1400px) { grid: auto / auto-flow minmax(150px, 1fr); overflow-x: auto; scrollbar-width: none; }
+}
+.thumb {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  overflow: hidden;
+  border-radius: 4px;
+  > * { width: 100%; height: 100%; object-fit: cover; }
+}
+@container (max-width: 700px) {
+  .act { grid-template-columns: minmax(0, 1fr); padding-top: 56px; }
+  .copy { max-width: none; }
+  .record { grid-row: 1; width: min(56cqi, 260px); }
+}
+
+// ---------- El muro ----------
+.wall {
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; > div { flex: 1; min-width: 220px; } }
+  header p { margin-top: 9px; color: #b3b3b3; font-size: 0.92rem; }
+}
+.dice, .quiet {
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.dice { background: #1ed760; color: #06210f; &:hover { background: #3be477; } &:disabled { opacity: 0.55; cursor: default; } }
+.quiet { background: rgba(255, 255, 255, 0.09); color: #fff; &:hover { background: rgba(255, 255, 255, 0.16); } }
+.themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 18px;
+  // Cabe con los dos paneles abiertos: moverlos no cambia de fila ningún tema.
+  @media (min-width: 1400px) { max-width: 640px; }
+  button { padding: 7px 13px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.08); color: #ddd; font-size: 0.82rem; font-weight: 600; &:hover { background: rgba(255, 255, 255, 0.16); } }
+  button::first-letter { text-transform: uppercase; }
+  small { margin-left: 7px; color: #9a9a9a; font-size: 0.74rem; }
+  button[aria-pressed="true"] { background: #fff; color: #111; small { color: #555; } }
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
+  // Las columnas salen del ancho de la ventana, no del que dejan los paneles: al moverlos, las
+  // portadas crecen o encogen en su sitio en vez de saltar de fila. tan(atan2()) divide longitudes.
+  --room: calc(100vw - 132px - 2 * var(--edge, 0px));
+  @media (min-width: 1400px) { --room: calc(100vw - 488px - 2 * var(--edge, 0px)); }
+  @supports (width: round(1px, 1px)) and (rotate: atan2(1px, 1px)) {
+    --columns: max(2, round(nearest, tan(atan2(var(--room) + 5px, 99px)), 1));
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  }
+  grid-auto-flow: dense;
+  gap: 5px;
+  margin-top: 18px;
+}
+.tile, .ghost, .more { position: relative; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: 4px; background: #1c1c21; }
+.big { grid-area: span 2 / span 2; }
+.ghost { animation: pulse 1.3s ease-in-out infinite alternate; }
+.more { color: #fff; font-size: 1.2rem; font-weight: 800; &:hover { background: #2c2c34; } }
+.tile {
+  overflow: hidden;
+  content-visibility: auto; // con todas a la vista, solo cuestan las que están en pantalla
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 180ms ease, box-shadow 180ms ease;
+  > :first-child { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  > span:not(:first-child) {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 26px 7px 7px;
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.88));
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.2;
+    text-align: left;
+    overflow-wrap: anywhere;
+    opacity: 0;
+    transition: opacity 140ms ease;
+  }
+  > svg:last-child { position: absolute; top: 7px; right: 7px; padding: 4px; box-sizing: content-box; border-radius: 50%; background: #1ed760; color: #06210f; }
+  &:hover, &:focus-visible, &.lit { z-index: 2; transform: scale(1.14); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6); > span:not(:first-child) { opacity: 1; } }
+  &.big:hover, &.big:focus-visible, &.big.lit { transform: scale(1.05); }
+  &.big > span:not(:first-child) {
+    padding: 40px 12px 11px;
+    font-size: 0.98rem;
+    opacity: 1;
+    // El nombre se compone con el ancho que tendrá con los dos paneles abiertos: no cambia de línea.
+    @media (min-width: 1400px) { padding-right: max(12px, 100% + 17px - 2 * (var(--room) - 163px) / var(--columns, 10)); }
+  }
+  &.current { box-shadow: 0 0 0 3px #1ed760; z-index: 1; }
+  &.lit { box-shadow: 0 0 0 3px #fff, 0 0 44px rgba(255, 255, 255, 0.45); }
+}
+.tiles:has(.tile:hover) .tile:not(:hover, .current) { opacity: 0.5; }
+.spinning .tile:not(.lit) { opacity: 0.32; }
+// En el móvil no hay ratón: tres columnas, con el nombre siempre puesto y sin crecer.
+.phone {
+  .wall header { gap: 14px; }
+  .dice { width: 100%; height: 52px; justify-content: center; background: #fff; color: #0e0e10; }
+  .themes { flex-wrap: nowrap; margin-inline: -18px; padding-inline: 18px; overflow-x: auto; scrollbar-width: none; button { flex: none; height: 40px; padding: 0 15px; font-size: 0.88rem; } }
+  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-inline: -14px; }
+  .big:nth-child(even) { grid-column: 2 / span 2; }
+  .tile > span:not(:first-child) { max-height: 100%; opacity: 1; }
+  .tile:not(.lit) { transform: none; box-shadow: none; opacity: 1; }
+  .tile.current { box-shadow: 0 0 0 3px #1ed760; }
+  .tiles.spinning .tile:not(.lit) { opacity: 0.32; }
+}
+
+// ---------- La estantería ----------
+.spines { display: flex; gap: 5px; height: 340px; margin-top: 20px; overflow-x: auto; scrollbar-width: none; }
+.spine {
+  position: relative;
+  flex: 1 1 58px;
+  min-width: 58px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: #1c1c21;
+  transition: flex-basis 320ms cubic-bezier(0.2, 0.8, 0.2, 1), flex-grow 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  a { position: absolute; inset: 0; color: #fff; text-decoration: none; &:focus-visible { outline-offset: -3px; } }
+  a > :first-child { position: absolute; top: 0; left: 50%; width: 340px; height: 340px; max-width: none; object-fit: cover; transform: translateX(-50%); filter: brightness(0.5); transition: filter 320ms ease; }
+  a > span:last-child {
+    position: absolute;
+    inset: 16px 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.98rem; font-weight: 800; }
+    small { display: none; }
+  }
+  button {
+    position: absolute;
+    right: 14px;
+    bottom: 14px;
+    width: 50px;
+    height: 50px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: #1ed760;
+    color: #06210f;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms ease 80ms;
+  }
+  &.current:not(.open) { box-shadow: inset 0 -4px #1ed760; }
+}
+.open {
+  flex: 0 0 340px;
+  a > :first-child { filter: none; }
+  a > span:last-child {
+    inset: auto 0 0;
+    display: block;
+    padding: 90px 78px 16px 16px;
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.9));
+    writing-mode: horizontal-tb;
+    transform: none;
+    strong { display: block; font-size: 1.25rem; letter-spacing: -0.03em; white-space: normal; }
+    small { display: block; margin-top: 5px; color: #d0d0d0; font-size: 0.82rem; }
+  }
+  button { opacity: 1; pointer-events: auto; }
+}
+
+.spin { animation: turn-in-place 900ms linear infinite; }
+@keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+@keyframes drop { from { opacity: 0; transform: translateX(40px) rotate(5deg); } }
+@keyframes turn { from { transform: translateX(32%) rotate(0); } to { transform: translateX(32%) rotate(360deg); } }
+@keyframes turn-in-place { to { transform: rotate(360deg); } }
+@keyframes pulse { to { background: #2a2a31; } }
+@media (prefers-reduced-motion: reduce) {
+  .copy, .record, .ghost, .sounding .disc { animation: none; }
+  .tile, .spine, .disc { transition: none; }
+}
