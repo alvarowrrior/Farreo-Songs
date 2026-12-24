@@ -9,7 +9,10 @@ import type { LyricWord } from "@/lib/lyrics";
 export const LYRIC_EFFECTS: boolean = true;
 
 export type WordEffect = "spin" | "flip" | "slam" | "drop" | "fly" | "beat" | "shiver" | "flicker" | "crack" | "burst" | "wave" | "dash" | "swing" | "swell";
-export type ExitEffect = "split" | "fall" | "float" | "shatter" | "through" | "fold";
+export type ExitEffect = "split" | "fall" | "float" | "widen" | "through" | "fold";
+/** Las de diario: el cartel se apaga igual, pero cada vez se marcha un poco hacia otro lado. */
+const QUIET_EXITS = ["lift", "back", "aside", "sink", "turn", "part", "trail"] as const;
+export type QuietExit = (typeof QUIET_EXITS)[number];
 
 export interface EffectCard {
   words: LyricWord[];
@@ -24,10 +27,12 @@ export interface EffectCard {
 export interface CardEffects {
   word?: { index: number; name: WordEffect; seconds: number };
   exit?: ExitEffect;
+  /** Cómo se va si no tiene salida especial. */
+  leave?: QuietExit;
 }
 
 /** Efectos que mueven las letras por separado. */
-export const BY_LETTER: ReadonlySet<string> = new Set<WordEffect | ExitEffect>(["burst", "wave", "float", "shatter"]);
+export const BY_LETTER: ReadonlySet<string> = new Set<WordEffect | ExitEffect>(["burst", "wave", "float", "widen"]);
 
 // Lo que dice la palabra. Sin tildes (la ñ sí) y en minúscula; con * vale cualquier final.
 // Fuera las que pueden querer decir otra cosa: «te estrellas», «yo suelo», «a partir de», «poder ir».
@@ -65,11 +70,11 @@ const SECONDS: Record<WordEffect, number> = {
 const FITS = 0.6;
 const LEAD = 0.1;
 const HOLD = 1.4;
-/** Lo que tarda una salida, con margen para canciones aceleradas. */
+/** Sitio que pide una salida especial, para que no coincida con otras dos frases. */
 const EXIT_ROOM = 1.3;
 
 /** Lo que dice la frase también puede decidir cómo se va. */
-const EXIT_OF: Partial<Record<WordEffect, ExitEffect>> = { drop: "fall", fly: "float", wave: "float", burst: "shatter", crack: "split", slam: "shatter", dash: "split", spin: "fold", swing: "fold" };
+const EXIT_OF: Partial<Record<WordEffect, ExitEffect>> = { drop: "fall", fly: "float", wave: "float", burst: "widen", crack: "split", slam: "widen", dash: "split", spin: "fold", swing: "fold" };
 
 /** Desde la última vocal con lo que le sigue y al menos tres letras: «corazón» y «razón». */
 function rhymes(a: string, b: string) {
@@ -91,11 +96,16 @@ export function planEffects(cards: EffectCard[]): CardEffects[] {
   let lastExit = -9;
   let lastName = "";
   let lastExitName = "";
+  let lastLeave = -1;
   let lastRhyme = "";
   cards.forEach((card, i) => {
     const effects: CardEffects = {};
     plan.push(effects);
     const texts = card.words.map((word) => plain(word.text));
+    // Según la letra, y nunca la misma dos veces seguidas.
+    const turn = texts.join("").length % QUIET_EXITS.length;
+    lastLeave = turn === lastLeave ? (turn + 3) % QUIET_EXITS.length : turn;
+    effects.leave = QUIET_EXITS[lastLeave];
     const next = cards[i + 1];
     const leaves = Math.min(next ? next.start - LEAD : Infinity, card.end + HOLD);
     const room = (index: number) => leaves - card.words[index].start;
@@ -124,13 +134,13 @@ export function planEffects(cards: EffectCard[]): CardEffects[] {
       lastName = name;
     }
 
-    // Hasta que la quitan del todo: la frase de después de la siguiente o, tras un silencio, la siguiente.
-    const removed = !next ? Infinity : leaves < next.start - LEAD ? next.start : cards[i + 2]?.start ?? Infinity;
-    if (i - lastExit < 3 || removed - leaves < EXIT_ROOM) return;
+    // La frase de después de la siguiente o, tras un silencio, la siguiente.
+    const crowded = !next ? Infinity : leaves < next.start - LEAD ? next.start : cards[i + 2]?.start ?? Infinity;
+    if (i - lastExit < 3 || crowded - leaves < EXIT_ROOM) return;
     const silence = !next || next.start - card.end >= 4;
     const said = pick && EXIT_OF[pick[1]];
     const chorus = card.last && texts.length > 1 && (lines.get(plain(card.line)) ?? 0) > 1;
-    const reasons = [!next && "shatter", said, silence && "through", chorus && "split", /\?$/.test(card.words[card.words.length - 1].text) && "fold"]
+    const reasons = [!next && "widen", said, silence && "through", chorus && "split", /\?$/.test(card.words[card.words.length - 1].text) && "fold"]
       .filter((exit): exit is ExitEffect => Boolean(exit) && (!BY_LETTER.has(exit as string) || card.words.every((word) => simple(word.text))));
     // La misma dos veces casi seguidas pierde la gracia: antes, otra que también venga a cuento.
     const exit = reasons.find((name) => name !== lastExitName) ?? (i - lastExit >= 8 ? reasons[0] : undefined);

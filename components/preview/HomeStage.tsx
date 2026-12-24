@@ -52,7 +52,7 @@ export default function HomeStage({ stage, loading, player }: { stage: ReturnTyp
       <CoverGlow src={backdrop} className={styles.backdrop} />
       {reveal && <RevealScene reveal={reveal} target={recordRef} sizes={RECORD_SIZES} />}
       <div className={styles.front}>
-      {singing && !reveal && <KineticLyrics />}
+      <KineticLyrics on={singing && !reveal} />
       <div key={act.key} className={styles.act} {...dragProps(act)} onContextMenu={(event) => openMenu(event, act)}>
         <div className={`${styles.copy} ${revealClass("copy", reveal)}`}>
           <p>{act.tab}</p>

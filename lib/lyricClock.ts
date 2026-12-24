@@ -44,8 +44,10 @@ export function useLyricClock({ time, playing, rate = 1 }: LyricClockInput, onFr
   // Cada aviso del reproductor fija un nuevo punto de partida. Antes de pintar: despues,
   // lo que tarde la pagina en pintar se sumaria como retraso.
   useLayoutEffect(() => {
+    // Al apagarse conserva el ultimo tiempo bueno: aun puede quedar un fotograma pedido.
+    if (!enabled) return;
     base.current = { time, at: performance.now(), playing, rate: rate > 0 ? rate : 1 };
-    if (enabled) paint(time);
+    paint(time);
   }, [time, playing, rate, enabled, paint]);
 
   useEffect(() => {

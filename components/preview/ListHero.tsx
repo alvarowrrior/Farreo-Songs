@@ -27,7 +27,7 @@ export function ListGlow({ iconUrl, tracks, sounding = false }: ListArt & { soun
   return (
     <>
       <CoverGlow src={src} className="list-glow" />
-      {singing && <div ref={lyricsRef} className="list-lyrics"><KineticLyrics /></div>}
+      <div ref={lyricsRef} className="list-lyrics"><KineticLyrics on={singing} /></div>
     </>
   );
 }

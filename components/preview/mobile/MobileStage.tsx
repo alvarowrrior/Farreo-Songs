@@ -19,7 +19,8 @@ const RECORD_SIZES = "280px";
 
 export function LiveCards({ playback }: { playback: MobilePlayback }) {
   const { heard } = useLivePosition(playback.native, playback.position, playback.duration);
-  return <KineticCards track={playback.track!} cues={playback.cues} time={heard} playing={playback.playing} rate={playback.rate} />;
+  if (!playback.track) return null;
+  return <KineticCards track={playback.track} cues={playback.cues} time={heard} playing={playback.playing} rate={playback.rate} />;
 }
 
 export default function MobileStage({ stage, playback, onOpen, songProps }: {
@@ -69,7 +70,7 @@ export default function MobileStage({ stage, playback, onOpen, songProps }: {
           const sounding = isSounding(item);
           return (
             <article key={item.key} className={styles.slide} data-singing={singing || undefined} inert={item !== act}>
-              {singing && item === act && <div className={styles.lyrics}><LiveCards playback={playback} /></div>}
+              {item.key === "now" && item === act && playback.track && <div className={styles.lyrics}><LiveCards playback={playback} /></div>}
               <div
                 ref={item.key === "daily" ? recordRef : undefined}
                 className={`${styles.record} ${revealClass("record", item.key === "daily" ? reveal : null)}`} aria-hidden="true"

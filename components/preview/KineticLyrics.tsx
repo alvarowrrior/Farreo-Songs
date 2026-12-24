@@ -16,6 +16,13 @@ interface Card extends EffectCard {
   id: string;
   seed: number;
 }
+/** Un cartel con lo suyo: sigue entero aunque la canción ya sea otra. */
+interface Item {
+  key: string;
+  track: string;
+  card: Card;
+  effects: CardEffects;
+}
 /** Una celda con dos palabras las apila en pequeño junto a la siguiente. */
 type Row = number[][];
 interface PlacedRow {
@@ -28,6 +35,8 @@ interface PlacedRow {
 const MAX_WORDS = 6;
 const LEAD = 0.1;
 const HOLD = 1.4;
+/** Lo que se tarda en quitar una frase ya apagada: la salida más larga y un margen. */
+const LEAVE_MS = 1300;
 const TRACKING = -0.045;
 const LINE = 0.86;
 const SMALL = 0.46;
@@ -88,15 +97,15 @@ function place(card: Card, width: number, height: number, measure: (text: string
   return rows;
 }
 
-/** El texto suelto en letras, cada una con su propio rumbo para cuando salen volando. */
-const spread = (text: string, seed: number) => Array.from(text.normalize("NFC")).map((letter, index) => {
-  const dice = hash(`${letter}${index}${seed}`);
-  return <u key={index} style={{ "--n": index, "--x": (dice % 200) / 100 - 1, "--y": ((dice >>> 8) % 200) / 100 - 1, "--r": ((dice >>> 16) % 200) / 100 - 1 } as CSSProperties}>{letter}</u>;
-});
+/** El texto suelto en letras; `--c` es lo lejos que está cada una del centro de la palabra. */
+const spread = (text: string) => Array.from(text.normalize("NFC")).map((letter, index, all) => (
+  <u key={index} style={{ "--n": index, "--c": index - (all.length - 1) / 2 } as CSSProperties}>{letter}</u>
+));
 
-const CardView = memo(function CardView({ card, effects, width, height, measure, active, time, playing, rate }: {
-  card: Card; effects: CardEffects; width: number; height: number; measure: (text: string) => number; active: boolean; time: number; playing: boolean; rate: number;
+const CardView = memo(function CardView({ item, width, height, measure, active, time, playing, rate, onGone }: {
+  item: Item; width: number; height: number; measure: (text: string) => number; active: boolean; time: number; playing: boolean; rate: number; onGone: (key: string) => void;
 }) {
+  const { key, card, effects } = item;
   const nodes = useRef<(HTMLSpanElement | null)[]>([]);
   // La composición es la del hueco en que nació: si cambia de tamaño (al abrir un panel),
   // el cartel escala entero en vez de recolocar las palabras en cada fotograma.
@@ -104,6 +113,8 @@ const CardView = memo(function CardView({ card, effects, width, height, measure,
   const rows = useMemo(() => place(card, born.width, born.height, measure), [born, card, measure]);
   const paint = useCallback((t: number) => {
     const now = lastAtOrBefore(card.words.map((word) => word.start - LEAD), t);
+    // Al saltar a otra parte de la canción, el cartel se va tal como estaba.
+    if (now < 0 || t > card.end + HOLD) return;
     nodes.current.forEach((node, index) => {
       const state = index < now ? "sung" : index === now ? "now" : "next";
       if (!node) return;
@@ -117,13 +128,20 @@ const CardView = memo(function CardView({ card, effects, width, height, measure,
     });
   }, [card, effects]);
   useLyricClock({ time, playing, rate }, paint, active);
+  // Se quita cuando ha terminado de irse, lleguen las frases que lleguen mientras tanto.
+  useEffect(() => {
+    if (active) return;
+    const timer = window.setTimeout(() => onGone(key), LEAVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [active, key, onGone]);
 
   return (
     <div
       className={`${styles.card} ${active ? "" : styles.leaving}`}
       data-scene={SCENES[card.seed % SCENES.length]}
       data-exit={effects.exit}
-      style={{ width: born.width, height: born.height, "--w": born.width, "--h": born.height, "--life": `${Math.max(2.4, (card.end - card.start) / rate + 1.6)}s`, "--tilt": `${((card.seed >> 3) % 7) - 3}deg` } as CSSProperties}
+      data-leave={effects.exit ? undefined : effects.leave}
+      style={{ width: born.width, height: born.height, "--w": born.width, "--h": born.height, "--life": `${Math.max(2.4, (card.end - card.start) / rate + 1.6)}s`, "--tilt": `${((card.seed >> 3) % 7) - 3}deg`, "--way": card.seed % 2 ? 1 : -1 } as CSSProperties}
     >
       {rows.map((row, rowIndex) => (
         <div key={rowIndex} className={`${styles.row} ${row.echo ? styles.echo : ""}`} style={{ fontSize: row.size, justifyContent: row.align, "--side": rowIndex % 2 ? 1 : -1 } as CSSProperties}>
@@ -148,7 +166,7 @@ const CardView = memo(function CardView({ card, effects, width, height, measure,
                     ref={row.echo ? undefined : (node) => { nodes.current[index] = node; }}
                   >
                     <i>{text}</i>
-                    {!row.echo && <b>{BY_LETTER.has(effect?.name ?? "") || BY_LETTER.has(effects.exit ?? "") ? spread(text, dice) : text}</b>}
+                    {!row.echo && <b>{BY_LETTER.has(effect?.name ?? "") || BY_LETTER.has(effects.exit ?? "") ? spread(text) : text}</b>}
                   </span>
                 );
               })}
@@ -168,23 +186,26 @@ interface Props {
   rate: number;
 }
 
-/** Versión de escritorio: letra y tiempo salen del reproductor web. */
-export default function KineticLyrics() {
+/** Versión de escritorio: letra y tiempo salen del reproductor web. Con `on` a false, la frase que quede se despide. */
+export default function KineticLyrics({ on }: { on: boolean }) {
   const { currentTrack, isPlaying, playbackPitch } = useMusicPlayer();
   const { currentTime, lyricOffset } = useMusicPlayerTime();
-  const cues = useMemo(() => parseLyrics(currentTrack?.lyricsSrt), [currentTrack?.lyricsSrt]);
+  const cues = useMemo(() => (on ? parseLyrics(currentTrack?.lyricsSrt) : []), [currentTrack?.lyricsSrt, on]);
   if (!currentTrack) return null;
   return <KineticCards track={currentTrack} cues={cues} time={currentTime + lyricOffset} playing={isPlaying} rate={playbackPitch} />;
 }
 
 export function KineticCards({ track, cues, time, playing, rate }: Props) {
-  const hits = useSongHits(track, playing);
-  const cards = useMemo(() => toCards(cues), [cues]);
-  const effects = useMemo(() => planEffects(cards), [cards]);
-  const starts = useMemo(() => cards.map((card) => card.start - LEAD), [cards]);
+  const hits = useSongHits(track, playing, cues.length > 0);
+  const items = useMemo(() => {
+    const cards = toCards(cues);
+    const effects = planEffects(cards);
+    return cards.map((card, index): Item => ({ key: `${track.id}-${card.id}`, track: track.id, card, effects: effects[index] }));
+  }, [cues, track.id]);
+  const starts = useMemo(() => items.map(({ card }) => card.start - LEAD), [items]);
   const pulseRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0, font: "" });
-  const [shown, setShown] = useState<{ current: number; previous: number }>({ current: -1, previous: -1 });
+  const [shown, setShown] = useState<{ current: Item | null; leaving: Item[] }>({ current: null, leaving: [] });
 
   useLayoutEffect(() => {
     const host = pulseRef.current;
@@ -211,33 +232,42 @@ export function KineticCards({ track, cues, time, playing, rate }: Props) {
   const reduced = useRef(false);
   useEffect(() => { reduced.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches; }, []);
 
+  const room = box.width > 0 && box.height > 0;
   const frame = useCallback((t: number) => {
-    let current = lastAtOrBefore(starts, t);
-    if (current >= 0 && t > cards[current].end + HOLD) current = -1;
-    setShown((value) => (value.current === current ? value : { current, previous: value.current }));
+    let current: Item | null = items[lastAtOrBefore(starts, t)] ?? null;
+    if (current && t > current.card.end + HOLD) current = null;
+    setShown((value) => (value.current?.key === current?.key ? value : {
+      // Sin hueco (letra oculta) nadie se despide: se acumularían y saldrían todas al volver.
+      current, leaving: room ? [...value.leaving, ...(value.current ? [value.current] : [])].filter((item) => item.key !== current?.key) : [],
+    }));
 
     const pulse = pulseRef.current;
     if (!pulse || reduced.current) return;
     pulse.style.transform = `scale(${(1 + (hits ? hitLevel(hits, t) : 0) * 0.045).toFixed(4)})`;
-  }, [cards, hits, starts]);
-  useLyricClock({ time, playing, rate }, frame, cards.length > 0);
+  }, [hits, items, room, starts]);
+  useLyricClock({ time, playing, rate }, frame, items.length > 0);
+  const onGone = useCallback((key: string) => setShown(({ current, leaving }) => ({
+    current: current?.key === key ? null : current, leaving: leaving.filter((item) => item.key !== key),
+  })), []);
 
-  const visible = [shown.previous, shown.current].filter((index, position, list) => index >= 0 && index < cards.length && list.indexOf(index) === position);
+  // Al cambiar de canción (o quitar la letra), la que estaba deja de ser la actual sin esperar al reloj.
+  const active = items.length > 0 && shown.current?.track === track.id ? shown.current : null;
+  const visible = shown.current ? [...shown.leaving, shown.current] : shown.leaving;
   return (
     <div className={`${styles.lyrics} ${playing ? "" : styles.paused}`} aria-hidden="true">
       <div ref={pulseRef} className={styles.pulse}>
-        {box.width > 0 && box.height > 0 && visible.map((index) => (
+        {room && visible.map((item) => (
           <CardView
-            key={`${track.id}-${cards[index].id}`}
-            card={cards[index]}
-            effects={effects[index]}
+            key={item.key}
+            item={item}
             width={box.width}
             height={box.height}
             measure={measure}
-            active={index === shown.current}
-            time={index === shown.current ? time : 0}
+            active={item === active}
+            time={item === active ? time : 0}
             playing={playing}
             rate={rate}
+            onGone={onGone}
           />
         ))}
       </div>

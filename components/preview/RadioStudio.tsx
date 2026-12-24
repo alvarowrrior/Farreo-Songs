@@ -167,7 +167,7 @@ function Studio({ item, pending, playing, awaiting, buffering, onPlayPause, onSk
     <section ref={sceneRef} className={styles.scene} data-singing={singing || undefined} aria-label="Estudio de la radio" onPointerMove={lean}>
       <CoverGlow src={item?.song.iconUrl} className={styles.glow} />
       <div className={styles.foam} aria-hidden="true" />
-      {singing && <div className={styles.lyrics}><KineticLyrics /></div>}
+      <div className={styles.lyrics}><KineticLyrics on={singing} /></div>
       <div className={styles.now} onContextMenu={(event) => { if (item) onMenu(event, item, -1); }}>
         <h1 className={title.length > 26 ? styles.long : ""} style={titleFit(title)}>{title}</h1>
         <p>{detail}</p>

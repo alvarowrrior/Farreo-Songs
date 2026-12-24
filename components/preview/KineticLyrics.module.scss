@@ -20,7 +20,8 @@
   top: 50%;
   left: 50%;
   translate: -50% -50%;
-  scale: min(var(--box-w) / var(--w), var(--box-h) / var(--h));
+  --fit: min(var(--box-w) / var(--w), var(--box-h) / var(--h));
+  scale: var(--fit);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -30,7 +31,21 @@
   transform: rotate(var(--tilt));
   animation: drift var(--life) linear both;
 }
-.leaving { animation: leave 900ms cubic-bezier(0.3, 0, 0.6, 1) both; }
+// Se va desde donde esté: sigue la deriva y encima se apaga y se aparta. Ninguna salida fija un
+// valor de partida, o daría un salto en el primer fotograma.
+.leaving {
+  --exit: 1000ms;
+  animation: drift var(--life) linear both, leave var(--exit) cubic-bezier(0.35, 0, 0.5, 1) both, vanish var(--exit) cubic-bezier(0.25, 0.45, 0.5, 1) both;
+  &[data-leave="back"] { --grow: 0.86; --dy: 0%; }
+  &[data-leave="aside"] { --grow: 1; --dx: calc(var(--way) * 8%); --dy: 0%; }
+  &[data-leave="sink"] { --grow: 0.97; --dy: 9%; }
+  &[data-leave="turn"] { --grow: 0.93; --dy: 0%; --turn: calc(var(--way) * 6deg); }
+  &:is([data-leave="part"], [data-leave="trail"]) { --grow: 1; --dy: 0%; }
+  &[data-leave="part"] .row { animation: slip var(--life) linear both, part var(--exit) cubic-bezier(0.35, 0, 0.5, 1) both; }
+  &[data-leave="trail"] .word { animation: trail 560ms ease-in-out calc(var(--n) * 70ms) both; }
+  // La palabra que sonaba se apaga con las demás.
+  &[data-leave] .word[data-state="now"] { i { opacity: 0.44; } b { opacity: 0; transition-duration: 420ms; } }
+}
 .row {
   display: flex;
   align-items: center;
@@ -61,7 +76,10 @@
 
 @keyframes drift { from { transform: rotate(var(--tilt)) scale(0.96); } to { transform: rotate(var(--tilt)) scale(1.06); } }
 @keyframes slip { from { transform: translateX(calc(var(--side) * -1.6%)); } to { transform: translateX(calc(var(--side) * 1.6%)); } }
-@keyframes leave { from { opacity: 0.5; transform: rotate(var(--tilt)) scale(1.05); } to { opacity: 0; transform: rotate(var(--tilt)) scale(1.4) translateY(-6%); } }
+@keyframes leave { to { translate: calc(-50% + var(--dx, 0%)) calc(-50% + var(--dy, -7%)); scale: calc(var(--fit) * var(--grow, 1.14)); rotate: var(--turn, 0deg); } }
+@keyframes vanish { to { opacity: 0; } }
+@keyframes part { to { translate: calc(var(--side) * var(--way) * 7%) 0; } }
+@keyframes trail { to { opacity: 0; translate: 0 -0.12em; } }
 
 // Efectos sueltos (lib/lyricEffects.ts). Van en translate, rotate y scale, que se suman al
 // transform de la entrada sin pisarlo, y todos acaban como empiezan: al quitarlos no hay salto.
@@ -84,6 +102,7 @@
     &[data-fx="swell"] { animation: swell var(--fx) cubic-bezier(0.3, 0, 0.3, 1); }
     &[data-fx="dash"] { animation: dash var(--fx) cubic-bezier(0.1, 0.9, 0.3, 1); b { text-shadow: -0.12em 0 rgb(255 255 255 / 26%), -0.26em 0 rgb(255 255 255 / 14%), -0.42em 0 rgb(255 255 255 / 7%); } }
     &:is([data-fx="burst"], [data-fx="wave"], [data-fx="crack"]) i { opacity: 0.1; transition-duration: 120ms; }
+    &[data-fx="burst"] { animation: swell-out var(--fx) cubic-bezier(0.3, 0, 0.2, 1); }
     &[data-fx="burst"] u { animation: burst var(--fx) cubic-bezier(0.3, 0, 0.2, 1); }
     &[data-fx="wave"] u { animation: wave calc(var(--fx) * 0.6) ease-in-out calc(var(--fx) * 0.035 * var(--n)) both; }
     &[data-fx="crack"] {
@@ -125,34 +144,41 @@
 @keyframes swing { 0%, to { rotate: 0deg; } 16% { rotate: 15deg; } 38% { rotate: -11deg; } 60% { rotate: 6deg; } 80% { rotate: -3deg; } }
 @keyframes swell { from { scale: 0.6; } 45% { scale: 1.28; } to { scale: 1; } }
 @keyframes dash { from { translate: -5em 0; scale: 1.5 0.88; } 60% { translate: 0.14em 0; scale: 1.04 0.98; } to { translate: 0 0; scale: 1; } }
-@keyframes burst { 42% { translate: calc(var(--x) * 0.75em) calc(var(--y) * 0.6em); rotate: calc(var(--r) * 150deg); scale: 0.8; } }
+// Onda expansiva: la palabra se abre desde el centro y se vuelve a cerrar.
+@keyframes burst { 35% { translate: calc(var(--c) * 0.07em) 0; } }
+@keyframes swell-out { 35% { scale: 1.1; } }
 @keyframes wave { 35% { translate: 0 -0.24em; } 70% { translate: 0 0.09em; } }
 @keyframes crack { 30%, 62% { translate: calc(var(--half) * 0.13em) calc(var(--half) * 0.05em); rotate: calc(var(--half) * -2.5deg); } }
 
-// Salidas. El cartel sigue con su deriva: solo se mueven las palabras o sus letras.
-.leaving[data-exit] { animation: drift var(--life) linear both, gone 900ms linear both; }
-.leaving[data-exit="fold"] { animation: drift var(--life) linear both, fold 620ms cubic-bezier(0.4, 0, 0.8, 0.5) both; }
+// Salidas especiales. El cartel sigue con su deriva: solo se mueven las palabras o sus letras.
+.leaving[data-exit] { animation: drift var(--life) linear both, gone var(--exit) linear both; }
+.leaving[data-exit="fold"] { --exit: 760ms; animation: drift var(--life) linear both, gone var(--exit) linear both, fold var(--exit) cubic-bezier(0.4, 0, 0.8, 0.5) both; }
 .pulse:has(.leaving[data-exit="fold"]) { perspective: 1400px; }
 .leaving[data-exit="split"] .word { animation: out-split 680ms cubic-bezier(0.45, 0.05, 0.7, 0.4) calc(var(--n) * 24ms) both; }
 .leaving[data-exit="fall"] .word { animation: out-fall 700ms cubic-bezier(0.4, -0.2, 0.8, 0.5) calc(var(--n) * 26ms) both; }
-.leaving[data-exit="through"] .word { animation: vanish 320ms ease-out both; }
+.leaving[data-exit="through"] .word { animation: vanish 480ms ease-out both; }
 .leaving[data-exit="through"] .word[data-final] { z-index: 2; animation: out-through 820ms cubic-bezier(0.5, 0, 0.9, 0.5) both; }
-.leaving:is([data-exit="float"], [data-exit="shatter"]) {
-  .echo .word, i { animation: vanish 300ms ease-out both; }
-  .word:not([data-state="next"]) b { opacity: 0.8; transition-duration: 90ms; }
+.leaving:is([data-exit="float"], [data-exit="widen"]) {
+  .echo .word, i { animation: vanish 480ms ease-out both; }
+  .word:not([data-state="next"]) b { opacity: 0.65; transition-duration: 200ms; }
 }
 .leaving[data-exit="float"] u { animation: out-float 800ms cubic-bezier(0.45, 0, 0.8, 0.6) calc(var(--n) * 18ms) both; }
-.leaving[data-exit="shatter"] u { animation: out-shatter 820ms cubic-bezier(0.1, 0.7, 0.4, 1) both; }
+// Como el título de una película: se abre despacio, recto, y se apaga.
+.leaving[data-exit="widen"] {
+  --grow: 1.08;
+  --dy: 0%;
+  animation: drift var(--life) linear both, vanish var(--exit) cubic-bezier(0.25, 0.45, 0.5, 1) both, leave var(--exit) cubic-bezier(0.25, 0.4, 0.5, 1) both;
+  u { animation: out-widen var(--exit) cubic-bezier(0.25, 0.4, 0.5, 1) both; }
+}
 
-// Algo más tenues desde el principio: la frase nueva manda.
-@keyframes gone { from, 70% { opacity: 0.75; } to { opacity: 0; } }
-@keyframes vanish { to { opacity: 0; } }
-@keyframes fold { from { rotate: x 0deg; opacity: 0.75; } 70% { opacity: 0.6; } to { rotate: x 88deg; opacity: 0; } }
-@keyframes out-split { 55% { opacity: 0.65; } to { translate: calc(var(--out) * var(--w) * 0.85px) 0; opacity: 0; } }
-@keyframes out-fall { 60% { opacity: 0.6; } to { translate: 0 calc(var(--h) * var(--drop, 0.8) * 1px); rotate: calc(var(--r) * 45deg); opacity: 0; } }
-@keyframes out-through { 40% { opacity: 0.9; } to { scale: var(--near, 3.8); opacity: 0; } }
-@keyframes out-float { to { translate: calc(var(--x) * 0.35em) calc(-0.9em + var(--y) * 0.4em); rotate: calc(var(--r) * 40deg); opacity: 0; } }
-@keyframes out-shatter { 45% { opacity: 0.8; } to { translate: calc(var(--x) * 2.2em) calc(var(--y) * 1.8em); rotate: calc(var(--r) * 260deg); scale: 0.7; opacity: 0; } }
+// Se atenúa el cartel entero, no sus palabras: así no se encienden las que no llegaron a cantarse.
+@keyframes gone { 25% { opacity: 0.75; } 65% { opacity: 0.6; } to { opacity: 0; } }
+@keyframes fold { from { rotate: x 0deg; } to { rotate: x 88deg; } }
+@keyframes out-split { to { translate: calc(var(--out) * var(--w) * 0.85px) 0; opacity: 0; } }
+@keyframes out-fall { to { translate: 0 calc(var(--h) * var(--drop, 0.8) * 1px); rotate: calc(var(--r) * 45deg); opacity: 0; } }
+@keyframes out-through { to { scale: var(--near, 3.8); opacity: 0; } }
+@keyframes out-float { to { translate: 0 -0.55em; opacity: 0; } }
+@keyframes out-widen { to { translate: calc(var(--c) * 0.09em) 0; } }
 
 @container (max-width: 700px) {
   .lyrics { opacity: var(--lyrics-opacity, 0.4); mask-image: none; }
@@ -161,6 +187,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .card, .row { animation: none; }
-  .leaving { display: none; }
+  .leaving { animation: vanish 500ms linear both !important; * { animation: none !important; } }
   .word, .card .word[data-state="next"] { transform: none; transition: none; }
 }

@@ -110,6 +110,7 @@
 .lyrics {
   position: absolute;
   inset: 0 0 38cqb;
+  pointer-events: none;
   --lyrics-opacity: 1;
   --lyrics-area-phone: 16px var(--side) 0;
 }
