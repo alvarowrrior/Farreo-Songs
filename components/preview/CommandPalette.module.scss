@@ -58,12 +58,16 @@
 }
 .close { width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: #a8a8a8; &:hover { color: #fff; background: rgba(255, 255, 255, 0.08); } }
 .scopes {
+  // Con su propio desplazamiento, sin esto se aplasta en cuanto la lista llena el panel.
+  flex: none;
   display: flex;
   gap: 6px;
   overflow-x: auto;
+  scrollbar-width: none;
   padding: 2px 16px 12px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   button {
+    flex: none;
     padding: 6px 13px;
     border: 0;
     border-radius: 999px;
