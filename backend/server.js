@@ -97,6 +97,9 @@ app.use('/song-icons', express.static(SONG_ICONS_DIR));
 app.use('/song-advanced-covers', express.static(SONG_ADVANCED_COVERS_DIR));
 
 // Configuración de almacenamiento Multer
+// Mientras se sube, el audio lleva esta extension de mas: ninguna lista de canciones
+// lo ve hasta que /upload lo ha marcado como oculto (o no) y le quita el sufijo.
+const UPLOADING_SUFFIX = '.subiendo';
 const storage = multer.diskStorage({
     destination: function (req, file, cb) {
         if (file.fieldname === 'lyrics') return cb(null, LYRICS_DIR);
@@ -110,7 +113,8 @@ const storage = multer.diskStorage({
             return cb(null, `${Date.now()}_${crypto.randomUUID()}${ext || '.png'}`);
         }
         const safeName = file.originalname.replace(/[^a-zA-Z0-9.\-]/g, "_");
-        cb(null, `${Date.now()}_${safeName}`);
+        const fileName = `${Date.now()}_${safeName}`;
+        cb(null, file.fieldname === 'file' ? `${fileName}${UPLOADING_SUFFIX}` : fileName);
     }
 });
 const upload = multer({
@@ -1543,14 +1547,36 @@ app.get('/etiquetas', (req, res) => {
     }
 });
 
-// Subir canción (mp3 → audios/, json → canciones/)
+// Marca una cancion como oculta (el mismo documento que escribe la web al ocultarla).
+async function hideNewSong(songId, email) {
+    const db = await getFirebaseAdminDb();
+    await db.collection('hiddenSongs').doc(songId).set({
+        songId,
+        hiddenBy: email || null,
+        createdAt: require('firebase-admin').firestore.FieldValue.serverTimestamp()
+    });
+}
+
+// Subir canción (mp3 → audios/, json → canciones/). Sale oculta salvo que el
+// formulario mande hidden: false.
 app.post('/upload', upload.fields([{ name: 'file', maxCount: 1 }, { name: 'lyrics', maxCount: 1 }, { name: 'icon', maxCount: 1 }, { name: 'advancedCover', maxCount: 1 }]), async (req, res) => {
     const uploadedFile = req.files && req.files['file'] && req.files['file'][0];
     if (!uploadedFile) {
         return res.status(400).json({ error: "No se subió archivo" });
     }
 
-    const savedFileName = uploadedFile.filename;
+    const savedFileName = path.basename(uploadedFile.filename, UPLOADING_SUFFIX);
+    const formMeta = readRequestMetadata(req);
+    const hidden = formMeta.hidden !== false && formMeta.hidden !== 'false';
+    try {
+        if (hidden) await hideNewSong(savedFileName, req.farreoAdmin?.email);
+        fs.renameSync(uploadedFile.path, path.join(AUDIOS_DIR, savedFileName));
+    } catch (err) {
+        console.error('No se pudo publicar la cancion subida:', err.message);
+        Object.values(req.files).flat().forEach(file => fs.rmSync(file.path, { force: true }));
+        return res.status(503).json({ error: hidden ? 'No se pudo marcar como oculta, así que no se ha publicado. Prueba otra vez.' : 'No se pudo guardar la canción.' });
+    }
+
     const baseName = getBaseName(savedFileName);
     const jsonPath = path.join(CANCIONES_DIR, `${baseName}.json`);
 
@@ -1561,7 +1587,6 @@ app.post('/upload', upload.fields([{ name: 'file', maxCount: 1 }, { name: 'lyric
         themeIds: []
     };
 
-    const formMeta = readRequestMetadata(req);
     metadatos.nombre = formMeta.nombre || metadatos.nombre;
     metadatos.variantes = formMeta.variantes || [];
     metadatos.themeIds = songThemeStore.sanitizeThemeIds(formMeta.themeIds);
@@ -1589,7 +1614,7 @@ app.post('/upload', upload.fields([{ name: 'file', maxCount: 1 }, { name: 'lyric
 
     await ensureSongAudioMetadata(savedFileName, metadatos, { forceArtwork: !metadatos.manualIconFile });
     fs.writeFileSync(jsonPath, JSON.stringify(metadatos, null, 4), 'utf8');
-    res.json({ success: true, message: "Canción subida correctamente." });
+    res.json({ success: true, id: savedFileName, hidden, message: "Canción subida correctamente." });
 });
 
 // Borrar canción (mp3 de audios/ + json de canciones/ + limpiar de playlists)

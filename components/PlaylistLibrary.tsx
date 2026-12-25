@@ -93,7 +93,7 @@ interface ApiPlaylistInfo extends PlaylistInfo {
 type Vista = "playlists" | "canciones";
 /** Panel de administración: canciones, álbumes y playlists globales. */
 export default function PlaylistLibrary() {
-  const { isVisible, hiddenIds, hide, unhide } = useHiddenSongs();
+  const { isVisible, hiddenIds, hide, unhide, refresh: refreshHidden } = useHiddenSongs();
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [isAuthorized, setIsAuthorized] = useState(false);
@@ -127,6 +127,7 @@ export default function PlaylistLibrary() {
   const [uploadNombre, setUploadNombre] = useState("");
   const [uploadVariantes, setUploadVariantes] = useState<string[]>([]);
   const [uploadThemeIds, setUploadThemeIds] = useState<string[]>([]);
+  const [uploadHidden, setUploadHidden] = useState(true);
   const [uploadLyricsFile, setUploadLyricsFile] = useState<File | null>(null);
   const [uploadIconFile, setUploadIconFile] = useState<File | null>(null);
   const [uploadAdvancedCoverFile, setUploadAdvancedCoverFile] = useState<File | null>(null);
@@ -543,6 +544,7 @@ export default function PlaylistLibrary() {
     setUploadNombre(file.name.replace(/\.[^/.]+$/, ""));
     setUploadVariantes([]);
     setUploadThemeIds([]);
+    setUploadHidden(true);
     setUploadLyricsFile(null);
     setUploadIconFile(null);
     setUploadAdvancedCoverFile(null);
@@ -604,11 +606,18 @@ export default function PlaylistLibrary() {
       nombre: uploadNombre.trim() || pendingUpload.name,
       variantes: uploadVariantes,
       themeIds: uploadThemeIds,
+      hidden: uploadHidden,
     }));
     try {
       const res = await fetch(`${TUNNEL_URL}/upload`, { method: 'POST', body: formData });
+      const data = await res.json().catch(() => null);
       if (res.ok) {
-        setMessage({ type: "success", text: "¡Canción subida!" });
+        // Un servidor sin actualizar no responde si la ha ocultado: entonces ha salido visible.
+        if (uploadHidden && data?.hidden !== true) {
+          setMessage({ type: "error", text: "Canción subida, pero el servidor no la ha ocultado: ahora mismo la ve todo el mundo." });
+        } else {
+          setMessage({ type: "success", text: uploadHidden ? "¡Canción subida! Está oculta: solo la ven los admins." : "¡Canción subida! Ya la ve todo el mundo." });
+        }
         setPendingUpload(null);
         setUploadThemeIds([]);
         setUploadLyricsFile(null);
@@ -616,8 +625,9 @@ export default function PlaylistLibrary() {
         setUploadAdvancedCoverFile(null);
         loadEtiquetas();
         loadAllCanciones();
+        void refreshHidden();
       } else {
-        setMessage({ type: "error", text: "Error en el servidor al subir." });
+        setMessage({ type: "error", text: data?.error || "Error en el servidor al subir." });
       }
     } catch {
       setMessage({ type: "error", text: "No se pudo conectar al servidor." });
@@ -1050,6 +1060,16 @@ export default function PlaylistLibrary() {
                   />
                   <p className="playlist-admin__item-date">
                     {uploadAdvancedCoverFile ? `Archivo seleccionado: ${uploadAdvancedCoverFile.name}` : "Opcional. Imagen, gif o video vertical para el panel lateral."}
+                  </p>
+                </div>
+
+                <div className="playlist-admin__upload-form-group">
+                  <label className="playlist-admin__upload-form-check">
+                    <input type="checkbox" checked={uploadHidden} onChange={(e) => setUploadHidden(e.target.checked)} />
+                    Publicar oculta
+                  </label>
+                  <p className="playlist-admin__item-date">
+                    {uploadHidden ? "Solo la verán los admins hasta que la muestres con el ojo de la lista." : "La verá todo el mundo en cuanto termine de subirse."}
                   </p>
                 </div>
 

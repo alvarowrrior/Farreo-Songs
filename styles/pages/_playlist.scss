@@ -518,6 +518,20 @@
     margin-bottom: 1rem;
   }
 
+  &__upload-form-check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: #fff;
+    cursor: pointer;
+
+    input {
+      width: 18px;
+      height: 18px;
+      accent-color: vars.$color-primary;
+    }
+  }
+
   &__upload-form-label {
     display: block;
     color: #b3b3b3;
