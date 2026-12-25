@@ -102,14 +102,12 @@ export function useStageActs({ data, newest, albums, isVisible, ready, settled, 
     return () => window.clearTimeout(timer);
   }, [ready, settled]);
 
-  // Lo que suena sube al escenario; al pausar se queda, para no cambiar de protagonista.
-  const [heard, setHeard] = useState(false);
-  if (playing && !heard) setHeard(true);
   // Poner una canción a propósito la trae a portada. El paso a la siguiente de la
   // cola respeta lo elegido, salvo que fuera justo la canción que acaba de terminar.
   const picks = usePlayPicks();
   const [seen, setSeen] = useState({ picks, trackId: currentTrack?.id });
-  const nowPlaying = heard && ready && currentTrack && isVisible(currentTrack.id) ? currentTrack : null;
+  // La canción puesta manda en el escenario, suene o esté en pausa: también al volver de otra página o recargar.
+  const nowPlaying = ready && currentTrack && isVisible(currentTrack.id) ? currentTrack : null;
 
   const recommendable = (song: ApiSong) => ready && isVisible(song.id) && !noRecommendIds.has(song.id);
   const daily = data?.dailySong && recommendable(data.dailySong) ? data.dailySong : null;
@@ -201,7 +199,7 @@ export function useStageActs({ data, newest, albums, isVisible, ready, settled, 
   // Al cargar, cada dato llega por su lado: elegir con lo que haya haría pasar varias canciones
   // por la portada en un parpadeo. Se elige una vez y lo que llegue tarde no la quita.
   const [lead, setLead] = useState<string | null>(null);
-  const open = Boolean(nowPlaying) || (ready && (settled || waited || lead !== null));
+  const open = Boolean(nowPlaying && playing) || (ready && (settled || waited || lead !== null));
   if (open && !lead && acts.length > 0) setLead(acts[0].key);
   const byKey = (key: string | null) => acts.find((item) => item.key === key);
   const act = open ? byKey(chosen) ?? (nowPlaying ? undefined : byKey(lead)) ?? acts[0] as Act | undefined : undefined;
