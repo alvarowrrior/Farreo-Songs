@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { prepareNewAccount } from "@/lib/profileSetup";
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, User } from "firebase/auth";
+import { finishGoogleRedirect, loginWithGoogleWeb } from "@/lib/googleLogin";
+import { onAuthStateChanged, signOut, User } from "firebase/auth";
 import { auth } from "../../lib/firebase";
 
 function getErrorMessage(error: unknown, fallback: string) {
@@ -23,6 +23,19 @@ export default function LoginPage() {
     return () => unsub();
   }, []);
 
+  // Vuelta de Google cuando la ventana estaba bloqueada.
+  useEffect(() => {
+    if (!auth) return;
+    finishGoogleRedirect(auth)
+      .then((result) => {
+        if (result?.isNew) router.push("/");
+      })
+      .catch((e: unknown) => {
+        console.error(e);
+        alert(getErrorMessage(e, "Error al iniciar sesión con Google"));
+      });
+  }, [router]);
+
   async function loginWithGoogle() {
     if (!auth) {
       alert("Firebase no esta configurado.");
@@ -31,10 +44,8 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
-      const provider = new GoogleAuthProvider();
-      const credential = await signInWithPopup(auth, provider);
       // Cuenta nueva: fuera del login y a elegir nombre e icono.
-      if (await prepareNewAccount(credential)) router.push("/");
+      if ((await loginWithGoogleWeb(auth)).isNew) router.push("/");
     } catch (e: unknown) {
       console.error(e);
       alert(getErrorMessage(e, "Error al iniciar sesión con Google"));

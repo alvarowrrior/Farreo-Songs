@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent as ReactChangeEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User } from "firebase/auth";
+import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut, type User } from "firebase/auth";
+import { finishGoogleRedirect, loginWithGoogleWeb } from "@/lib/googleLogin";
 import { MAX_PROFILE_NAME, googleProfile, prepareNewAccount, saveProfileWithPhoto } from "@/lib/profileSetup";
 import AvatarPicker, { avatarValueOf } from "@/components/AvatarPicker";
 import {
@@ -1084,6 +1085,14 @@ export default function MobilePage() {
     });
     return () => unsub();
   }, []);
+
+  // Vuelta de Google cuando la ventana estaba bloqueada.
+  useEffect(() => {
+    if (!auth) return;
+    finishGoogleRedirect(auth).catch((error: unknown) => {
+      showMessage(error instanceof Error ? error.message : "No se pudo iniciar sesión con Google.");
+    });
+  }, [showMessage]);
 
   useEffect(() => {
     setLyricsText(activeTrack?.lyricsSrt || "");
@@ -2466,7 +2475,7 @@ export default function MobilePage() {
         const { idToken } = await nativeGoogle.signIn({ webClientId });
         await prepareNewAccount(await signInWithCredential(auth, GoogleAuthProvider.credential(idToken)));
       } else {
-        await prepareNewAccount(await signInWithPopup(auth, new GoogleAuthProvider()));
+        await loginWithGoogleWeb(auth);
       }
     } catch (error) {
       showMessage(error instanceof Error ? error.message : "No se pudo iniciar sesión con Google.");

@@ -108,6 +108,9 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // Vuelta de Google al iniciar sesion: directa a la red, sin pasar por aqui.
+  if (url.pathname.startsWith("/__/")) return;
+
   if (request.mode === "navigate") {
     event.respondWith(handleNavigation(request));
     return;
