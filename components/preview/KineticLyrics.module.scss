@@ -43,9 +43,10 @@
   &:is([data-leave="part"], [data-leave="trail"]) { --grow: 1; --dy: 0%; }
   &[data-leave="part"] .row { animation: slip var(--life) linear both, part var(--exit) cubic-bezier(0.35, 0, 0.5, 1) both; }
   &[data-leave="trail"] .word { animation: trail 560ms ease-in-out calc(var(--n) * 70ms) both; }
-  // La palabra que sonaba se apaga con las demás.
-  &[data-leave] .word[data-state="now"] { i { opacity: 0.44; } b { opacity: 0; transition-duration: 420ms; } }
+  // La palabra que sonaba se apaga con las demás; la que se estaba alargando se va abierta, tal como está.
+  &[data-leave] .word[data-state="now"]:not([data-open]) { i { opacity: 0.44; } b { opacity: 0; transition-duration: 420ms; } }
 }
+.body { display: flex; flex-direction: column; }
 .row {
   display: flex;
   align-items: center;
@@ -83,7 +84,9 @@
 
 // Efectos sueltos (lib/lyricEffects.ts). Van en translate, rotate y scale, que se suman al
 // transform de la entrada sin pisarlo, y todos acaban como empiezan: al quitarlos no hay salto.
-.word u { display: inline-block; text-decoration: none; white-space: pre; }
+.word u { position: relative; display: inline-block; text-decoration: none; white-space: pre; }
+// Copias de la vocal que se alarga.
+.word s { position: absolute; inset: 0; opacity: 0; text-decoration: none; }
 // Letra a letra no hay kerning: sin él tampoco en la capa de debajo, para que coincidan.
 .word:has(u) { font-kerning: none; }
 @media (prefers-reduced-motion: no-preference) {
@@ -111,6 +114,13 @@
       &::before { --half: -1; clip-path: polygon(-9% -20%, 109% -20%, 109% 42%, 80% 58%, 62% 40%, 41% 60%, 22% 42%, -9% 56%); }
       &::after { --half: 1; clip-path: polygon(-9% 56%, 22% 42%, 41% 60%, 62% 40%, 80% 58%, 109% 42%, 109% 120%, -9% 120%); }
     }
+  }
+  // Una palabra que se alarga: todo sale de lo que pone el reloj de la canción en cada fotograma.
+  .word[data-open] {
+    z-index: 1;
+    i { opacity: 0.1 !important; transition-duration: 160ms; }
+    u { transform: translate(calc(var(--push) * var(--slide) * 1em), calc(var(--line) * var(--after) * 1em)); opacity: calc(1 - var(--after) * (1 - var(--tail))); }
+    s { opacity: calc(var(--in) * var(--dim)); transform: translate(calc((var(--x) - (1 - var(--in)) * var(--from)) * 1em), calc(var(--y) * 1em)); }
   }
   // El golpe sacude el cartel entero.
   .card:has([data-fx="slam"][data-hit]) .row { animation: slip var(--life) linear both, jolt 420ms linear 110ms; }

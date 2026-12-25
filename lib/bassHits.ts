@@ -4,7 +4,8 @@
 /** Muestras por segundo del audio que recibe: las de lib/songSamples.ts. */
 const HITS_RATE = 8000;
 
-export interface SongHits {
+/** Golpes de la canción. */
+export interface BassHits {
   /** Segundos, en orden. */
   times: number[];
   /** De 0 a 1, según lo fuerte que pega cada uno en su parte de la canción. */
@@ -37,7 +38,7 @@ const quantile = (values: number[] | Float32Array, q: number) => {
 };
 
 /** `rest` se llama cada pocos milisegundos de cálculo, para no trabar la página. */
-export async function findHits(samples: Float32Array, rest: () => Promise<void> = async () => undefined): Promise<SongHits> {
+export async function findHits(samples: Float32Array, rest: () => Promise<void> = async () => undefined): Promise<BassHits> {
   const filters = [biquad("high", 35), biquad("low", 130), biquad("low", 130)];
   const level = new Float32Array(Math.floor(samples.length / HOP));
   for (let i = 0; i < level.length; i += 1) {

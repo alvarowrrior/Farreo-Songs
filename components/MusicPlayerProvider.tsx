@@ -10,7 +10,7 @@ import LyricWords from "@/components/LyricWords";
 import { useLyricClock } from "@/lib/lyricClock";
 import { useLyricOffset } from "@/lib/lyricSync";
 import { cancelFade, fadeOutAndPause, isAudible, isFadingOut, playWithFadeIn, setChosenVolume } from "@/lib/audioFade";
-import type { SongHits } from "@/lib/bassHits";
+import type { BassHits } from "@/lib/bassHits";
 import { hitLevel, useSongHits } from "@/lib/songHits";
 import SongArtwork from "@/components/SongArtwork";
 import CoverGlow from "@/components/preview/CoverGlow";
@@ -300,7 +300,7 @@ export interface LyricsDisplayProps {
   /** Velocidad de reproduccion (pitch). */
   rate?: number;
   /** Golpes de la cancion: la barra late con ellos. */
-  hits?: SongHits | null;
+  hits?: BassHits | null;
 }
 
 export function LyricsDisplay({ lyric, visible, time, playing = false, rate = 1, hits = null }: LyricsDisplayProps) {

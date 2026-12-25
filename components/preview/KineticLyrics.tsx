@@ -7,12 +7,15 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useMusicPlayer, useMusicPlayerTime } from "@/components/MusicPlayerProvider";
 import { lastAtOrBefore, useLyricClock } from "@/lib/lyricClock";
-import { cueWords, parseLyrics, type LyricCue, type LyricWord } from "@/lib/lyrics";
-import { BY_LETTER, planEffects, type CardEffects, type EffectCard } from "@/lib/lyricEffects";
+import { parseLyrics, type LyricCue } from "@/lib/lyrics";
+import { holdWords, LONG_HOLD, type SungCue, type SungWord } from "@/lib/lyricHolds";
+import { LINE, pickRows, splitWords, type LayoutWord, type Row } from "@/lib/lyricLayout";
+import { BY_LETTER, planEffects, type CardEffects, type EffectCard, type HeldWord } from "@/lib/lyricEffects";
 import { hitLevel, useSongHits } from "@/lib/songHits";
 import styles from "./KineticLyrics.module.scss";
 
 interface Card extends EffectCard {
+  words: (SungWord & LayoutWord)[];
   id: string;
   seed: number;
 }
@@ -23,8 +26,17 @@ interface Item {
   card: Card;
   effects: CardEffects;
 }
-/** Una celda con dos palabras las apila en pequeño junto a la siguiente. */
-type Row = number[][];
+/** Dónde va cada vocal repetida, en em desde la vocal de la palabra. `tail`: detrás de ella cabe el final de la palabra. */
+interface Slot { x: number; line: number; tail: boolean }
+interface Plan {
+  rows: PlacedRow[];
+  slots: Slot[];
+  /** Lo que ocupa cada vocal, en em. */
+  step: number;
+  /** Alto de las filas y de cada línea de más, en px. */
+  height: number;
+  line: number;
+}
 interface PlacedRow {
   cells: Row;
   size: number;
@@ -32,14 +44,11 @@ interface PlacedRow {
   echo?: boolean;
 }
 
-const MAX_WORDS = 6;
 const LEAD = 0.1;
 const HOLD = 1.4;
 /** Lo que se tarda en quitar una frase ya apagada: la salida más larga y un margen. */
 const LEAVE_MS = 1300;
 const TRACKING = -0.045;
-const LINE = 0.86;
-const SMALL = 0.46;
 const SCENES = ["rise", "zoom", "sides", "tilt"];
 const ALIGNS = ["flex-start", "center", "flex-end"];
 
@@ -48,53 +57,124 @@ const hash = (text: string) => {
   for (let i = 0; i < text.length; i += 1) value = (value * 31 + text.charCodeAt(i)) >>> 0;
   return value;
 };
-const letters = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, "").length;
 
-/** Las frases largas se parten en varios carteles para que la letra siga siendo enorme. */
-function toCards(cues: LyricCue[]): Card[] {
+/** Lo que lleva detrás una palabra: 2 si acaba una frase, 1 si es una coma o parecido. */
+const stopOf = (text: string) => (/[.!?…][»"”)\]]*$/.test(text) ? 2 : /[,;:)\]][»"”]*$/.test(text) ? 1 : 0);
+/** Letras de más que cuenta una última palabra que va a seguir en otras líneas. */
+const RUN_LETTERS = 8;
+
+function toCards(cues: SungCue[]): Card[] {
   return cues.flatMap((cue) => {
-    const words = cueWords(cue)
-      .map((word) => ({ ...word, text: word.text.replace(/^[«"“(\[]+|[,.;:»"”)\]]+$/g, "") }))
+    const words = cue.words
+      .map((word) => ({ ...word, stop: stopOf(word.text), text: word.text.replace(/^[«"“(\[]+|[,.;:»"”)\]]+$/g, "") }))
       .filter((word) => word.text);
-    const parts = Math.ceil(words.length / MAX_WORDS);
-    return Array.from({ length: parts }, (_, part) => {
-      const chunk = words.slice(Math.round((part * words.length) / parts), Math.round(((part + 1) * words.length) / parts));
-      return { id: `${cue.id}-${part}`, words: chunk, line: cue.text, last: part === parts - 1, timed: Boolean(cue.words?.length), start: chunk[0].start, end: chunk[chunk.length - 1].end, seed: hash(`${cue.id}${chunk[0].text}${part}`) };
+    const held = words.at(-1)?.held;
+    return splitWords(words, held && held[1] - held[0] >= LONG_HOLD ? RUN_LETTERS : 0).map(([from, to], part, parts) => {
+      const chunk = words.slice(from, to);
+      return { id: `${cue.id}-${part}`, words: chunk, line: cue.text, last: part === parts.length - 1, timed: cue.timed, start: chunk[0].start, end: chunk[chunk.length - 1].end, seed: hash(`${cue.id}${chunk[0].text}${part}`) };
     });
   });
 }
 
-function toRows(words: LyricWord[], seed: number): Row[] {
-  const size = (index: number) => (index < words.length ? letters(words[index].text) : 99);
-  const rows: Row[] = [];
-  let i = 0;
-  while (i < words.length) {
-    if (size(i) <= 3 && size(i + 1) <= 3 && i + 2 < words.length) { rows.push([[i, i + 1], [i + 2]]); i += 3; }
-    else if (i + 1 < words.length && (size(i) <= 3 || (size(i) + size(i + 1) <= 9 && (seed + i) % 2 === 0))) { rows.push([[i], [i + 1]]); i += 2; }
-    else { rows.push([[i]]); i += 1; }
-  }
-  return rows;
+const CLOSE = 0.45;
+const smooth = (value: number) => { const x = Math.min(1, Math.max(0, value)); return x * x * (3 - 2 * x); };
+/** Cuánto se ha abierto la palabra (0-1): no para mientras dura la nota y al soltarla vuelve suave. */
+function openness(t: number, { start, end, written }: HeldWord) {
+  const sung = Math.max(0, Math.min(t, end) - start);
+  // Las que ya están escritas salen todas, dure lo que dure la nota.
+  const reach = written ? Math.min(1, sung / ((end - start) * 0.85)) : Math.min(1.1, Math.log1p(1.4 * sung) / Math.log1p(1.4 * 4));
+  return reach * (1 - smooth((t - end) / CLOSE));
 }
 
-function place(card: Card, width: number, height: number, measure: (text: string) => number): PlacedRow[] {
-  const cellWidth = (cell: number[]) => Math.max(...cell.map((index) => measure(card.words[index].text))) * (cell.length > 1 ? SMALL : 1);
-  const limit = Math.min(height * 0.5, width * 0.4);
-  const rows = toRows(card.words, card.seed).map((cells, index): PlacedRow => {
-    const natural = cells.reduce((sum, cell) => sum + cellWidth(cell), 0) + (cells.length - 1) * 0.16;
-    return { cells, size: Math.min(limit, width / natural), align: ALIGNS[(card.seed + index) % 3] };
-  });
-  const total = rows.reduce((sum, row) => sum + row.size * LINE, 0);
-  const scale = Math.min(1, height / total);
-  rows.forEach((row) => { row.size *= scale; });
+/** Aire entre vocales repetidas: tan juntas como las demás letras, una «I» tras otra es una mancha. */
+const COPY_GAP = 0.035;
+/** Cuánto ha salido ya cada vocal repetida (0-1): de una en una. */
+const copiesOut = (open: number, count: number) => Array.from({ length: count }, (_, index) => smooth(open * (count + 0.4) - index));
+const sumOf = (values: number[]) => values.reduce((sum, value) => sum + value, 0);
+/** Lo que avanza una letra dentro de la palabra (`measure` deja un margen al final). */
+const advance = (text: string, measure: (text: string) => number) => (text ? measure(text) - 0.04 : 0);
+
+/** Cada cuánto sale una vocal en una nota muy larga, y cuántas líneas de más puede llenar. */
+const RUN_STEP = 0.32;
+const RUN_LINES = 3;
+/** Lo más que se aleja el cartel para que quepan; si aún falta sitio, lo de arriba se pierde por el borde. */
+const RUN_ZOOM = 0.7;
+/** Y lo que se levanta además del margen de siempre. */
+const RUN_FLOOR = 0.08;
+
+function toSlots(held: HeldWord, room: number, step: number, measure: (text: string) => number): Slot[] {
+  if (!held.runs) return Array.from({ length: held.copies }, (_, index) => ({ x: (index + 1) * step, line: 0, tail: true }));
+  const letters = Array.from(held.text);
+  const before = letters.slice(0, held.vowel).reduce((sum, letter) => sum + advance(letter, measure), 0);
+  const after = letters.slice(held.vowel + 1).reduce((sum, letter) => sum + advance(letter, measure), 0);
+  const count = Math.max(held.copies, Math.round((held.end - held.start) / RUN_STEP));
+  const slots: Slot[] = [];
+  let x = step;
+  let line = 0;
+  while (slots.length < count) {
+    if (before + x + step > room) {
+      if (line === RUN_LINES) break;
+      line += 1;
+      x = -before;
+    }
+    slots.push({ x, line, tail: before + x + step + after <= room });
+    x += step;
+  }
+  // Ni un final que no cabe ni una vocal suelta en la última línea.
+  for (let last = slots.length - 1; last > 0 && (!slots[last].tail || (slots[last].line > slots[last - 1].line && slots[last - 1].tail)); last -= 1) slots.pop();
+  return slots;
+}
+
+/** Cómo está la palabra en cada momento: cuánto ha salido cada vocal, dónde va su final y cuántas líneas de más hay. */
+function pose(held: HeldWord, { slots, step }: Plan, t: number) {
+  if (!held.runs) {
+    const parts = copiesOut(openness(t, held), slots.length);
+    return { parts, open: t > held.start && t < held.end + CLOSE, x: sumOf(parts) * step, line: 0, tail: 1, lines: 0 };
+  }
+  // No se recoge al acabar la nota: se va entera con su cartel.
+  const every = (held.end - held.start) / slots.length;
+  const since = (index: number) => t - held.start - index * every;
+  const parts = slots.map((_, index) => smooth(since(index) / Math.min(every, 0.45)));
+  const lines = sumOf(slots.map((slot, index) => (slot.line > (slots[index - 1]?.line ?? 0) ? smooth((since(index) + 0.3) / 0.7) : 0)));
+  const at = parts.findLastIndex((part) => part > 0);
+  const open = at >= 0;
+  if (!open) return { parts, open, x: 0, line: 0, tail: 1, lines };
+  const now = slots[at];
+  const last = slots[at - 1] ?? { x: 0, line: 0, tail: true };
+  const part = parts[at];
+  if (now.line === last.line) return { parts, open, x: last.x + (now.x - last.x) * part, line: now.line, tail: (last.tail ? 1 - part : 0) + (now.tail ? part : 0), lines };
+  // Al cambiar de línea, el final se apaga arriba y se enciende abajo.
+  return part < 0.5 ? { parts, open, x: last.x, line: last.line, tail: last.tail ? 1 - part * 2 : 0, lines } : { parts, open, x: now.x, line: now.line, tail: now.tail ? part * 2 - 1 : 0, lines };
+}
+
+/** Sitio libre por debajo, donde el fondo se funde y en el móvil asoma la portada. */
+const FLOOR = 0.1;
+/** Aire a los lados: el cartel va girado y crece un poco mientras dura. */
+const SIDES = 0.95;
+
+function place({ card, effects: { held } }: Item, width: number, height: number, measure: (text: string) => number): Plan {
+  const step = held ? advance(Array.from(held.text)[held.vowel], measure) + COPY_GAP : 0;
+  // A la que se alarga se le guarda el sitio: al crecer llena la fila en vez de salirse.
+  const wordWidth = (index: number) => {
+    if (held?.index !== index) return measure(card.words[index].text);
+    return measure(held.text) + (held.runs ? 3 : sumOf(copiesOut(openness(held.end, held), held.copies))) * step;
+  };
+  const widths = card.words.map((_, index) => wordWidth(index));
+  // La que sigue en otras líneas va sola en su fila y empieza por la izquierda, como un texto.
+  const picked = pickRows(card.words, { width, height, limit: Math.min(height * 0.5, width * 0.4), widths, lastAlone: Boolean(held?.runs), seed: card.seed });
+  const rows = picked.map(({ row, size }, index): PlacedRow => ({ cells: row, size, align: ALIGNS[held?.runs && index === picked.length - 1 ? 0 : (card.seed + index) % 3] }));
   // Frases de una o dos palabras: se repiten como un eco hasta llenar el fondo.
-  let filled = total * scale;
+  let filled = rows.reduce((sum, row) => sum + row.size * LINE, 0);
+  const { size } = rows[rows.length - 1];
+  const plan: Plan = { rows, slots: held ? toSlots(held, width / size, step, measure) : [], step, height: filled, line: size * LINE };
+  if (held?.runs) return plan;
   for (let copy = 0; card.words.length <= 2 && copy < 4 && filled < height; copy += 1) {
     const source = rows[copy % 2 === 0 ? rows.length - 1 : 0];
     const echo = { ...source, echo: true };
     if (copy % 2 === 0) rows.push(echo); else rows.unshift(echo);
     filled += source.size * LINE;
   }
-  return rows;
+  return plan;
 }
 
 /** El texto suelto en letras; `--c` es lo lejos que está cada una del centro de la palabra. */
@@ -102,15 +182,34 @@ const spread = (text: string) => Array.from(text.normalize("NFC")).map((letter, 
   <u key={index} style={{ "--n": index, "--c": index - (all.length - 1) / 2 } as CSSProperties}>{letter}</u>
 ));
 
+/** Las letras de una palabra que repite su vocal: las copias salen de detrás y empujan lo que sigue. `anchor`: el lado de la fila que no se mueve (0 izquierda, 1 derecha). */
+function repeatVowel(held: HeldWord, { slots, step }: Plan, anchor: number) {
+  return Array.from(held.text).map((letter, index, all) => {
+    const after = index > held.vowel ? 1 : 0;
+    return (
+      <u key={index} style={{ "--n": index, "--c": index - (all.length - 1) / 2, "--slide": after - anchor, "--after": after } as CSSProperties}>
+        {letter}
+        {index === held.vowel && slots.map(({ x, line }, copy) => (
+          <s key={copy} style={{ "--in": `var(--p${copy}, 0)`, "--x": x.toFixed(3), "--y": line * LINE, "--from": step.toFixed(3), zIndex: -1 - copy, "--dim": 1 - ((copy + 1) * (held.runs ? 0.4 : 0.6)) / slots.length } as CSSProperties}>
+            {letter.normalize("NFD").replace(/[\u0300-\u036f]/g, "")}
+          </s>
+        ))}
+      </u>
+    );
+  });
+}
+
 const CardView = memo(function CardView({ item, width, height, measure, active, time, playing, rate, onGone }: {
   item: Item; width: number; height: number; measure: (text: string) => number; active: boolean; time: number; playing: boolean; rate: number; onGone: (key: string) => void;
 }) {
   const { key, card, effects } = item;
   const nodes = useRef<(HTMLSpanElement | null)[]>([]);
+  const body = useRef<HTMLDivElement>(null);
   // La composición es la del hueco en que nació: si cambia de tamaño (al abrir un panel),
   // el cartel escala entero en vez de recolocar las palabras en cada fotograma.
   const [born] = useState({ width, height });
-  const rows = useMemo(() => place(card, born.width, born.height, measure), [born, card, measure]);
+  const room = born.height * (1 - FLOOR);
+  const plan = useMemo(() => place(item, born.width * SIDES, room, measure), [born.width, item, measure, room]);
   const paint = useCallback((t: number) => {
     const now = lastAtOrBefore(card.words.map((word) => word.start - LEAD), t);
     // Al saltar a otra parte de la canción, el cartel se va tal como estaba.
@@ -124,9 +223,30 @@ const CardView = memo(function CardView({ item, width, height, measure, active, 
         else if (state === "next") delete node.dataset.hit;
         node.dataset.state = state;
       }
+      const { held } = effects;
+      if (held?.index === index) {
+        const { parts, open, x, line, tail, lines } = pose(held, plan, t);
+        const set = (name: string, value: number) => {
+          const text = value.toFixed(4);
+          if (node.style.getPropertyValue(name) !== text) node.style.setProperty(name, text);
+        };
+        parts.forEach((part, copy) => set(`--p${copy}`, part));
+        set("--push", x);
+        set("--line", line * LINE);
+        set("--tail", tail);
+        node.toggleAttribute("data-open", open);
+        if (held.runs && body.current) {
+          // Lo de arriba sube para que el conjunto siga centrado, y se aleja si no cabe.
+          const extra = lines * plan.line;
+          const floor = room * RUN_FLOOR * Math.min(1, lines);
+          const zoom = Math.max(RUN_ZOOM, Math.min(1, (room - floor) / (plan.height + extra)));
+          const over = Math.max(0, (plan.height + extra - (room - floor * 2) / zoom) / 2);
+          body.current.style.transform = `scale(${zoom.toFixed(4)}) translateY(${(-extra / 2 - over).toFixed(2)}px)`;
+        }
+      }
       if (node.dataset.hit === "" && effects.word && t > card.words[index].start + effects.word.seconds) delete node.dataset.hit;
     });
-  }, [card, effects]);
+  }, [card, effects, plan, room]);
   useLyricClock({ time, playing, rate }, paint, active);
   // Se quita cuando ha terminado de irse, lleguen las frases que lleguen mientras tanto.
   useEffect(() => {
@@ -141,42 +261,47 @@ const CardView = memo(function CardView({ item, width, height, measure, active, 
       data-scene={SCENES[card.seed % SCENES.length]}
       data-exit={effects.exit}
       data-leave={effects.exit ? undefined : effects.leave}
-      style={{ width: born.width, height: born.height, "--w": born.width, "--h": born.height, "--life": `${Math.max(2.4, (card.end - card.start) / rate + 1.6)}s`, "--tilt": `${((card.seed >> 3) % 7) - 3}deg`, "--way": card.seed % 2 ? 1 : -1 } as CSSProperties}
+      style={{ width: born.width, height: born.height, paddingBottom: born.height * FLOOR, "--w": born.width, "--h": born.height, "--life": `${Math.max(2.4, (card.end - card.start) / rate + 1.6)}s`, "--tilt": `${((card.seed >> 3) % 7) - 3}deg`, "--way": card.seed % 2 ? 1 : -1 } as CSSProperties}
     >
-      {rows.map((row, rowIndex) => (
-        <div key={rowIndex} className={`${styles.row} ${row.echo ? styles.echo : ""}`} style={{ fontSize: row.size, justifyContent: row.align, "--side": rowIndex % 2 ? 1 : -1 } as CSSProperties}>
-          {row.cells.map((cell, cellIndex) => (
-            <span key={cell[0]} className={cell.length > 1 ? styles.stack : styles.cell}>
-              {cell.map((index) => {
-                const { text } = card.words[index];
-                const effect = !row.echo && effects.word?.index === index ? effects.word : undefined;
-                const dice = hash(`${text}${index}${card.seed}`);
-                return (
-                  <span
-                    key={index}
-                    className={styles.word}
-                    data-state="next"
-                    data-fx={effect?.name}
-                    data-text={effect?.name === "crack" ? text : undefined}
-                    data-final={(!row.echo && index === card.words.length - 1) || undefined}
-                    style={{
-                      "--fx": effect && `${effect.seconds / rate}s`, "--n": index, "--r": (dice % 200) / 100 - 1,
-                      "--out": row.cells.length > 1 ? (cellIndex < row.cells.length / 2 ? -1 : 1) : (rowIndex + card.seed) % 2 ? 1 : -1,
-                    } as CSSProperties}
-                    ref={row.echo ? undefined : (node) => { nodes.current[index] = node; }}
-                  >
-                    <i>{text}</i>
-                    {!row.echo && <b>{BY_LETTER.has(effect?.name ?? "") || BY_LETTER.has(effects.exit ?? "") ? spread(text) : text}</b>}
-                  </span>
-                );
-              })}
-            </span>
-          ))}
-        </div>
-      ))}
+      <div ref={body} className={styles.body}>
+        {plan.rows.map((row, rowIndex) => (
+          <div key={rowIndex} className={`${styles.row} ${row.echo ? styles.echo : ""}`} style={{ fontSize: row.size, justifyContent: row.align, "--side": rowIndex % 2 ? 1 : -1 } as CSSProperties}>
+            {row.cells.map((cell, cellIndex) => (
+              <span key={cell[0]} className={cell.length > 1 ? styles.stack : styles.cell}>
+                {cell.map((index) => {
+                  const text = effects.held?.index === index ? effects.held.text : card.words[index].text;
+                  const effect = !row.echo && effects.word?.index === index ? effects.word : undefined;
+                  const held = !row.echo && effects.held?.index === index ? effects.held : undefined;
+                  const dice = hash(`${text}${index}${card.seed}`);
+                  return (
+                    <span
+                      key={index}
+                      className={styles.word}
+                      data-state="next"
+                      data-fx={effect?.name}
+                      data-text={effect?.name === "crack" ? text : undefined}
+                      data-final={(!row.echo && index === card.words.length - 1) || undefined}
+                      style={{
+                        "--fx": effect && `${effect.seconds / rate}s`, "--n": index, "--r": (dice % 200) / 100 - 1,
+                        "--out": row.cells.length > 1 ? (cellIndex < row.cells.length / 2 ? -1 : 1) : (rowIndex + card.seed) % 2 ? 1 : -1,
+                      } as CSSProperties}
+                      ref={row.echo ? undefined : (node) => { nodes.current[index] = node; }}
+                    >
+                      <i>{text}</i>
+                      {!row.echo && <b>{held ? repeatVowel(held, plan, ALIGNS.indexOf(row.align) / 2) : BY_LETTER.has(effect?.name ?? "") || BY_LETTER.has(effects.exit ?? "") ? spread(text) : text}</b>}
+                    </span>
+                  );
+                })}
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 });
+
+const wantsStill = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 interface Props {
   track: { id: string; url?: string };
@@ -197,11 +322,14 @@ export default function KineticLyrics({ on }: { on: boolean }) {
 
 export function KineticCards({ track, cues, time, playing, rate }: Props) {
   const hits = useSongHits(track, playing, cues.length > 0);
+  const held = hits?.held;
   const items = useMemo(() => {
-    const cards = toCards(cues);
-    const effects = planEffects(cards);
+    const cards = toCards(holdWords(cues, held));
+    const effects = planEffects(cards, Boolean(held));
+    // Con movimiento reducido las vocales no salen: la palabra se queda como está escrita.
+    if (wantsStill()) effects.forEach((effect) => { delete effect.held; });
     return cards.map((card, index): Item => ({ key: `${track.id}-${card.id}`, track: track.id, card, effects: effects[index] }));
-  }, [cues, track.id]);
+  }, [cues, held, track.id]);
   const starts = useMemo(() => items.map(({ card }) => card.start - LEAD), [items]);
   const pulseRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0, font: "" });
@@ -230,7 +358,7 @@ export function KineticCards({ track, cues, time, playing, rate }: Props) {
   }, [box.font]);
 
   const reduced = useRef(false);
-  useEffect(() => { reduced.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches; }, []);
+  useEffect(() => { reduced.current = wantsStill(); }, []);
 
   const room = box.width > 0 && box.height > 0;
   const frame = useCallback((t: number) => {

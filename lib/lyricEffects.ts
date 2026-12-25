@@ -3,7 +3,7 @@
 // Solo saltan con algo que está en la letra (qué dice, qué se repite, qué rima, qué se grita) y
 // si caben enteros antes de la frase siguiente. Lo demás entra y sale como siempre.
 
-import type { LyricWord } from "@/lib/lyrics";
+import { heldVowel, LONG_HOLD, type SungWord } from "@/lib/lyricHolds";
 
 /** Con `false` vuelven las letras de antes, sin tocar nada más. */
 export const LYRIC_EFFECTS: boolean = true;
@@ -15,7 +15,7 @@ const QUIET_EXITS = ["lift", "back", "aside", "sink", "turn", "part", "trail"] a
 export type QuietExit = (typeof QUIET_EXITS)[number];
 
 export interface EffectCard {
-  words: LyricWord[];
+  words: SungWord[];
   start: number;
   end: number;
   /** Frase a la que pertenece; una larga ocupa varios carteles. */
@@ -24,8 +24,26 @@ export interface EffectCard {
   /** Tiempos por palabra de verdad, no repartidos a ojo. */
   timed: boolean;
 }
+const COPIES = 4;
+const MAX_COPIES = 6;
+/** Una palabra que se alarga repite su vocal: «calooor». */
+export interface HeldWord {
+  index: number;
+  start: number;
+  end: number;
+  /** La palabra con esa vocal una sola vez: «RETRASOOOO» empieza en «RETRASO» y las demás van saliendo. */
+  text: string;
+  /** Qué letra es la vocal y cuántas veces más puede salir. */
+  vowel: number;
+  copies: number;
+  /** Ya venía escrita alargada. */
+  written: boolean;
+  /** Cierra la frase con una nota tan larga que sus vocales siguen en las líneas de abajo. */
+  runs: boolean;
+}
 export interface CardEffects {
   word?: { index: number; name: WordEffect; seconds: number };
+  held?: HeldWord;
   exit?: ExitEffect;
   /** Cómo se va si no tiene salida especial. */
   leave?: QuietExit;
@@ -82,7 +100,8 @@ function rhymes(a: string, b: string) {
   return a.slice(-3) === b.slice(-3) && /[aeiou]/.test(a.slice(-3));
 }
 
-export function planEffects(cards: EffectCard[]): CardEffects[] {
+/** `heard`: ya se sabe qué notas se sostienen, así que no hace falta suponerlo por lo que dura cada palabra. */
+export function planEffects(cards: EffectCard[], heard = false): CardEffects[] {
   if (!LYRIC_EFFECTS) return cards.map(() => ({}));
   const lines = new Map<string, number>();
   cards.forEach((card) => { if (card.last) lines.set(plain(card.line), (lines.get(plain(card.line)) ?? 0) + 1); });
@@ -122,11 +141,20 @@ export function planEffects(cards: EffectCard[]): CardEffects[] {
       if (index > 0 && text.length > 1 && text === texts[index - 1] && text !== texts[index + 1]) wants.push([index, "flip", 3]);
     });
     if (shoutsCount) card.words.forEach((word, index) => { if (shouted(word.text) && texts[index].length > 2) wants.push([index, "slam", 5]); });
-    if (card.timed) card.words.forEach((word, index) => { if (word.end - word.start >= 0.9 && texts[index].length > 2) wants.push([index, "wave", 3]); });
+    if (card.timed && !heard) card.words.forEach((word, index) => { if (word.end - word.start >= 0.9 && texts[index].length > 2) wants.push([index, "wave", 3]); });
     if (card.last && rhymes(tail, lastRhyme)) wants.push([texts.length - 1, "spin", 4]);
     if (card.last) lastRhyme = tail;
 
-    const pick = wants.find(([index, name, apart]) => i - lastWord >= apart && room(index) >= Math.max(FITS, SECONDS[name] * 0.6) && (!BY_LETTER.has(name) || simple(card.words[index].text)));
+    // Una palabra que se alarga manda sobre lo demás: con otra moviéndose a la vez no se notaría.
+    const longest = card.words.reduce<number>((best, { held }, index) => (held && (best < 0 || held[1] - held[0] > card.words[best].held![1] - card.words[best].held![0]) ? index : best), -1);
+    const vowel = longest < 0 ? null : heldVowel(card.words[longest]);
+    if (vowel) {
+      const [start, end] = card.words[longest].held!;
+      const letters = Array.from(card.words[longest].text.normalize("NFC"));
+      const written = letters.splice(vowel.from + 1, vowel.to - vowel.from - 1).length;
+      effects.held = { index: longest, start, end, text: letters.join(""), vowel: vowel.from, copies: written ? Math.min(MAX_COPIES, written) : COPIES, written: written > 0, runs: card.last && longest === card.words.length - 1 && end - start >= LONG_HOLD };
+    }
+    const pick = vowel ? undefined : wants.find(([index, name, apart]) => i - lastWord >= apart && room(index) >= Math.max(FITS, SECONDS[name] * 0.6) && (!BY_LETTER.has(name) || simple(card.words[index].text)));
     if (pick) {
       const [index, name] = pick;
       effects.word = { index, name, seconds: Math.min(SECONDS[name], room(index)) };
