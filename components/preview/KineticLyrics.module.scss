@@ -47,6 +47,31 @@
   &[data-leave] .word[data-state="now"]:not([data-open]) { i { opacity: 0.44; } b { opacity: 0; transition-duration: 420ms; } }
 }
 .body { display: flex; flex-direction: column; }
+
+// Escenario 3D (LyricStage.tsx). Entre .rig y las filas no puede haber opacidad, filtros ni
+// recortes: aplastarían el espacio. La luz de cada pared va en sus filas.
+.rig { position: absolute; inset: 0; &[data-gone] { animation: vanish 650ms ease-in-out both; } }
+.world, .wall { position: absolute; top: 50%; left: 50%; width: 0; height: 0; transform-style: preserve-3d; }
+.world { will-change: transform; }
+.wall { top: 0; left: 0; }
+.dust { position: absolute; top: 50%; left: 50%; translate: -50% -50%; }
+.card[data-wall] {
+  top: 0;
+  left: 0;
+  scale: none;
+  transform: none;
+  animation: none;
+  transform-style: preserve-3d;
+  .body { transform-style: preserve-3d; }
+  // Cada fila a su profundidad: al moverse la cámara se separan.
+  .row { animation: none; transform: translateZ(calc(var(--side) * var(--w) * 0.06px)); will-change: transform, opacity; }
+  .word[data-state="next"] {
+    opacity: 0.3;
+    // Las que llegan de fuera (cayendo, girando…) no se enseñan antes: se vería dos veces la misma.
+    &:is([data-fx="spin"], [data-fx="flip"], [data-fx="slam"], [data-fx="drop"], [data-fx="fly"], [data-fx="dash"], [data-fx="swell"], [data-fx="flicker"]) { opacity: 0; }
+  }
+  .word[data-state="sung"] b { opacity: 0.42; }
+}
 .row {
   display: flex;
   align-items: center;
@@ -124,6 +149,7 @@
   }
   // El golpe sacude el cartel entero.
   .card:has([data-fx="slam"][data-hit]) .row { animation: slip var(--life) linear both, jolt 420ms linear 110ms; }
+  .card[data-wall]:has([data-fx="slam"][data-hit]) .row { animation: jolt 420ms linear 110ms; }
 }
 .word[data-fx="swing"] { transform-origin: 50% 0; }
 .word[data-fx="drop"] { transform-origin: 50% 100%; }
@@ -192,6 +218,8 @@
 
 @container (max-width: 700px) {
   .lyrics { opacity: var(--lyrics-opacity, 0.4); mask-image: none; }
+  // Las paredes sí se salen del hueco: por abajo se funden en vez de cortarse.
+  .lyrics[data-stage] { mask-image: linear-gradient(0deg, transparent, #000 22%); }
   // Sin máscara ni sitio de sobra: las salidas no llegan a los botones de debajo.
   .pulse { inset: var(--lyrics-area-phone, 40px 0 0); --drop: 0.35; --near: 2.6; }
 }

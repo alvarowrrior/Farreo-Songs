@@ -24,6 +24,9 @@ const MAX_TAIL = 3;
 export const LONG_HOLD = 2.4;
 const LONG_TAIL = 10;
 const BREATH = 0.8;
+/** Con tiempos por palabra: lo que le tiene que sobrar a una alargada sobre lo que se tarda en decirla. Con `CLEAR` basta eso; con menos, hace falta además oír la nota. */
+const EXTRA = 0.45;
+const CLEAR = 1;
 /** Si las alarga casi todas es que canta así: solo cuentan las que se salen de lo suyo. */
 const USUAL = 0.35;
 
@@ -62,12 +65,23 @@ export function holdWords(cues: LyricCue[], notes?: HeldNote[]): SungCue[] {
     const inside = around.filter(([, , sure]) => sure);
     if (cue.timed) {
       words.forEach((word) => {
+        // La letra ya dice cuánto dura cada palabra: si se dice deprisa, la nota es de un instrumento.
+        const said = syllables(word.text) * pace;
+        const extra = word.end - word.start - said;
+        const written = drawn(word.text);
+        if (extra < EXTRA && !written && !isCry(word.text)) return;
+        // Y si dura muchísimo, se alarga sin más. Menos ante una coma o si no pone cuándo acaba: lo que sobra puede ser la pausa.
+        if (!word.openEnd && extra >= Math.max(CLEAR, pace * 4) && (word === last || !/[,.;:!?…]\P{L}*$/u.test(word.text))) {
+          word.held = [word.start + Math.min(0.2, said * 0.5) + (written ? 0 : said - pace), word.end];
+          found.push(word);
+          return;
+        }
         const end = word === last ? limit : word.end;
-        // Una nota que ya venía de antes de la palabra no es suya.
-        const note = inside.filter(([from, to]) => from >= word.start - 0.06 && from < end && Math.min(to, end + 0.1) - from >= least(word))
+        // Una nota que ya venía de antes de la palabra no es suya, ni la que empieza cuando ya ha acabado.
+        const note = inside.filter(([from, to]) => from >= word.start - 0.06 && from < word.end && Math.min(to, end + 0.1) - from >= least(word))
           .sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0];
         // La que está escrita alargada lo está entera, aunque el vibrato la parta en varias notas.
-        if (note) hold(word, [drawn(word.text) ? Math.min(note[0], word.start + 0.2) : note[0], Math.min(note[1], end)]);
+        if (note) hold(word, [written ? Math.min(note[0], word.start + 0.2) : note[0], Math.min(note[1], end)]);
       });
       return;
     }

@@ -2,6 +2,8 @@ export interface LyricWord {
   start: number;
   end: number;
   text: string;
+  /** The file never says when it ends: `end` is just the start of the next line. */
+  openEnd?: boolean;
 }
 
 export interface LyricCue {
@@ -211,7 +213,11 @@ const parseLrc = (content: string): LyricCue[] => {
     };
 
     if (hasWordTimeMarks(raw)) {
-      const words = segmentsToWords(splitWordSegments(raw, start), end);
+      const segments = splitWordSegments(raw, start);
+      const words = segmentsToWords(segments, end);
+      // Closed by a final mark (`word<00:12.00>`) or by an empty timed line.
+      const closed = !segments[segments.length - 1]?.text || entries[groupLast + 1]?.text === "";
+      if (words.length && !closed) words[words.length - 1].openEnd = true;
       if (words.length) cue.words = words;
     }
 

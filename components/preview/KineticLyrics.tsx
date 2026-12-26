@@ -12,6 +12,8 @@ import { holdWords, LONG_HOLD, type SungCue, type SungWord } from "@/lib/lyricHo
 import { LINE, pickRows, splitWords, type LayoutWord, type Row } from "@/lib/lyricLayout";
 import { BY_LETTER, planEffects, type CardEffects, type EffectCard, type HeldWord } from "@/lib/lyricEffects";
 import { hitLevel, useSongHits } from "@/lib/songHits";
+import { isCalm } from "@/lib/lyricStage";
+import LyricStage from "./LyricStage";
 import styles from "./KineticLyrics.module.scss";
 
 interface Card extends EffectCard {
@@ -44,10 +46,17 @@ interface PlacedRow {
   echo?: boolean;
 }
 
+/** Qué canciones llevan el escenario 3D: las de letra tranquila, todas o ninguna. */
+const STAGE: "calm" | "all" | "none" = "calm" as "calm" | "all" | "none";
+
 const LEAD = 0.1;
+/** Lo que sigue encendida la última palabra de una pared. */
+const WALL_HOLD = 0.35;
 const HOLD = 1.4;
 /** Lo que se tarda en quitar una frase ya apagada: la salida más larga y un margen. */
 const LEAVE_MS = 1300;
+/** Lo mismo con el escenario 3D al cambiar de canción (.rig[data-gone] en el SCSS). */
+const STAGE_LEAVE_MS = 700;
 const TRACKING = -0.045;
 const SCENES = ["rise", "zoom", "sides", "tilt"];
 const ALIGNS = ["flex-start", "center", "flex-end"];
@@ -199,8 +208,14 @@ function repeatVowel(held: HeldWord, { slots, step }: Plan, anchor: number) {
   });
 }
 
-const CardView = memo(function CardView({ item, width, height, measure, active, time, playing, rate, onGone }: {
-  item: Item; width: number; height: number; measure: (text: string) => number; active: boolean; time: number; playing: boolean; rate: number; onGone: (key: string) => void;
+/** El escenario 3D de una canción. */
+interface Scene { key: string; items: Item[] }
+
+const CardView = memo(function CardView({ item, width, height, measure, active, wall = false, time, playing, rate, onGone }: {
+  item: Item; width: number; height: number; measure: (text: string) => number; active: boolean; time: number; playing: boolean; rate: number;
+  /** Es una pared del escenario 3D: ni se mueve sola ni se va. */
+  wall?: boolean;
+  onGone?: (key: string) => void;
 }) {
   const { key, card, effects } = item;
   const nodes = useRef<(HTMLSpanElement | null)[]>([]);
@@ -211,9 +226,10 @@ const CardView = memo(function CardView({ item, width, height, measure, active, 
   const room = born.height * (1 - FLOOR);
   const plan = useMemo(() => place(item, born.width * SIDES, room, measure), [born.width, item, measure, room]);
   const paint = useCallback((t: number) => {
-    const now = lastAtOrBefore(card.words.map((word) => word.start - LEAD), t);
+    const sung = lastAtOrBefore(card.words.map((word) => word.start - LEAD), t);
     // Al saltar a otra parte de la canción, el cartel se va tal como estaba.
-    if (now < 0 || t > card.end + HOLD) return;
+    if (!wall && (sung < 0 || t > card.end + HOLD)) return;
+    const now = wall && t > card.end + WALL_HOLD ? card.words.length : sung;
     nodes.current.forEach((node, index) => {
       const state = index < now ? "sung" : index === now ? "now" : "next";
       if (!node) return;
@@ -246,26 +262,27 @@ const CardView = memo(function CardView({ item, width, height, measure, active, 
       }
       if (node.dataset.hit === "" && effects.word && t > card.words[index].start + effects.word.seconds) delete node.dataset.hit;
     });
-  }, [card, effects, plan, room]);
+  }, [card, effects, plan, room, wall]);
   useLyricClock({ time, playing, rate }, paint, active);
   // Se quita cuando ha terminado de irse, lleguen las frases que lleguen mientras tanto.
   useEffect(() => {
     if (active) return;
-    const timer = window.setTimeout(() => onGone(key), LEAVE_MS);
+    const timer = window.setTimeout(() => onGone?.(key), LEAVE_MS);
     return () => window.clearTimeout(timer);
   }, [active, key, onGone]);
 
   return (
     <div
-      className={`${styles.card} ${active ? "" : styles.leaving}`}
-      data-scene={SCENES[card.seed % SCENES.length]}
-      data-exit={effects.exit}
-      data-leave={effects.exit ? undefined : effects.leave}
+      className={`${styles.card} ${active || wall ? "" : styles.leaving}`}
+      data-wall={wall || undefined}
+      data-scene={wall ? undefined : SCENES[card.seed % SCENES.length]}
+      data-exit={wall ? undefined : effects.exit}
+      data-leave={wall || effects.exit ? undefined : effects.leave}
       style={{ width: born.width, height: born.height, paddingBottom: born.height * FLOOR, "--w": born.width, "--h": born.height, "--life": `${Math.max(2.4, (card.end - card.start) / rate + 1.6)}s`, "--tilt": `${((card.seed >> 3) % 7) - 3}deg`, "--way": card.seed % 2 ? 1 : -1 } as CSSProperties}
     >
       <div ref={body} className={styles.body}>
         {plan.rows.map((row, rowIndex) => (
-          <div key={rowIndex} className={`${styles.row} ${row.echo ? styles.echo : ""}`} style={{ fontSize: row.size, justifyContent: row.align, "--side": rowIndex % 2 ? 1 : -1 } as CSSProperties}>
+          <div key={rowIndex} data-row className={`${styles.row} ${row.echo ? styles.echo : ""}`} style={{ fontSize: row.size, justifyContent: row.align, "--side": rowIndex % 2 ? 1 : -1 } as CSSProperties}>
             {row.cells.map((cell, cellIndex) => (
               <span key={cell[0]} className={cell.length > 1 ? styles.stack : styles.cell}>
                 {cell.map((index) => {
@@ -361,9 +378,22 @@ export function KineticCards({ track, cues, time, playing, rate }: Props) {
   useEffect(() => { reduced.current = wantsStill(); }, []);
 
   const room = box.width > 0 && box.height > 0;
+  const calm = useMemo(() => STAGE === "all" || (STAGE === "calm" && isCalm(cues)), [cues]);
+  const stage = calm && room && items.length > 0 && !wantsStill();
+  // Al cambiar de canción, el escenario de la anterior se queda quieto mientras se apaga.
+  const [scenes, setScenes] = useState<{ now: Scene | null; gone: Scene | null }>({ now: null, gone: null });
+  if (scenes.now?.key !== (stage ? track.id : undefined)) setScenes({ now: stage ? { key: track.id, items } : null, gone: scenes.now });
+  else if (scenes.now && scenes.now.items !== items) setScenes({ now: { key: track.id, items }, gone: scenes.gone });
+  useEffect(() => {
+    if (!scenes.gone) return;
+    const timer = window.setTimeout(() => setScenes(({ now }) => ({ now, gone: null })), STAGE_LEAVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [scenes.gone]);
+
   const frame = useCallback((t: number) => {
     let current: Item | null = items[lastAtOrBefore(starts, t)] ?? null;
-    if (current && t > current.card.end + HOLD) current = null;
+    // En el escenario 3D las frases las pone LyricStage.
+    if (stage || (current && t > current.card.end + HOLD)) current = null;
     setShown((value) => (value.current?.key === current?.key ? value : {
       // Sin hueco (letra oculta) nadie se despide: se acumularían y saldrían todas al volver.
       current, leaving: room ? [...value.leaving, ...(value.current ? [value.current] : [])].filter((item) => item.key !== current?.key) : [],
@@ -372,7 +402,7 @@ export function KineticCards({ track, cues, time, playing, rate }: Props) {
     const pulse = pulseRef.current;
     if (!pulse || reduced.current) return;
     pulse.style.transform = `scale(${(1 + (hits ? hitLevel(hits, t) : 0) * 0.045).toFixed(4)})`;
-  }, [hits, items, room, starts]);
+  }, [hits, items, room, stage, starts]);
   useLyricClock({ time, playing, rate }, frame, items.length > 0);
   const onGone = useCallback((key: string) => setShown(({ current, leaving }) => ({
     current: current?.key === key ? null : current, leaving: leaving.filter((item) => item.key !== key),
@@ -382,8 +412,13 @@ export function KineticCards({ track, cues, time, playing, rate }: Props) {
   const active = items.length > 0 && shown.current?.track === track.id ? shown.current : null;
   const visible = shown.current ? [...shown.leaving, shown.current] : shown.leaving;
   return (
-    <div className={`${styles.lyrics} ${playing ? "" : styles.paused}`} aria-hidden="true">
+    <div className={`${styles.lyrics} ${playing ? "" : styles.paused}`} data-stage={stage || undefined} aria-hidden="true">
       <div ref={pulseRef} className={styles.pulse}>
+        {[scenes.gone, scenes.now].map((scene) => scene && (
+          <LyricStage key={scene.key} live={scene === scenes.now} items={scene.items} box={box} time={time} playing={playing} rate={rate}>
+            {(item, size) => <CardView item={item} width={size.width} height={size.height} measure={measure} active={scene === scenes.now} wall time={time} playing={playing} rate={rate} />}
+          </LyricStage>
+        ))}
         {room && visible.map((item) => (
           <CardView
             key={item.key}
