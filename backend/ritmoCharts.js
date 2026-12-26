@@ -10,6 +10,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
+const { withYouTubeMode } = require('./youtubeModes');
 
 // Debe coincidir con CHART_FORMAT de ritmo/generate_chart.py. Subirlo hace que
 // readChart descarte los charts guardados y se regeneren al jugarlos.
@@ -216,16 +217,22 @@ function createRitmoCharts({ storageDir, audiosDir, youtubeCatalog, youtubeAudio
     }
 
     async function downloadYoutubeAudio(song, workDir) {
-        await run(ytDlp, [
-            '--no-playlist', '--no-warnings', '--no-progress',
-            // El mismo formato que reproduce /youtube-tracks/:id/audio: otro
-            // codec tendria otro relleno inicial y desplazaria todas las notas.
-            '--format', youtubeAudioFormat,
-            '--match-filter', `duration <= ${maxSeconds}`,
-            '--output', path.join(workDir, 'source.%(ext)s'),
-            `https://www.youtube.com/watch?v=${song.videoId}`,
-        ], { timeout: 5 * 60_000, env: process.env, lowPriority: true });
-        const file = fs.readdirSync(workDir).find(name => name.startsWith('source.'));
+        const sources = () => fs.readdirSync(workDir).filter(name => name.startsWith('source.'));
+        await withYouTubeMode(modeArgs => {
+            // Lo que dejara a medias el modo anterior no puede pasar por bueno.
+            sources().forEach(name => fs.rmSync(path.join(workDir, name), { force: true }));
+            return run(ytDlp, [
+                ...modeArgs,
+                '--no-playlist', '--no-warnings', '--no-progress',
+                // El mismo formato que reproduce /youtube-tracks/:id/audio: otro
+                // codec tendria otro relleno inicial y desplazaria todas las notas.
+                '--format', youtubeAudioFormat,
+                '--match-filter', `duration <= ${maxSeconds}`,
+                '--output', path.join(workDir, 'source.%(ext)s'),
+                `https://www.youtube.com/watch?v=${song.videoId}`,
+            ], { timeout: 5 * 60_000, env: process.env, lowPriority: true });
+        });
+        const [file] = sources();
         if (!file) {
             const error = new Error('yt-dlp no descargo el audio (puede que la cancion sea demasiado larga)');
             error.publicMessage = `No se pudo descargar el audio, o dura mas de ${Math.round(maxSeconds / 60)} minutos.`;

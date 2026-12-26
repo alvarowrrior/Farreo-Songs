@@ -5,15 +5,13 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
-const { promisify } = require('util');
-const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
-const execFileAsync = promisify(execFile);
 const { createYouTubeLyricsResolver, identifySong } = require('./youtubeLyrics');
+const { resolveYouTube } = require('./youtubeModes');
 
 const VIDEO_ID = /^[a-zA-Z0-9_-]{11}$/;
-const AUDIO_FORMAT = 'bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]/bestaudio';
+// A veces YouTube solo da un MP4 con audio y video juntos: vale igual para escucharlo.
+const AUDIO_FORMAT = 'bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]/worst[protocol^=http][ext=mp4][acodec!=none]/bestaudio';
 // A resolved googlevideo URL is ephemeral, but 3 minutes forces frequent
 // unnecessary yt-dlp startups. Reuse it for up to 12 minutes, never past its
 // own signed expiration (with a safety margin). 401/403/410 still force refresh.
@@ -25,6 +23,7 @@ const MAX_CAPTIONS = 128 * 1024;
 const MEDIA_HEADER_NAMES = ['user-agent', 'referer', 'origin', 'accept', 'accept-language', 'cookie'];
 const MEDIA_RESPONSE_HEADERS = ['content-range', 'content-length', 'accept-ranges', 'content-type', 'etag', 'last-modified'];
 const MEDIA_REQUEST_TIMEOUT_MS = 65_000;
+const MAX_STREAM_CUTS = 5;
 
 function parseYouTubeVideoId(input) {
   try {
@@ -154,17 +153,9 @@ function createYouTubeSongCatalog(baseDir) {
   }
 
   async function extract(videoId) {
-    const args = [
-      '--no-playlist', '--no-warnings', '--no-progress',
-      '--dump-single-json', '--format', AUDIO_FORMAT, canonicalUrl(videoId),
-    ];
-    let stdout;
+    let parsed;
     try {
-      ({ stdout } = await execFileAsync(ytDlp, args, {
-        timeout: 45_000,
-        maxBuffer: 16 * 1024 * 1024,
-        windowsHide: true,
-      }));
+      ({ info: parsed } = await resolveYouTube({ binary: ytDlp, format: AUDIO_FORMAT, url: canonicalUrl(videoId) }));
     } catch (error) {
       const absent = error.code === 'ENOENT';
       const detail = absent ? 'yt-dlp no esta instalado en el servidor.' : 'YouTube no permite resolver este video ahora mismo.';
@@ -173,9 +164,6 @@ function createYouTubeSongCatalog(baseDir) {
       console.warn('[youtube-tracks] yt-dlp:', String(error.stderr || error.message).slice(0, 600));
       throw failure;
     }
-    let parsed;
-    try { parsed = JSON.parse(String(stdout || '')); }
-    catch { throw Object.assign(new Error('Respuesta invalida de yt-dlp.'), { statusCode: 502 }); }
     if (parsed.id !== videoId) throw Object.assign(new Error('El video resuelto no coincide con el solicitado.'), { statusCode: 502 });
     return parsed;
   }
@@ -435,6 +423,39 @@ function createYouTubeSongCatalog(baseDir) {
     throw Object.assign(new Error('No se pudo abrir el audio de YouTube.'), { statusCode: 502 });
   }
 
+  /** El audio pedido; si YouTube corta a mitad, sigue desde el mismo byte. */
+  async function* audioBytes(videoId, first, signal) {
+    const [, from, size] = /^bytes (\d+)-\d+\/(\d+)$/.exec(first.headers.get('content-range') || '') || [];
+    const start = Number(from) || 0;
+    const length = Number(first.headers.get('content-length')) || 0;
+    const fileSize = Number(size) || length;
+    let body = first.body;
+    let sent = 0;
+    for (let cuts = 1; ; cuts += 1) {
+      let reason = 'fin inesperado';
+      try {
+        for await (const chunk of body) {
+          sent += chunk.length;
+          yield chunk;
+        }
+      } catch (error) {
+        if (signal.aborted) throw error;
+        reason = error.cause?.code || error.message;
+      }
+      if (!length || sent >= length) return;
+      console.warn(`[youtube-tracks] corte de YouTube en ${videoId}: ${sent} de ${length} bytes (${reason})`);
+      if (cuts > MAX_STREAM_CUTS) throw new Error('YouTube corta el audio una y otra vez.');
+      const { upstream } = await openAudioStream(videoId, `bytes=${start + sent}-${start + length - 1}`, signal);
+      // Otro tamano es otro archivo: pegar sus bytes estropearia el audio.
+      const sameFile = upstream.headers.get('content-range')?.endsWith(`/${fileSize}`);
+      if (upstream.status !== 206 || !sameFile) {
+        await upstream.body?.cancel().catch(() => undefined);
+        throw new Error(`No se pudo continuar el audio (${upstream.status}).`);
+      }
+      body = upstream.body;
+    }
+  }
+
   function listEntries() {
     return Object.values(store())
       .filter(entry => entry && VIDEO_ID.test(entry.videoId) && Number(entry.duration) > 0)
@@ -587,7 +608,8 @@ function createYouTubeSongCatalog(baseDir) {
       }, MEDIA_REQUEST_TIMEOUT_MS);
 
       try {
-        const { upstream, ext, resolveMs, originMs } = await openAudioStream(videoId, range, controller.signal, req.query.fresh === '1');
+        // Sin rango, YouTube manda el audio a unos 33 KB/s: se pide siempre con uno.
+        const { upstream, ext, resolveMs, originMs } = await openAudioStream(videoId, range || 'bytes=0-', controller.signal, req.query.fresh === '1');
         clearTimeout(timeout); // The timeout applies to connection/headers only.
         timeout = null;
         if (!upstream.ok || !upstream.body) {
@@ -596,7 +618,7 @@ function createYouTubeSongCatalog(baseDir) {
           return res.status(502).json({ error: 'La pista de YouTube no esta disponible para reproducirse.' });
         }
 
-        res.status(upstream.status);
+        res.status(range ? upstream.status : 200);
         res.set('Cache-Control', 'no-store, max-age=0');
         res.set('X-Farreo-Youtube-Proxy', '1');
         // Visible under DevTools > Network > Timing for diagnosing the rare
@@ -605,14 +627,14 @@ function createYouTubeSongCatalog(baseDir) {
         res.set('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges, X-Farreo-Youtube-Proxy, Server-Timing');
         for (const headerName of MEDIA_RESPONSE_HEADERS) {
           const value = upstream.headers.get(headerName);
-          if (value) res.set(headerName, value);
+          if (value && (range || headerName !== 'content-range')) res.set(headerName, value);
         }
         if (!upstream.headers.has('content-type')) {
           res.type(ext === 'webm' ? 'audio/webm' : ext === 'mp3' ? 'audio/mpeg' : 'audio/mp4');
         }
         // Node streams straight through to the client; it never downloads or
         // buffers the complete track in RAM or on the server's filesystem.
-        await pipeline(Readable.fromWeb(upstream.body), res);
+        await pipeline(audioBytes(videoId, upstream, controller.signal), res);
       } catch (error) {
         if (res.destroyed || error.code === 'ERR_STREAM_PREMATURE_CLOSE' || (controller.signal.aborted && !timedOut)) return;
         console.warn('[youtube-tracks] playback:', error.message || error);

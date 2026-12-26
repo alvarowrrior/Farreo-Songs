@@ -15,9 +15,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
-const { promisify } = require('util');
-const execFileAsync = promisify(execFile);
+const { resolveYouTube } = require('./youtubeModes');
 
 const PATCH_FLAG = Symbol.for('farreo.safety-preload.installed');
 if (globalThis[PATCH_FLAG]) {
@@ -140,40 +138,20 @@ async function resolveYouTubeVideoStream(videoUrl, force = false) {
     'bestvideo[protocol^=http][ext=mp4][vcodec^=avc1]',
     'bestvideo[protocol^=http][ext=mp4]',
     'bestvideo[protocol^=http]',
+    // Sin pistas sueltas, el MP4 con audio y video juntos.
+    'best[protocol^=http][ext=mp4]',
     'bestvideo',
   ].join('/');
 
-  let stdout;
+  let info;
   try {
-    ({ stdout } = await execFileAsync(
-      ytDlpBinary,
-      [
-        '--no-playlist',
-        '--no-warnings',
-        '--no-progress',
-        '--dump-single-json',
-        '--format', format,
-        normalized,
-      ],
-      {
-        timeout: 30_000,
-        maxBuffer: 4 * 1024 * 1024,
-        windowsHide: true,
-      },
-    ));
+    ({ info } = await resolveYouTube({ binary: ytDlpBinary, format, url: normalized, timeout: 30_000 }));
   } catch (error) {
     const notFound = error && (error.code === 'ENOENT' || error.errno === -2);
     const message = notFound
       ? `yt-dlp no esta instalado o no esta en PATH (${ytDlpBinary}).`
       : `yt-dlp no pudo resolver el video: ${String(error?.stderr || error?.message || 'error desconocido').slice(0, 800)}`;
     throw Object.assign(new Error(message), { statusCode: notFound ? 503 : 502 });
-  }
-
-  let info;
-  try {
-    info = JSON.parse(String(stdout || '').trim());
-  } catch {
-    throw Object.assign(new Error('yt-dlp devolvio una respuesta no valida.'), { statusCode: 502 });
   }
 
   const directUrl = typeof info?.url === 'string' ? info.url : '';

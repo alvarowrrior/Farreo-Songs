@@ -540,6 +540,16 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
   // Initial state restoration has its own ONE-SHOT seek. Never reuse the
   // previous track's React currentTime during normal gapless transitions.
   const startupResumeRef = useRef<{ url: string; position: number } | null>(null);
+  /** Segundo por el que iba la canción, aunque su recarga aún no haya terminado. */
+  const resumePosition = useCallback(
+    (audio: HTMLAudioElement) => startupResumeRef.current?.position ?? audio.currentTime, []);
+  /** Vuelve a pedir el audio; onLoadedMetadata lo coloca donde estaba. */
+  const reloadKeepingPosition = useCallback((audio: HTMLAudioElement, url: string) => {
+    const position = resumePosition(audio);
+    startupResumeRef.current = position > 0 ? { url, position } : null;
+    audio.src = url;
+    audio.load();
+  }, [resumePosition]);
   const localVideoStartAbortRef = useRef<AbortController | null>(null);
   const localVideoStartGenerationRef = useRef(0);
   const preloadedAdvanceTrackIdRef = useRef<string | null>(null);
@@ -1891,6 +1901,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
 
     const beginAdvance = async () => {
       pendingPlayRef.current = false;
+      startupResumeRef.current = null; // Era el segundo de la canción que se va.
       const hiddenTab = document.visibilityState !== "visible";
       if (hiddenTab) cancelLocalVideoPreparation();
       // Audio continuity first: with the default "do not wait" preference,
@@ -2259,8 +2270,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
           const separator = original.includes("?") ? "&" : "?";
           const retry = isYoutubeProxyTrack(currentTrack)
             ? `${original}${separator}fresh=1&manualRetry=${Date.now()}` : original;
-          audio.src = retry;
-          audio.load();
+          reloadKeepingPosition(audio, retry);
         }
       }
       void playWithFadeIn(audio, chosenVolume).then(() => {
@@ -2576,7 +2586,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       } else if (src !== target && audio.paused && downloadsReady && !localPlaybackIntentRef.current) {
         // Al recargar la pagina, el almacen local se abre un poco despues que
         // el reproductor: en pausa se cambia a el conservando la posicion.
-        const position = startupResumeRef.current?.position ?? audio.currentTime;
+        const position = resumePosition(audio);
         startupResumeRef.current = position > 0 ? { url, position } : null;
         audio.src = target;
         audio.load();
@@ -2653,8 +2663,9 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
   }, [currentTrack?.id, isPlaying, queue, isShuffle, autoRandomPitch, playerMode, manualQueue, upcomingCleared, shuffleVersion, upcomingOrder, sequentialPinsVersion, plannedAutomatic]);
 
   // YouTube audio is an on-demand proxy. A transient extractor/upstream
-  // failure can leave its <audio> at 0 without another canplay event, while
-  // native MP3s continue normally. Keep a bounded, per-track recovery path.
+  // failure can leave its <audio> at 0 without another canplay event, or in
+  // error halfway through, while native MP3s continue normally. Keep a
+  // bounded, per-track recovery path that resumes where it was.
   useEffect(() => {
     if (playerMode !== "local" || !currentTrack?.url ||
       !/\/youtube-tracks\/[a-zA-Z0-9_-]{11}\/audio(?:[?#]|$)/.test(currentTrack.url)) return;
@@ -2671,32 +2682,35 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
         !audio.src.includes("/youtube-tracks/") ||
         // Never intervene while the user intentionally waits for visuals.
         localVideoStartAbortRef.current !== null) return;
-      if (audio.currentTime >= 0.35) {
-        window.clearInterval(timer);
+      const age = Date.now() - lastAttemptAt;
+      if (audio.currentTime >= 0.35 && !audio.error) {
+        if (age > 20000) retries = 0;
         return;
       }
-      if (inFlight || retries >= 2) return;
-      const age = Date.now() - lastAttemptAt;
-      const minWaitMs = audio.error ? 1000 : retries ? 11000 : 8500;
+      const midSong = resumePosition(audio) >= 0.35;
+      if (inFlight || retries >= (midSong ? 4 : 2)) return;
+      const minWaitMs = audio.error ? 1000 * 3 ** retries : retries ? 11000 : 8500;
       if (age < minWaitMs) return;
       retries += 1;
       lastAttemptAt = Date.now();
       inFlight = true;
       const errorCode = audio.error?.code ?? 0;
-      console.warn("FARREO: recuperando audio YouTube bloqueado en 0", {
+      console.warn("FARREO: recuperando audio de YouTube", {
+        position: resumePosition(audio),
         songId, attempt: retries, errorCode,
         paused: audio.paused, readyState: audio.readyState,
         networkState: audio.networkState,
       });
       const separator = canonicalUrl.includes("?") ? "&" : "?";
       // fresh=1 asks the existing Linux proxy to resolve a new signed URL.
+      // Halfway through, the known URL is usually still good and much faster.
       // retry makes the browser fetch a new resource rather than the failed one.
-      const retryUrl = `${canonicalUrl}${separator}fresh=1&retry=${retries}`;
+      const fresh = midSong && retries === 1 ? "" : "fresh=1&";
+      const retryUrl = `${canonicalUrl}${separator}${fresh}retry=${retries}`;
       pendingPlayRef.current = true;
       try {
         audio.pause();
-        audio.src = retryUrl;
-        audio.load();
+        reloadKeepingPosition(audio, retryUrl);
         void audio.play().catch((err) => {
           console.warn("FARREO: reintento de stream YouTube pendiente", err);
         }).finally(() => { inFlight = false; });
@@ -2707,7 +2721,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     };
     const timer = window.setInterval(check, 1000);
     return () => window.clearInterval(timer);
-  }, [currentTrack?.id, currentTrack?.url, playerMode]);
+  }, [currentTrack?.id, currentTrack?.url, playerMode, reloadKeepingPosition, resumePosition]);
 
   // Media Session API Sync
   useEffect(() => {

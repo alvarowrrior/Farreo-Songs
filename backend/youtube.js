@@ -1,5 +1,6 @@
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
+const { resolveYouTube } = require('./youtubeModes');
 
 // Descarga de YouTube. Vive en el servidor de casa y no en Vercel porque hace
 // falta un disco persistente, binarios instalados, tiempo sin limite y una IP
@@ -53,31 +54,6 @@ function registerYoutubeRoutes({ app, requireAdmin }) {
         return { ytdlp, ffmpeg };
     }
 
-    function getTitle(binaryPath, url) {
-        return new Promise((resolve, reject) => {
-            const proc = spawn(binaryPath, [
-                ...commonArgs,
-                '--no-playlist',
-                '--no-warnings',
-                '--encoding', 'utf-8',
-                '--print', '%(title)s',
-                url,
-            ]);
-            proc.stdout.setEncoding('utf8');
-            let out = '';
-            let err = '';
-            const timer = setTimeout(() => proc.kill('SIGKILL'), 60_000);
-            proc.stdout.on('data', chunk => { out += chunk; });
-            proc.stderr.on('data', chunk => { err += chunk.toString(); });
-            proc.on('error', error => { clearTimeout(timer); reject(error); });
-            proc.on('close', code => {
-                clearTimeout(timer);
-                if (code === 0 && out.trim()) resolve(out.trim().split('\n')[0]);
-                else reject(new Error(err.trim() || `yt-dlp salio con codigo ${code}`));
-            });
-        });
-    }
-
     // Publica a proposito: la web necesita saber si puede ofrecer la herramienta
     // antes de que el usuario inicie sesion. No revela nada sensible.
     app.get('/youtube/status', async (req, res, next) => {
@@ -124,9 +100,24 @@ function registerYoutubeRoutes({ app, requireAdmin }) {
             return res.status(503).json({ error: 'El servidor no tiene yt-dlp instalado.' });
         }
 
+        let quality = 'best[ext=mp4]/best';
+        if (format === 'mp3') quality = ffmpeg ? 'bestaudio/best' : 'bestaudio[ext=m4a]/bestaudio/best';
         let title = 'youtube';
+        let downloadArgs;
         try {
-            title = sanitize(await getTitle(ytdlp, url));
+            const { info, modeArgs } = await resolveYouTube({
+                binary: ytdlp, format: quality, url, timeout: 60_000, extraArgs: commonArgs,
+            });
+            title = sanitize(info.title || 'youtube');
+            downloadArgs = [
+                ...commonArgs, ...modeArgs,
+                '-f', quality,
+                '--no-playlist',
+                '-o', '-',
+                '--quiet',
+                '--no-warnings',
+                url,
+            ];
         } catch (error) {
             return res.status(502).json({ error: `No se pudo leer el video: ${error.message}` });
         }
@@ -168,15 +159,7 @@ function registerYoutubeRoutes({ app, requireAdmin }) {
         };
 
         if (format === 'mp4') {
-            const downloader = spawnTracked(ytdlp, [
-                ...commonArgs,
-                '-f', 'best[ext=mp4]/best',
-                '--no-playlist',
-                '-o', '-',
-                '--quiet',
-                '--no-warnings',
-                url,
-            ]);
+            const downloader = spawnTracked(ytdlp, downloadArgs);
             downloader.stderr.on('data', chunk => console.error('[yt-dlp]', chunk.toString().trim()));
 
             res.setHeader('Content-Type', 'video/mp4');
@@ -188,15 +171,7 @@ function registerYoutubeRoutes({ app, requireAdmin }) {
         if (!ffmpeg) {
             // Sin ffmpeg no transcodificamos: servimos el mejor audio tal cual
             // en vez de fallar. La web avisa del cambio de formato.
-            const downloader = spawnTracked(ytdlp, [
-                ...commonArgs,
-                '-f', 'bestaudio[ext=m4a]/bestaudio/best',
-                '--no-playlist',
-                '-o', '-',
-                '--quiet',
-                '--no-warnings',
-                url,
-            ]);
+            const downloader = spawnTracked(ytdlp, downloadArgs);
             downloader.stderr.on('data', chunk => console.error('[yt-dlp]', chunk.toString().trim()));
 
             res.setHeader('Content-Type', 'audio/mp4');
@@ -206,15 +181,7 @@ function registerYoutubeRoutes({ app, requireAdmin }) {
             return downloader.stdout.pipe(res);
         }
 
-        const downloader = spawnTracked(ytdlp, [
-            ...commonArgs,
-            '-f', 'bestaudio/best',
-            '--no-playlist',
-            '-o', '-',
-            '--quiet',
-            '--no-warnings',
-            url,
-        ]);
+        const downloader = spawnTracked(ytdlp, downloadArgs);
         const transcoder = spawnTracked(ffmpeg, [
             '-i', 'pipe:0',
             '-vn',
