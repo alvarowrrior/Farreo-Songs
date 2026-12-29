@@ -44,16 +44,21 @@ function getRedirectAuth(auth: Auth) {
   return redirectAuth;
 }
 
+// Segun la regla del dia, Adblock Plus hace que window.open falle o lo quita del todo.
+const canOpenPopup = () => typeof window.open === "function";
+
 const isPopupBlocked = (error: unknown) =>
   (error as { code?: string } | null)?.code === "auth/popup-blocked";
 
 /** Entra con Google. Si la ventana esta bloqueada, la pagina se va a Google y esto no vuelve. */
 export async function loginWithGoogleWeb(auth: Auth): Promise<LoginResult> {
-  try {
-    const credential = await signInWithPopup(auth, new GoogleAuthProvider());
-    return { isNew: await prepareNewAccount(credential) };
-  } catch (error) {
-    if (!isPopupBlocked(error)) throw error;
+  if (canOpenPopup()) {
+    try {
+      const credential = await signInWithPopup(auth, new GoogleAuthProvider());
+      return { isNew: await prepareNewAccount(credential) };
+    } catch (error) {
+      if (!isPopupBlocked(error)) throw error;
+    }
   }
 
   sessionStorage.setItem(PENDING_KEY, "1");
