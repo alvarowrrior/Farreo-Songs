@@ -3,11 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { onAuthStateChanged } from "firebase/auth";
+import { isAdminEmail } from "@/lib/adminAccess";
 import { auth } from "@/lib/firebase";
 import { getAdminShortSong, heartbeatAdminShortClaim } from "@/lib/adminShorts";
 import LyricsEditor from "@/components/LyricsEditor";
-
-const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "").split(",");
 
 export default function AdminLyricsPage() {
   const [isChecking, setIsChecking] = useState(Boolean(auth));
@@ -18,7 +17,7 @@ export default function AdminLyricsPage() {
     if (!auth) return;
 
     const unsub = onAuthStateChanged(auth, (user) => {
-      setIsAuthorized(Boolean(user?.email && ADMIN_EMAILS.includes(user.email)));
+      setIsAuthorized(isAdminEmail(user?.email));
       setIsChecking(false);
     });
     return () => unsub();

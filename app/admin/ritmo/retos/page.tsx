@@ -3,13 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { onAuthStateChanged } from "firebase/auth";
+import { isAdminEmail } from "@/lib/adminAccess";
 import { auth } from "@/lib/firebase";
 import AdminRitmoChallenges from "@/components/AdminRitmoChallenges";
-
-const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "")
-  .split(",")
-  .map((email) => email.trim().toLowerCase())
-  .filter(Boolean);
 
 // El servidor vuelve a comprobar que es admin en cada peticion.
 export default function AdminRitmoChallengesPage() {
@@ -20,7 +16,7 @@ export default function AdminRitmoChallengesPage() {
     if (!auth) return;
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       const email = user?.email?.trim().toLowerCase() || "";
-      setIsAuthorized(Boolean(email && ADMIN_EMAILS.includes(email)));
+      setIsAuthorized(isAdminEmail(email));
       setIsChecking(false);
     });
     return () => unsubscribe();

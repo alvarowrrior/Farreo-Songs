@@ -20,6 +20,7 @@ import {
   TrashIcon,
   WrenchIcon,
 } from "lucide-react";
+import { isAdminEmail } from "@/lib/adminAccess";
 import { auth } from "@/lib/firebase";
 import { PROFILE_CHANGED_EVENT } from "@/lib/profileSetup";
 import { radioGet, type ApiPlaylistInfo } from "@/lib/radioApi";
@@ -36,11 +37,6 @@ import { type FarreoContextMenuItem } from "@/components/FarreoContextMenu";
 import SidebarLibrary, { type SidebarLibraryItem } from "@/components/preview/SidebarLibrary";
 import { setPanel } from "@/lib/uiPanels";
 import { listAlbums, type AlbumCard } from "@/lib/albums";
-
-const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "")
-  .split(",")
-  .map((email) => email.trim())
-  .filter(Boolean);
 
 const NAV = [
   { href: "/", label: "Inicio", icon: HouseIcon },
@@ -104,7 +100,7 @@ export default function AppSidebar() {
     visibility: "private",
   });
 
-  const isAdmin = Boolean(user?.email && ADMIN_EMAILS.includes(user.email));
+  const isAdmin = isAdminEmail(user?.email);
 
   const reloadLibrary = useCallback(async (activeUser = user) => {
     if (!activeUser) {

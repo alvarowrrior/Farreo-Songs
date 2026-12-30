@@ -1,13 +1,9 @@
 "use client";
 
+import { isAdminEmail } from "@/lib/adminAccess";
 import { auth } from "@/lib/firebase";
 import { isNoRecommended } from "@/lib/noRecommend";
 import { MUSIC_API_URL, type ApiSong } from "@/lib/radioApi";
-
-const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "")
-  .split(",")
-  .map((email) => email.trim().toLowerCase())
-  .filter(Boolean);
 
 const POSITIVE_CACHE_TTL_MS = 60 * 1000;
 const EMPTY_CACHE_TTL_MS = 10 * 1000;
@@ -17,7 +13,7 @@ const pending = new Map<string, Promise<ApiSong[]>>();
 
 const isCurrentUserAdmin = () => {
   const email = auth?.currentUser?.email?.trim().toLowerCase() || "";
-  return Boolean(email && ADMIN_EMAILS.includes(email));
+  return isAdminEmail(email);
 };
 
 async function listAdminSimilarSongs(songId: string, limit: number) {

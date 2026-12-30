@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import Link from "next/link";
 import { TrashIcon, PlusIcon, ListMusicIcon, ArrowLeftIcon, SearchIcon, ShuffleIcon, ArrowRightIcon, Volume2Icon, VolumeXIcon, DicesIcon, PencilIcon, XIcon, ShareIcon, PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, GlobeIcon, Mic2Icon, RotateCcwIcon, EyeIcon, EyeOffIcon } from "lucide-react";
+import { isAdminEmail } from "@/lib/adminAccess";
 import { auth, isFirebaseConfigured } from "@/lib/firebase";
 import { MusicLyricsBar, PlayerProgressBar, useMusicPlayer } from "@/components/MusicPlayerProvider";
 import {
@@ -20,8 +21,6 @@ import { formatPlaylistDuration } from "@/lib/playlistDuration";
 import AlbumAdminPanel from "@/components/AlbumAdminPanel";
 import SongThemeSelector from "@/components/SongThemeSelector";
 import { createSongTheme, deleteSongTheme, listAdminSongs, listSongThemes, type SongTheme } from "@/lib/songThemes";
-
-const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "").split(",");
 
 // ⚠️ URL del servidor de música en casa del amigo (DDNS con HTTPS)
 import { MUSIC_API_URL } from "@/lib/radioApi";
@@ -208,7 +207,7 @@ export default function PlaylistLibrary() {
 
     const unsub = onAuthStateChanged(auth, (u) => {
       setCurrentUser(u);
-      const authorized = Boolean(u?.email && ADMIN_EMAILS.includes(u.email));
+      const authorized = isAdminEmail(u?.email);
       setIsAuthorized(authorized);
 
       loadPlaylists();

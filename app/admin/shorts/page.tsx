@@ -3,14 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { onAuthStateChanged } from "firebase/auth";
+import { isAdminEmail } from "@/lib/adminAccess";
 import { auth } from "@/lib/firebase";
 import AdminShorts from "@/components/AdminShorts";
 import AdminShortsDeferEnhancer from "@/components/AdminShortsDeferEnhancer";
-
-const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "")
-  .split(",")
-  .map((email) => email.trim().toLowerCase())
-  .filter(Boolean);
 
 export default function AdminShortsPage() {
   const [isChecking, setIsChecking] = useState(Boolean(auth));
@@ -24,7 +20,7 @@ export default function AdminShortsPage() {
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       const email = user?.email?.trim().toLowerCase() || "";
-      setIsAuthorized(Boolean(email && ADMIN_EMAILS.includes(email)));
+      setIsAuthorized(isAdminEmail(email));
       setIsChecking(false);
     });
     return () => unsubscribe();

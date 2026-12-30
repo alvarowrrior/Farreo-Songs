@@ -2,13 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
+import { isAdminEmail } from "@/lib/adminAccess";
 import { auth } from "@/lib/firebase";
 import { hideSong, listHiddenSongIds, unhideSong } from "@/lib/hiddenSongs";
-
-const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "")
-  .split(",")
-  .map((email) => email.trim().toLowerCase())
-  .filter(Boolean);
 
 export interface UseHiddenSongs {
   isAdmin: boolean;
@@ -61,7 +57,7 @@ export function useHiddenSongs(): UseHiddenSongs {
     const unsubscribeAuth = auth
       ? onAuthStateChanged(auth, (user) => {
         const email = user?.email?.trim().toLowerCase() || "";
-        setIsAdmin(Boolean(email && ADMIN_EMAILS.includes(email)));
+        setIsAdmin(isAdminEmail(email));
         setAuthKnown(true);
       })
       : () => undefined;

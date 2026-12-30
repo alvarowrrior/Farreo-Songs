@@ -4,10 +4,9 @@ import Link from "next/link";
 import { useEffect, useReducer, useState } from "react";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import { RadioIcon, ShieldIcon } from "lucide-react";
+import { isAdminEmail } from "../lib/adminAccess";
 import { auth } from "../lib/firebase";
 import { PROFILE_CHANGED_EVENT } from "@/lib/profileSetup";
-
-const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "").split(",");
 
 function Avatar({ user }: { user: User }) {
   const photo = user.photoURL;
@@ -38,7 +37,7 @@ export default function Header() {
   const [user, setUser] = useState<User | null>(null);
   const [, bumpProfile] = useReducer((n: number) => n + 1, 0);
   const [menuOpen, setMenuOpen] = useState(false);
-  const isAdmin = user?.email ? ADMIN_EMAILS.includes(user.email) : false;
+  const isAdmin = isAdminEmail(user?.email);
 
   useEffect(() => {
     if (!auth) return;
