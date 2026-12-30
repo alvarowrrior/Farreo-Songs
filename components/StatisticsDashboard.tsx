@@ -15,7 +15,7 @@ import { onAuthStateChanged, type User } from "firebase/auth";
 import FarreoContextMenu, { type FarreoContextMenuItem } from "@/components/FarreoContextMenu";
 import SongArtwork from "@/components/SongArtwork";
 import SongThemeSelector from "@/components/SongThemeSelector";
-import { useMusicPlayer, type MusicTrack } from "@/components/MusicPlayerProvider";
+import { useMusicPlayer } from "@/components/MusicPlayerProvider";
 import { auth } from "@/lib/firebase";
 import {
   addSongToPrivatePlaylist,
@@ -38,7 +38,8 @@ import {
   type ThemeDiscoveryPayload,
   type ThemeDiscoverySong,
 } from "@/lib/themeDiscovery";
-import { getMediaUrl, type ApiSong } from "@/lib/radioApi";
+import { getMediaUrl } from "@/lib/radioApi";
+import { songToTrack } from "@/lib/sourceTracks";
 import { songDragProps } from "@/lib/songDrag";
 import styles from "./StatisticsDashboard.module.scss";
 
@@ -55,22 +56,6 @@ const normalize = (value: string) => value
   .replace(/[\u0300-\u036f]/g, "")
   .toLowerCase()
   .trim();
-
-const songToTrack = (song: ApiSong): MusicTrack => ({
-  id: song.id,
-  name: song.name,
-  url: getMediaUrl(song.url),
-  variantes: song.variantes,
-  lyricsSrt: song.lyricsSrt,
-  lyricsUrl: song.lyricsUrl,
-  lyricsFileName: song.lyricsFileName,
-  staticLyrics: song.staticLyrics,
-  duration: song.duration,
-  iconUrl: song.iconUrl,
-  advancedCoverUrl: song.advancedCoverUrl,
-  advancedCoverType: song.advancedCoverType,
-  createdAt: song.createdAt,
-});
 
 const polar = (cx: number, cy: number, radius: number, angle: number) => {
   const radians = ((angle - 90) * Math.PI) / 180;

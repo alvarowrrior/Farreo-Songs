@@ -557,6 +557,13 @@
     &--error {
       border-color: #ff4b4b;
     }
+
+    &--select {
+      margin-top: 0.5rem;
+      font-weight: 400;
+
+      option { background: #242424; color: #fff; }
+    }
   }
 
   &__upload-form-row {

@@ -41,6 +41,7 @@ import SongArtwork from "@/components/SongArtwork";
 import YouTubeSongImport from "@/components/YouTubeSongImport";
 import { lookupYoutubeTracks, youtubeSourceUrl } from "@/lib/youtubeTracks";
 import { getMediaUrl, MUSIC_API_URL, type ApiSong } from "@/lib/radioApi";
+import { songToTrack } from "@/lib/sourceTracks";
 import { formatPlaylistDuration } from "@/lib/playlistDuration";
 
 type Notice = {
@@ -49,22 +50,7 @@ type Notice = {
   action?: "make-public";
 } | null;
 
-const mapSongToTrack = (song: ApiSong, addedAt?: string | null): PlaylistSongRow => ({
-  id: song.id,
-  name: song.name,
-  url: getMediaUrl(song.url),
-  variantes: song.variantes,
-  lyricsSrt: song.lyricsSrt,
-  lyricsUrl: song.lyricsUrl,
-  lyricsFileName: song.lyricsFileName,
-  staticLyrics: song.staticLyrics,
-  duration: song.duration,
-  iconUrl: song.iconUrl,
-  advancedCoverUrl: song.advancedCoverUrl,
-  advancedCoverType: song.advancedCoverType,
-  addedAt: addedAt ?? song.addedAt ?? null,
-  createdAt: song.createdAt,
-});
+const mapSongToTrack = (song: ApiSong, addedAt?: string | null): PlaylistSongRow => ({ ...songToTrack(song), addedAt: addedAt ?? song.addedAt ?? null });
 
 const getPlaybackOrder = (tracks: PlaylistSongRow[]) => [...tracks].reverse();
 

@@ -93,11 +93,13 @@ export function useSongHits(song: Song | null | undefined, playing: boolean, ena
   const id = enabled && song?.url ? song.id : undefined;
   const url = song?.url;
   useEffect(() => {
-    if (!id || !url || !playing) return;
+    if (!id || !url) return;
     let current = true;
     const show = (hits: SongHits | null) => { if (current) setFound({ id, hits }); };
     const saved = readSaved()[id];
     if (!known.has(id) && saved && Date.now() - saved.at < FRESH_MS) known.set(id, { hits: Promise.resolve(saved), all: Promise.resolve(saved) });
+    // Lo ya sabido vale también en pausa: así la letra no se rehace al darle al play.
+    if (!playing && !known.has(id)) return;
     const timer = window.setTimeout(() => {
       const job = load({ id, url });
       void job.hits.then((hits) => { show(hits); void job.all.then(show); });

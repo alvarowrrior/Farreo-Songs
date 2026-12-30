@@ -60,13 +60,39 @@ const viewFrom = ({ at, turn }: Pose): Pose => {
   return { at: rotate(back, [-at[0], -at[1], -at[2]]), turn: back };
 };
 
-/** Letra tranquila: sin gritos, pocas palabras por segundo y frases que dan tiempo a pasear por ellas. */
-const CALM = { shouts: 0.08, pace: 2.25, line: 1.9 };
-export function isCalm(cues: LyricCue[]) {
+function paceOf(cues: LyricCue[]) {
   const sung = cues.reduce((sum, { start, end }) => sum + Math.min(end - start, 6), 0);
   const words = cues.reduce((sum, { text }) => sum + text.split(/\s+/).length, 0);
-  return cues.length >= 8 && cues.filter(({ text }) => text.includes("!")).length <= cues.length * CALM.shouts && words / sung <= CALM.pace && sung / cues.length >= CALM.line;
+  return {
+    shouts: cues.filter(({ text }) => text.includes("!")).length / cues.length,
+    /** Palabras por segundo mientras se canta, y contando también los silencios. */
+    pace: words / sung,
+    flow: words / (cues[cues.length - 1].end - cues[0].start),
+    /** Lo que dura una frase. */
+    line: sung / cues.length,
+  };
 }
+
+/** Letra tranquila: sin gritos, pocas palabras por segundo y frases que dan tiempo a pasear por ellas. */
+function isCalm(cues: LyricCue[]) {
+  if (cues.length < 8) return false;
+  const { shouts, pace, line } = paceOf(cues);
+  return shouts <= 0.08 && pace <= 2.25 && line >= 1.9;
+}
+
+/** Letra que se lee como un poema: frases largas y con aire entre ellas. Va escrita a tinta (lib/lyricInk.ts). */
+function isPoem(cues: LyricCue[]) {
+  if (cues.length < 8) return false;
+  const { shouts, flow, line } = paceOf(cues);
+  // Cuanto más largas las frases, menos aire les hace falta.
+  return shouts <= 0.08 && flow <= 1.6 && flow <= line * 0.45;
+}
+
+/** Cómo salen las letras en grande: tarjetas, paredes en 3D (components/preview/LyricStage.tsx) o a tinta. */
+export const LYRIC_STYLES = ["cards", "stage", "ink"] as const;
+export type LyricStyle = (typeof LYRIC_STYLES)[number];
+/** El que le va a una letra cuando nadie lo ha elegido en su ficha. */
+export const pickStyle = (cues: LyricCue[]): LyricStyle => (isPoem(cues) ? "ink" : isCalm(cues) ? "stage" : "cards");
 
 /** Distancia a la que una pared se ve a su tamaño, en anchos. */
 export const EYE = 0.92;

@@ -16,7 +16,6 @@ import SongArtwork from "@/components/SongArtwork";
 import {
   useMusicPlayer,
   type MusicPlaylistSource,
-  type MusicTrack,
 } from "@/components/MusicPlayerProvider";
 import { auth } from "@/lib/firebase";
 import {
@@ -31,7 +30,7 @@ import {
   themeColor,
   type ThemeDiscoveryPayload,
 } from "@/lib/themeDiscovery";
-import { getMediaUrl, type ApiSong } from "@/lib/radioApi";
+import { songToTrack } from "@/lib/sourceTracks";
 import styles from "./MobileThemeSearchEnhancer.module.scss";
 
 const PAGE_SIZE = 30;
@@ -52,25 +51,6 @@ const matchesText = (
     .map(normalize)
     .some((value) => value.includes(normalized));
 };
-
-const songToTrack = (song: ApiSong): MusicTrack => ({
-  id: song.id,
-  name: song.name,
-  url: getMediaUrl(song.url),
-  variantes: song.variantes,
-  lyricsSrt: song.lyricsSrt,
-  lyricsUrl: song.lyricsUrl,
-  lyricsFileName: song.lyricsFileName,
-  staticLyrics: song.staticLyrics,
-  duration: song.duration,
-  iconUrl: song.iconUrl,
-  advancedCoverUrl: song.advancedCoverUrl,
-  advancedCoverType: song.advancedCoverType,
-  createdAt: song.createdAt,
-  albumId: song.albumId,
-  albumEntryId: song.albumEntryId,
-  firstListenPending: song.firstListenPending,
-});
 
 export default function MobileThemeSearchEnhancer() {
   const {

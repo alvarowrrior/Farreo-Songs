@@ -12,9 +12,9 @@ export const songToTrack = (song: ApiSong): MusicTrack => ({
   id: song.id, name: song.name, url: getMediaUrl(song.url),
   iconUrl: song.iconUrl, duration: song.duration, variantes: song.variantes,
   lyricsSrt: song.lyricsSrt, lyricsUrl: song.lyricsUrl,
-  lyricsFileName: song.lyricsFileName, staticLyrics: song.staticLyrics,
+  lyricsFileName: song.lyricsFileName, staticLyrics: song.staticLyrics, lyricsStyle: song.lyricsStyle,
   advancedCoverUrl: song.advancedCoverUrl, advancedCoverType: song.advancedCoverType,
-  createdAt: song.createdAt,
+  addedAt: song.addedAt, createdAt: song.createdAt,
   // En un álbum en revelación, la primera escucha tiene su propio trato.
   albumId: song.albumId, albumEntryId: song.albumEntryId, firstListenPending: song.firstListenPending,
 });
@@ -69,6 +69,6 @@ export async function loadSourceSongs(source: Pick<MusicPlaylistSource, "id" | "
 
 /** La misma canción con lo que se le quitó al guardarla: la letra y la portada animada. */
 export function completeTrack(track: MusicTrack, song: ApiSong): MusicTrack {
-  const { variantes, lyricsSrt, lyricsUrl, lyricsFileName, staticLyrics, advancedCoverUrl, advancedCoverType } = song;
-  return { ...track, variantes, lyricsSrt, lyricsUrl, lyricsFileName, staticLyrics, advancedCoverUrl, advancedCoverType, compact: undefined };
+  const { variantes, lyricsSrt, lyricsUrl, lyricsFileName, staticLyrics, lyricsStyle, advancedCoverUrl, advancedCoverType } = song;
+  return { ...track, variantes, lyricsSrt, lyricsUrl, lyricsFileName, staticLyrics, lyricsStyle, advancedCoverUrl, advancedCoverType, compact: undefined };
 }

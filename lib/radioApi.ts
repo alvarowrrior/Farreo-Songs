@@ -1,3 +1,5 @@
+import type { LyricStyle } from "@/lib/lyricStage";
+
 export const MUSIC_API_URL =
   process.env.NEXT_PUBLIC_MUSIC_API_URL || "https://welite.ddns.net:3001";
 
@@ -29,6 +31,7 @@ export interface ApiSong {
   lyricsUrl?: string | null;
   lyricsFileName?: string | null;
   staticLyrics?: string | null;
+  lyricsStyle?: LyricStyle | null;
   duration?: number | null;
   iconUrl?: string | null;
   advancedCoverUrl?: string | null;

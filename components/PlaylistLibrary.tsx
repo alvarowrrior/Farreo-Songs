@@ -25,6 +25,8 @@ const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "").split(",");
 
 // ⚠️ URL del servidor de música en casa del amigo (DDNS con HTTPS)
 import { MUSIC_API_URL } from "@/lib/radioApi";
+import LyricsStyleField from "@/components/LyricsStyleField";
+import type { LyricStyle } from "@/lib/lyricStage";
 
 const TUNNEL_URL = MUSIC_API_URL;
 
@@ -61,6 +63,9 @@ const formatDate = (value: unknown) => {
   return date.toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "2-digit" });
 };
 
+/** Un servidor sin actualizar guarda lo demás, pero no el estilo. */
+const STYLE_NOT_SAVED = "Guardado, menos el estilo de las lyrics: falta actualizar el servidor.";
+
 interface PlaylistItem {
   id: string;
   name: string;
@@ -71,6 +76,7 @@ interface PlaylistItem {
   lyricsUrl?: string | null;
   lyricsFileName?: string | null;
   staticLyrics?: string | null;
+  lyricsStyle?: LyricStyle | null;
   duration?: number | null;
   iconUrl?: string | null;
   advancedCoverUrl?: string | null;
@@ -181,6 +187,8 @@ export default function PlaylistLibrary() {
   const [editIconPreview, setEditIconPreview] = useState("");
   const [editAdvancedCoverFile, setEditAdvancedCoverFile] = useState<File | null>(null);
   const [editRemoveLyrics, setEditRemoveLyrics] = useState(false);
+  const [editLyricsStyle, setEditLyricsStyle] = useState<LyricStyle | null>(null);
+  const [uploadLyricsStyle, setUploadLyricsStyle] = useState<LyricStyle | null>(null);
   const [editNuevaVariante, setEditNuevaVariante] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
@@ -607,6 +615,7 @@ export default function PlaylistLibrary() {
       variantes: uploadVariantes,
       themeIds: uploadThemeIds,
       hidden: uploadHidden,
+      lyricsStyle: uploadLyricsStyle,
     }));
     try {
       const res = await fetch(`${TUNNEL_URL}/upload`, { method: 'POST', body: formData });
@@ -615,12 +624,15 @@ export default function PlaylistLibrary() {
         // Un servidor sin actualizar no responde si la ha ocultado: entonces ha salido visible.
         if (uploadHidden && data?.hidden !== true) {
           setMessage({ type: "error", text: "Canción subida, pero el servidor no la ha ocultado: ahora mismo la ve todo el mundo." });
+        } else if (uploadLyricsStyle && data?.lyricsStyle !== uploadLyricsStyle) {
+          setMessage({ type: "error", text: STYLE_NOT_SAVED });
         } else {
           setMessage({ type: "success", text: uploadHidden ? "¡Canción subida! Está oculta: solo la ven los admins." : "¡Canción subida! Ya la ve todo el mundo." });
         }
         setPendingUpload(null);
         setUploadThemeIds([]);
         setUploadLyricsFile(null);
+        setUploadLyricsStyle(null);
         setUploadIconFile(null);
         setUploadAdvancedCoverFile(null);
         loadEtiquetas();
@@ -667,6 +679,7 @@ export default function PlaylistLibrary() {
     setEditingTrack(adminTrack);
     setEditNombre(adminTrack.name);
     setEditVariantes(adminTrack.variantes ? [...adminTrack.variantes] : []);
+    setEditLyricsStyle(adminTrack.lyricsStyle ?? null);
     setEditThemeIds(adminTrack.themeIds ? [...adminTrack.themeIds] : []);
     setEditLyricsFile(null);
     setEditIconFile(null);
@@ -708,6 +721,7 @@ export default function PlaylistLibrary() {
         variantes: editVariantes,
         themeIds: editThemeIds,
         removeLyrics: editRemoveLyrics,
+        lyricsStyle: editLyricsStyle,
       }));
 
       const res = await fetch(`${TUNNEL_URL}/cancion/${editingTrack.id}`, {
@@ -715,7 +729,8 @@ export default function PlaylistLibrary() {
         body: formData
       });
       if (res.ok) {
-        setMessage({ type: "success", text: "Canción actualizada." });
+        const saved = await res.json().catch(() => null);
+        setMessage((saved?.data?.lyricsStyle ?? null) === editLyricsStyle ? { type: "success", text: "Canción actualizada." } : { type: "error", text: STYLE_NOT_SAVED });
         closeEditModal();
         loadAllCanciones();
         loadEtiquetas();
@@ -1036,6 +1051,8 @@ export default function PlaylistLibrary() {
                     {uploadLyricsFile ? `Archivo seleccionado: ${uploadLyricsFile.name}` : "Opcional. Puedes subir SRT, VTT o LRC."}
                   </p>
                 </div>
+
+                <LyricsStyleField value={uploadLyricsStyle} onChange={setUploadLyricsStyle} />
 
                 <div className="playlist-admin__upload-form-group">
                   <label className="playlist-admin__upload-form-label">Carátula</label>
@@ -1396,6 +1413,8 @@ export default function PlaylistLibrary() {
                     </button>
                   )}
                 </div>
+
+                <LyricsStyleField value={editLyricsStyle} onChange={setEditLyricsStyle} lyrics={editLyricsFile || editRemoveLyrics ? null : editingTrack.lyricsSrt} />
 
                 <div className="playlist-admin__upload-form-group">
                   <label className="playlist-admin__upload-form-label">Carátula</label>

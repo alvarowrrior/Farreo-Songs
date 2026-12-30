@@ -52,7 +52,7 @@ import { titleFit } from "@/lib/titleFit";
 import { downloadKey, useDownloads, type DownloadSource } from "@/lib/downloads";
 import { toggleListDownload } from "@/lib/listActions";
 import { addListToRadio } from "@/lib/radioLists";
-import { getCatalogue, loadSourceSongs, normalizeText } from "@/lib/sourceTracks";
+import { getCatalogue, loadSourceSongs, normalizeText, songToTrack } from "@/lib/sourceTracks";
 import SongArtwork from "@/components/SongArtwork";
 import YouTubeSongImport from "@/components/YouTubeSongImport";
 import { lookupYoutubeTracks } from "@/lib/youtubeTracks";
@@ -271,25 +271,7 @@ const getCreatedAtTime = (value: ApiSong["createdAt"]) => {
   return 0;
 };
 
-const mapSongToTrack = (song: ApiSong, addedAt?: string | null): MusicTrack => ({
-  id: song.id,
-  name: song.name,
-  url: getMediaUrl(song.url),
-  variantes: song.variantes,
-  lyricsSrt: song.lyricsSrt,
-  lyricsUrl: song.lyricsUrl,
-  lyricsFileName: song.lyricsFileName,
-  staticLyrics: song.staticLyrics,
-  duration: song.duration,
-  iconUrl: song.iconUrl,
-  advancedCoverUrl: song.advancedCoverUrl,
-  advancedCoverType: song.advancedCoverType,
-  addedAt: addedAt ?? song.addedAt ?? null,
-  createdAt: song.createdAt,
-  albumId: song.albumId,
-  albumEntryId: song.albumEntryId,
-  firstListenPending: song.firstListenPending,
-});
+const mapSongToTrack = (song: ApiSong, addedAt?: string | null): MusicTrack => ({ ...songToTrack(song), addedAt: addedAt ?? song.addedAt ?? null });
 
 const getPlaybackOrder = (tracks: MusicTrack[]) => [...tracks].reverse();
 

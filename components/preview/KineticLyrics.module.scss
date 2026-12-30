@@ -55,6 +55,13 @@
 .world { will-change: transform; }
 .wall { top: 0; left: 0; }
 .dust { position: absolute; top: 50%; left: 50%; translate: -50% -50%; }
+// Letras a tinta (InkLyrics.tsx).
+.ink {
+  position: absolute;
+  transform-origin: 0 0;
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  &[data-gone] { animation: vanish 650ms ease-in-out both; }
+}
 .card[data-wall] {
   top: 0;
   left: 0;
@@ -68,7 +75,7 @@
   .word[data-state="next"] {
     opacity: 0.3;
     // Las que llegan de fuera (cayendo, girando…) no se enseñan antes: se vería dos veces la misma.
-    &:is([data-fx="spin"], [data-fx="flip"], [data-fx="slam"], [data-fx="drop"], [data-fx="fly"], [data-fx="dash"], [data-fx="swell"], [data-fx="flicker"]) { opacity: 0; }
+    &:is([data-fx="spin"], [data-fx="flip"], [data-fx="slam"], [data-fx="drop"], [data-fx="fly"], [data-fx="dash"], [data-fx="swell"], [data-fx="flicker"], [data-fx="roll"], [data-fx="type"]) { opacity: 0; }
   }
   .word[data-state="sung"] b { opacity: 0.42; }
 }
@@ -129,7 +136,7 @@
     &[data-fx="swing"] { animation: swing var(--fx) ease-in-out; }
     &[data-fx="swell"] { animation: swell var(--fx) cubic-bezier(0.3, 0, 0.3, 1); }
     &[data-fx="dash"] { animation: dash var(--fx) cubic-bezier(0.1, 0.9, 0.3, 1); b { text-shadow: -0.12em 0 rgb(255 255 255 / 26%), -0.26em 0 rgb(255 255 255 / 14%), -0.42em 0 rgb(255 255 255 / 7%); } }
-    &:is([data-fx="burst"], [data-fx="wave"], [data-fx="crack"]) i { opacity: 0.1; transition-duration: 120ms; }
+    &:is([data-fx="burst"], [data-fx="wave"], [data-fx="crack"], [data-fx="melt"], [data-fx="coin"], [data-fx="roll"], [data-fx="steal"], [data-fx="type"], [data-fx="off"]) i { opacity: 0.1; transition-duration: 120ms; }
     &[data-fx="burst"] { animation: swell-out var(--fx) cubic-bezier(0.3, 0, 0.2, 1); }
     &[data-fx="burst"] u { animation: burst var(--fx) cubic-bezier(0.3, 0, 0.2, 1); }
     &[data-fx="wave"] u { animation: wave calc(var(--fx) * 0.6) ease-in-out calc(var(--fx) * 0.035 * var(--n)) both; }
@@ -138,6 +145,28 @@
       &::before, &::after { content: attr(data-text); position: absolute; inset: 0; opacity: 0.94; animation: crack var(--fx) cubic-bezier(0.3, 0, 0.2, 1); }
       &::before { --half: -1; clip-path: polygon(-9% -20%, 109% -20%, 109% 42%, 80% 58%, 62% 40%, 41% 60%, 22% 42%, -9% 56%); }
       &::after { --half: 1; clip-path: polygon(-9% 56%, 22% 42%, 41% 60%, 62% 40%, 80% 58%, 109% 42%, 109% 120%, -9% 120%); }
+    }
+    // El color y el resplandor van en copias: así solo se animan opacidad y transform.
+    &[data-fx="heat"] {
+      b { animation: haze var(--fx) ease-in-out; }
+      &::before, &::after { content: attr(data-text); position: absolute; inset: 0; opacity: 0; }
+      &::before { z-index: -1; color: #ff5a1f; filter: blur(0.16em); animation: glow var(--fx) ease-in-out; }
+      &::after { color: #ffb45e; animation: haze var(--fx) ease-in-out, tint var(--fx) ease-in-out; }
+    }
+    &[data-fx="call"] {
+      animation: beat-once var(--fx) ease-out;
+      &::before, &::after { content: attr(data-text); position: absolute; inset: 0; z-index: -1; opacity: 0; animation: echo calc(var(--fx) * 0.72) cubic-bezier(0.1, 0.6, 0.4, 1); }
+      &::after { animation-delay: calc(var(--fx) * 0.26); }
+    }
+    &[data-fx="off"] b { animation: off var(--fx) linear; }
+    &[data-fx="melt"] u { transform-origin: 50% 12%; animation: melt calc(var(--fx) * 0.72) cubic-bezier(0.4, 0, 0.3, 1) calc(var(--fx) * 0.03 * var(--n)) both; &:nth-child(3n + 2) { --drip: 1.62; } &:nth-child(3n) { --drip: 1.2; } }
+    &[data-fx="coin"] u { animation: coin calc(var(--fx) * 0.6) cubic-bezier(0.35, 0, 0.3, 1) calc(var(--fx) * 0.045 * var(--n)) both; }
+    &[data-fx="roll"] u { animation: roll calc(var(--fx) * 0.62) linear calc(var(--fx) * 0.04 * var(--n)) both; }
+    &[data-fx="steal"] u { animation: steal calc(var(--fx) * 0.7) ease-in-out calc(var(--fx) * 0.035 * var(--n)) both; }
+    &[data-fx="type"] u {
+      animation: typed 1ms linear calc(var(--fx) * 0.075 * var(--n)) both;
+      &::after { content: ""; position: absolute; right: -0.09em; top: 0.06em; width: 0.07em; height: 0.8em; background: currentColor; opacity: 0; animation: caret calc(var(--fx) * 0.075) steps(1, end) calc(var(--fx) * 0.075 * var(--n)); }
+      &:last-child::after { animation: caret calc(var(--fx) * 0.3) steps(1, end) calc(var(--fx) * 0.075 * var(--n)) 2; }
     }
   }
   // Una palabra que se alarga: todo sale de lo que pone el reloj de la canción en cada fotograma.
@@ -153,7 +182,7 @@
 }
 .word[data-fx="swing"] { transform-origin: 50% 0; }
 .word[data-fx="drop"] { transform-origin: 50% 100%; }
-.cell:has([data-fx="spin"], [data-fx="flip"]), .stack:has([data-fx="spin"], [data-fx="flip"]) { perspective: 4em; }
+.cell:has([data-fx="spin"], [data-fx="flip"], [data-fx="coin"]), .stack:has([data-fx="spin"], [data-fx="flip"], [data-fx="coin"]) { perspective: 4em; }
 
 @keyframes spin { from { rotate: y 0deg; } 50% { scale: 1.12; } to { rotate: y 360deg; } }
 @keyframes flip { from { rotate: x 0deg; } 45% { translate: 0 -0.5em; } to { rotate: x -360deg; } }
@@ -185,6 +214,23 @@
 @keyframes swell-out { 35% { scale: 1.1; } }
 @keyframes wave { 35% { translate: 0 -0.24em; } 70% { translate: 0 0.09em; } }
 @keyframes crack { 30%, 62% { translate: calc(var(--half) * 0.13em) calc(var(--half) * 0.05em); rotate: calc(var(--half) * -2.5deg); } }
+// Aire caliente: la palabra ondula y se pone al rojo.
+@keyframes haze { 0%, to { transform: none; } 20% { transform: skewX(-3deg) scaleY(1.03); } 42% { transform: skewX(3.5deg) scaleY(1.07); } 64% { transform: skewX(-2.5deg) scaleY(1.04); } 84% { transform: skewX(1.2deg); } }
+@keyframes glow { 0%, to { opacity: 0; scale: 1; } 40% { opacity: 0.9; scale: 1.05 1.16; } 65% { opacity: 0.75; scale: 1.03 1.1; } }
+@keyframes tint { 0%, to { opacity: 0; } 35%, 65% { opacity: 0.85; } }
+// Un altavoz: sale repetida hacia fuera, cada vez más tenue.
+@keyframes echo { from { scale: 1; opacity: 0.5; } to { scale: 1.42; opacity: 0; } }
+@keyframes beat-once { 14% { scale: 1.08; } 45%, to { scale: 1; } }
+// Una tele vieja al apagarse: se queda en una raya y vuelve.
+@keyframes off { 0%, to { scale: 1; } 14% { scale: 1.02 0.9; animation-timing-function: cubic-bezier(0.6, 0, 1, 0.6); } 32% { scale: 1.1 0.035; } 58% { scale: 0.72 0.035; animation-timing-function: cubic-bezier(0, 0.5, 0.3, 1); } 84% { scale: 1.01 1.05; } }
+@keyframes melt { 45% { scale: 0.94 var(--drip, 1.38); } 78% { scale: 1.02 0.95; } }
+@keyframes coin { from { rotate: y 0deg; } 35% { color: #ffd35c; translate: 0 -0.1em; } 75% { color: #ffd35c; } to { rotate: y 360deg; } }
+// Cada letra rueda como un dado y se asienta.
+@keyframes roll { from { rotate: -200deg; translate: -0.35em -0.5em; opacity: 0; animation-timing-function: cubic-bezier(0.4, 0, 0.9, 0.7); } 12% { opacity: 1; } 48% { rotate: -40deg; translate: -0.06em 0.03em; animation-timing-function: ease-out; } 66% { rotate: 12deg; translate: 0 -0.12em; animation-timing-function: ease-in; } 84% { rotate: 0deg; translate: 0 0; } to { rotate: 0deg; } }
+// Alguien se las va llevando por detrás y las devuelve.
+@keyframes steal { 28%, 60% { opacity: 0; translate: 0.42em 0.06em; scale: 0.86; } }
+@keyframes typed { from { opacity: 0; } to { opacity: 1; } }
+@keyframes caret { from { opacity: 1; } 60%, to { opacity: 0; } }
 
 // Salidas especiales. El cartel sigue con su deriva: solo se mueven las palabras o sus letras.
 .leaving[data-exit] { animation: drift var(--life) linear both, gone var(--exit) linear both; }

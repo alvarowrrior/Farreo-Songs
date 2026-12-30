@@ -25,6 +25,7 @@ import {
 } from "@/lib/privatePlaylists";
 import { useHiddenSongs } from "@/lib/useHiddenSongs";
 import { getMediaUrl, MUSIC_API_URL, type ApiSong } from "@/lib/radioApi";
+import { songToTrack } from "@/lib/sourceTracks";
 import { formatPlaylistDuration } from "@/lib/playlistDuration";
 import { lookupYoutubeTracks, youtubeSourceUrl } from "@/lib/youtubeTracks";
 
@@ -39,23 +40,6 @@ interface PlaylistPlayerProps {
   playlistId?: string;
   songId?: string;
 }
-
-const mapSongToTrack = (song: ApiSong): PlaylistSongRow => ({
-  id: song.id,
-  name: song.name,
-  url: getMediaUrl(song.url),
-  variantes: song.variantes,
-  lyricsSrt: song.lyricsSrt,
-  lyricsUrl: song.lyricsUrl,
-  lyricsFileName: song.lyricsFileName,
-  staticLyrics: song.staticLyrics,
-  duration: song.duration,
-  iconUrl: song.iconUrl,
-  advancedCoverUrl: song.advancedCoverUrl,
-  advancedCoverType: song.advancedCoverType,
-  addedAt: song.addedAt,
-  createdAt: song.createdAt,
-});
 
 const getPlaybackOrder = (tracks: PlaylistSongRow[]) => [...tracks].reverse();
 
@@ -128,7 +112,7 @@ export default function PlaylistPlayer({ playlistId, songId }: PlaylistPlayerPro
           const plRes = await fetch(`${MUSIC_API_URL}/playlist/${encodeURIComponent(playlistId)}`);
           if (!plRes.ok) throw new Error("Error cargando la playlist. Quiza no existe.");
           const plData = (await plRes.json()) as ApiPlaylist;
-          const tracks = plData.canciones.map(mapSongToTrack).filter((track) => isVisible(track.id));
+          const tracks = plData.canciones.map(songToTrack).filter((track) => isVisible(track.id));
           const nextSource: MusicPlaylistSource = {
             id: playlistId,
             name: plData.nombre || playlistId,
@@ -158,7 +142,7 @@ export default function PlaylistPlayer({ playlistId, songId }: PlaylistPlayerPro
           }
           if (!dbSong || !isVisible(dbSong.id)) throw new Error("Canción no encontrada.");
 
-          const tracks = [mapSongToTrack(dbSong)];
+          const tracks = [songToTrack(dbSong)];
           const nextSource: MusicPlaylistSource = {
             id: dbSong.id,
             name: "Canción suelta",
@@ -176,7 +160,7 @@ export default function PlaylistPlayer({ playlistId, songId }: PlaylistPlayerPro
       } catch (err: unknown) {
         const saved = playlistId ? await getDownloadedList({ id: playlistId, type: "global" }).catch(() => null) : null;
         if (saved && saved.songs.length > 0) {
-          const tracks = saved.songs.map(mapSongToTrack).filter((track) => isVisible(track.id));
+          const tracks = saved.songs.map(songToTrack).filter((track) => isVisible(track.id));
           setPlaylistTitle(saved.list.nombre);
           setPlaylistIcon(saved.list.iconUrl || null);
           setPlaylist(tracks);

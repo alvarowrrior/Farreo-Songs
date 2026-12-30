@@ -60,6 +60,7 @@ import {
   type MusicTrack,
 } from "@/components/MusicPlayerProvider";
 import { getMediaUrl } from "@/lib/radioApi";
+import { songToTrack } from "@/lib/sourceTracks";
 import { computeCurrentLyric, hasWordTimings, parseSrt } from "@/lib/lyrics";
 import {
   claimAdminShort,
@@ -132,22 +133,6 @@ const lyricsModeForSong = (song: AdminShortSong | null): AdminShortLyricsMode =>
   return "none";
 };
 
-const songToTrack = (song: AdminShortSong): MusicTrack => ({
-  id: song.id,
-  name: song.name,
-  url: getMediaUrl(song.url),
-  variantes: song.variantes,
-  lyricsSrt: song.lyricsSrt,
-  lyricsUrl: song.lyricsUrl,
-  lyricsFileName: song.lyricsFileName,
-  staticLyrics: song.staticLyrics,
-  duration: song.duration,
-  iconUrl: song.iconUrl,
-  advancedCoverUrl: song.advancedCoverUrl,
-  advancedCoverType: song.advancedCoverType,
-  createdAt: song.createdAt,
-});
-
 const makeDraft = (song: AdminShortSong): SongDraft => ({
   name: song.name,
   aliases: [...(song.variantes || [])],
@@ -172,9 +157,6 @@ const draftIsDirtyForSong = (draft: SongDraft | null, song: AdminShortSong | nul
   Boolean(draft.iconFile) ||
   Boolean(draft.advancedCoverFile)
 ));
-
-
-
 
 function AdminShortsLyricsBar({ song }: { song: AdminShortSong | null }) {
   const { lyricsEnabled } = useMusicPlayer();
@@ -1233,7 +1215,6 @@ export default function AdminShorts() {
                       onCatalogChange={syncThemeCatalog}
                     />
                   )}
-
 
                   {activeEditor === "lyrics" && (
                     <div className={styles.lyricsEditor}>

@@ -25,7 +25,8 @@ import { playableUrl, useDownloadsReady } from "@/lib/downloads";
 import QueueToggle from "@/components/preview/QueueToggle";
 import { notePick } from "@/lib/playPicks";
 import { ritmoOwnsKeyboard } from "@/lib/ritmo/launch";
-import { completeTrack, getCatalogue, loadSourceSongs } from "@/lib/sourceTracks";
+import type { LyricStyle } from "@/lib/lyricStage";
+import { completeTrack, getCatalogue, loadSourceSongs, songToTrack } from "@/lib/sourceTracks";
 import { useRitmoPhone } from "@/lib/ritmo/touch";
 import { markActiveAudioPlaying, markAudioFirstTransition, markQueuedAudioPrepared, resetActiveAudioPlaying, resetQueuedAudioPrepared } from "@/lib/queueMediaPreload";
 
@@ -38,6 +39,8 @@ export interface MusicTrack {
   lyricsUrl?: string | null;
   lyricsFileName?: string | null;
   staticLyrics?: string | null;
+  /** Cómo salen las letras en grande; sin él, se elige solo. */
+  lyricsStyle?: LyricStyle | null;
   duration?: number | null;
   iconUrl?: string | null;
   advancedCoverUrl?: string | null;
@@ -708,22 +711,6 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     trackPlayback({ songId: currentTrackId, isPlaying, durationSeconds: duration, source: listenSource, rate: playbackPitch });
   }, [currentTrackId, isPlaying, duration, listenSource, onMobilePage, playbackPitch]);
 
-  const radioTrackFromItem = (item: RadioState["queue"][number]): MusicTrack => ({
-    id: item.song.id,
-    name: item.song.name,
-    url: getMediaUrl(item.song.url),
-    variantes: item.song.variantes,
-    lyricsSrt: item.song.lyricsSrt,
-    lyricsUrl: item.song.lyricsUrl,
-    lyricsFileName: item.song.lyricsFileName,
-    staticLyrics: item.song.staticLyrics,
-    duration: item.song.duration,
-    iconUrl: item.song.iconUrl,
-    advancedCoverUrl: item.song.advancedCoverUrl,
-    advancedCoverType: item.song.advancedCoverType,
-    createdAt: item.song.createdAt,
-  });
-
   const getQueueSignature = (tracks: MusicTrack[]) => tracks.map((track) => track.id).join("\u0001");
   const getSourceKey = (source: MusicPlaylistSource) => `${source.type}:${source.id}`;
   const updateAutomaticPlan = (entries: PlaybackQueueEntry[]) => {
@@ -908,7 +895,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
       return;
     }
 
-    const track = radioTrackFromItem(item);
+    const track = songToTrack(item.song);
     const source: MusicPlaylistSource = {
       id: item.source.id,
       name: `Radio - ${item.source.name}`,
@@ -918,7 +905,7 @@ export default function MusicPlayerProvider({ children }: { children: ReactNode 
     const startDelayMs = state.status === "playing" && state.anchorUpdatedAt > state.serverTime && targetPosition <= 0.05
       ? Math.max(0, state.anchorUpdatedAt - getRadioServerNow())
       : 0;
-    const radioQueue = state.queue.map(radioTrackFromItem);
+    const radioQueue = state.queue.map((entry) => songToTrack(entry.song));
     const itemChanged = lastRadioItemRef.current !== item.itemId;
     const audioBeforeSync = audioRef.current;
 

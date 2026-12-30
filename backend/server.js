@@ -831,6 +831,14 @@ function readRequestMetadata(req) {
     return req.body || {};
 }
 
+// Con qué estilo salen las letras en grande. Sin elegir, lo decide la web (lib/lyricStage.ts).
+const LYRICS_STYLES = ['cards', 'stage', 'ink'];
+function setLyricsStyle(metadata, value) {
+    if (value === undefined) return;
+    if (LYRICS_STYLES.includes(value)) metadata.lyricsStyle = value;
+    else delete metadata.lyricsStyle;
+}
+
 function songResponse(file, metadata, stats) {
     const iconFile = metadata.manualIconFile || metadata.embeddedIconFile || null;
     return {
@@ -845,6 +853,7 @@ function songResponse(file, metadata, stats) {
         lyricsFileName: metadata.lyricsOriginalName || null,
         lyricsSrt: readLyricsSrt(metadata),
         staticLyrics: metadata.staticLyrics || null,
+        lyricsStyle: metadata.lyricsStyle || null,
         duration: typeof metadata.duration === 'number' && Number.isFinite(metadata.duration) ? metadata.duration : null,
         createdAt: { seconds: Math.floor(stats.birthtimeMs / 1000), nanoseconds: 0 }
     };
@@ -1085,6 +1094,7 @@ function sanitizeRadioSong(song) {
         lyricsFileName: song.lyricsFileName || null,
         lyricsSrt: song.lyricsSrt || null,
         staticLyrics: song.staticLyrics || null,
+        lyricsStyle: song.lyricsStyle || null,
         duration: typeof song.duration === 'number' && Number.isFinite(song.duration) ? song.duration : null,
         createdAt: song.createdAt || null
     };
@@ -1590,6 +1600,7 @@ app.post('/upload', upload.fields([{ name: 'file', maxCount: 1 }, { name: 'lyric
     metadatos.nombre = formMeta.nombre || metadatos.nombre;
     metadatos.variantes = formMeta.variantes || [];
     metadatos.themeIds = songThemeStore.sanitizeThemeIds(formMeta.themeIds);
+    setLyricsStyle(metadatos, formMeta.lyricsStyle);
 
     const lyricsFile = req.files && req.files['lyrics'] && req.files['lyrics'][0];
     if (lyricsFile) {
@@ -1614,7 +1625,7 @@ app.post('/upload', upload.fields([{ name: 'file', maxCount: 1 }, { name: 'lyric
 
     await ensureSongAudioMetadata(savedFileName, metadatos, { forceArtwork: !metadatos.manualIconFile });
     fs.writeFileSync(jsonPath, JSON.stringify(metadatos, null, 4), 'utf8');
-    res.json({ success: true, id: savedFileName, hidden, message: "Canción subida correctamente." });
+    res.json({ success: true, id: savedFileName, hidden, lyricsStyle: metadatos.lyricsStyle || null, message: "Canción subida correctamente." });
 });
 
 // Borrar canción (mp3 de audios/ + json de canciones/ + limpiar de playlists)
@@ -1702,11 +1713,12 @@ app.put('/cancion/:id', upload.fields([{ name: 'lyrics', maxCount: 1 }, { name: 
     try {
         const existing = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
         const oldNombre = existing.nombre;
-        const { nombre, variantes, themeIds, removeLyrics } = readRequestMetadata(req);
+        const { nombre, variantes, themeIds, removeLyrics, lyricsStyle } = readRequestMetadata(req);
 
         if (nombre !== undefined) existing.nombre = nombre;
         if (variantes !== undefined) existing.variantes = variantes;
         if (themeIds !== undefined) existing.themeIds = songThemeStore.sanitizeThemeIds(themeIds);
+        setLyricsStyle(existing, lyricsStyle);
 
         const lyricsFile = req.files && req.files['lyrics'] && req.files['lyrics'][0];
         if (lyricsFile) {

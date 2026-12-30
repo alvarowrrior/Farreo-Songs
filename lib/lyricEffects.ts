@@ -8,7 +8,7 @@ import { heldVowel, LONG_HOLD, type SungWord } from "@/lib/lyricHolds";
 /** Con `false` vuelven las letras de antes, sin tocar nada más. */
 export const LYRIC_EFFECTS: boolean = true;
 
-export type WordEffect = "spin" | "flip" | "slam" | "drop" | "fly" | "beat" | "shiver" | "flicker" | "crack" | "burst" | "wave" | "dash" | "swing" | "swell";
+export type WordEffect = "spin" | "flip" | "slam" | "drop" | "fly" | "beat" | "shiver" | "flicker" | "crack" | "burst" | "wave" | "dash" | "swing" | "swell" | "heat" | "melt" | "coin" | "roll" | "steal" | "call" | "type" | "off";
 export type ExitEffect = "split" | "fall" | "float" | "widen" | "through" | "fold";
 /** Las de diario: el cartel se apaga igual, pero cada vez se marcha un poco hacia otro lado. */
 const QUIET_EXITS = ["lift", "back", "aside", "sink", "turn", "part", "trail"] as const;
@@ -50,10 +50,12 @@ export interface CardEffects {
 }
 
 /** Efectos que mueven las letras por separado. */
-export const BY_LETTER: ReadonlySet<string> = new Set<WordEffect | ExitEffect>(["burst", "wave", "float", "widen"]);
+export const BY_LETTER: ReadonlySet<string> = new Set<WordEffect | ExitEffect>(["burst", "wave", "melt", "coin", "roll", "steal", "type", "float", "widen"]);
+/** Los que se hacen con copias de la palabra. */
+export const BY_COPY: ReadonlySet<string> = new Set<WordEffect>(["crack", "heat", "call"]);
 
 // Lo que dice la palabra. Sin tildes (la ñ sí) y en minúscula; con * vale cualquier final.
-// Fuera las que pueden querer decir otra cosa: «te estrellas», «yo suelo», «a partir de», «poder ir».
+// Fuera las que pueden querer decir otra cosa: «te estrellas», «yo suelo», «a partir de», «poder ir», «ha dado», «te llamas».
 const MEANING: [WordEffect, string][] = [
   ["flip", "backflip* voltereta* salta saltar salto saltos saltando brinca* jump*"],
   ["spin", "gira giran girar giro giros girando vuelta vueltas baila bailan bailar bailando baile rueda ruedas tornado remolino marea mareas mareo mareado loco loca locos locas dance dancing"],
@@ -69,6 +71,14 @@ const MEANING: [WordEffect, string][] = [
   ["swing", "reloj relojes pendol* pendulo* columpi* campana* tictac hamaca* equilibrio balance"],
   ["wave", "agua mar ola olas humo fuma fuman fumar fumando sueño sueños sueña* duerme* dormir suave viento nadar musica cancion water smoke dream*"],
   ["swell", "grande grandes gran enorme* gigante* crece* crecer gordo gorda infinito big huge"],
+  ["heat", "calor calores calent* calient* fuego* quem* arde arden arder ardo ardiendo infierno* lava volcan* fire burn* hot"],
+  ["melt", "leche lechita lechit* derrit* derret* gota gotas gotea* llora lloran llorar lloro llores llore llorando lagrima* lluvia llueve sangre sudor sudando sudar aceite cry crying tears rain blood milk"],
+  ["coin", "dinero pagar paga pagan pago pague euro euros robux sueldo* cobrar cobro cobran millon* billon* oro hacienda fortuna moneda* rico ricos comprar compra compro comprado loot money cash gold"],
+  ["roll", "dados tira tirar tirando bola bolas apuesta* suerte ruleta rodar rodando ronda rondas azar casino"],
+  ["steal", "roba roban robar robo robado robaron trampa trampas trampit* tramposo* ladron* escond* escapa* desapare* sigilo secreto* steal stole hide hiding"],
+  ["call", "atencion escucha escuchen escuchar escuchad voz voces grita gritan gritar grito gritos gritando avisa* aviso alerta llamada* bienvenid* anuncio anuncios listen attention voice scream*"],
+  ["type", "programa* codigo code* coding vibecod* prompt prompts escrib* escrit* tecl* mensaje mensajes gpt chatgpt typing write"],
+  ["off", "muere mueren muero morir morire murio muerto muertos muerta muerte mata matan matar mato mataron matado existir cancer suicid* derrota die died dead death kill*"],
 ];
 const EXACT = new Map<string, WordEffect>();
 const STEMS: [string, WordEffect][] = [];
@@ -84,6 +94,7 @@ const simple = (text: string) => /^[\p{L}\p{N}'’!?¡¿-]+$/u.test(text);
 /** Cuánto dura cada uno a sus anchas y lo mínimo para que se entienda. */
 const SECONDS: Record<WordEffect, number> = {
   spin: 1, flip: 0.95, slam: 0.6, drop: 0.9, fly: 1.2, beat: 1.2, shiver: 0.75, flicker: 0.8, crack: 1, burst: 1.1, wave: 1.2, dash: 0.7, swing: 1.5, swell: 0.9,
+  heat: 1.4, melt: 1.4, coin: 1.1, roll: 1, steal: 1.3, call: 1.1, type: 0.9, off: 0.85,
 };
 const FITS = 0.6;
 const LEAD = 0.1;
@@ -92,7 +103,7 @@ const HOLD = 1.4;
 const EXIT_ROOM = 1.3;
 
 /** Lo que dice la frase también puede decidir cómo se va. */
-const EXIT_OF: Partial<Record<WordEffect, ExitEffect>> = { drop: "fall", fly: "float", wave: "float", burst: "widen", crack: "split", slam: "widen", dash: "split", spin: "fold", swing: "fold" };
+const EXIT_OF: Partial<Record<WordEffect, ExitEffect>> = { drop: "fall", fly: "float", wave: "float", burst: "widen", crack: "split", slam: "widen", dash: "split", spin: "fold", swing: "fold", heat: "float", melt: "fall", roll: "fall", steal: "split", call: "widen", off: "fold" };
 
 /** Desde la última vocal con lo que le sigue y al menos tres letras: «corazón» y «razón». */
 function rhymes(a: string, b: string) {

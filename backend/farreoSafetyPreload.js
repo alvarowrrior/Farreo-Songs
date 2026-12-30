@@ -727,6 +727,7 @@ async function localSongEntries() {
           lyricsFileName: metadata.lyricsOriginalName || null,
           lyricsSrt: readLocalLyrics(baseDir, metadata),
           staticLyrics: metadata.staticLyrics || null,
+          lyricsStyle: metadata.lyricsStyle || null,
           duration: typeof metadata.duration === 'number' && Number.isFinite(metadata.duration) ? metadata.duration : null,
           createdAt: {
             seconds: Math.floor((statsValue?.birthtimeMs || statsValue?.mtimeMs || Date.now()) / 1000),

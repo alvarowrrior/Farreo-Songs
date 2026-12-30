@@ -31,15 +31,18 @@ export function useLyricClock({ time, playing, rate = 1 }: LyricClockInput, onFr
   const frameRef = useRef(onFrame);
   const painted = useRef(time);
 
-  useEffect(() => {
-    frameRef.current = onFrame;
-  }, [onFrame]);
-
   const paint = useCallback((t: number) => {
     const back = painted.current - t;
     if (!(back > 0 && back < MAX_HOLD_SEC)) painted.current = t;
     frameRef.current(painted.current);
   }, []);
+
+  // En pausa no hay fotogramas: si cambia lo que toca pintar, se repinta aqui o se quedaria lo de antes hasta el play.
+  useLayoutEffect(() => {
+    if (frameRef.current === onFrame) return;
+    frameRef.current = onFrame;
+    if (enabled && !playing) onFrame(painted.current);
+  }, [onFrame, enabled, playing]);
 
   // Cada aviso del reproductor fija un nuevo punto de partida. Antes de pintar: despues,
   // lo que tarde la pagina en pintar se sumaria como retraso.
