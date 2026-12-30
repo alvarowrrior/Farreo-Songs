@@ -35,8 +35,8 @@ function isPoem(cues: LyricCue[]) {
   return shouts <= 0.08 && flow <= 1.6 && flow <= line * 0.45;
 }
 
-/** Cómo salen las letras en grande: tarjetas, paredes en 3D (components/preview/LyricStage.tsx) o a tinta. */
-export const LYRIC_STYLES = ["cards", "stage", "ink"] as const;
+/** Cómo salen las letras en grande: tarjetas, paredes en 3D (components/preview/LyricStage.tsx), a tinta o entre código (components/preview/CanvasLyrics.tsx). */
+export const LYRIC_STYLES = ["cards", "stage", "ink", "code"] as const;
 export type LyricStyle = (typeof LYRIC_STYLES)[number];
 /** El que le va a una letra cuando nadie lo ha elegido en su ficha. */
 export const pickStyle = (cues: LyricCue[]): LyricStyle => (isPoem(cues) ? "ink" : isCalm(cues) ? "stage" : "cards");

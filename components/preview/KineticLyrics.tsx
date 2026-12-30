@@ -15,7 +15,7 @@ import { hitLevel, useSongHits } from "@/lib/songHits";
 import { pickStyle, type LyricStyle } from "@/lib/lyricStage";
 import type { Rush } from "@/lib/lyricRush";
 import type { InkRoom } from "@/lib/lyricInk";
-import InkLyrics, { canInk } from "./InkLyrics";
+import CanvasLyrics, { canPaint, type CanvasStyle } from "./CanvasLyrics";
 import LyricStage from "./LyricStage";
 import styles from "./KineticLyrics.module.scss";
 
@@ -298,7 +298,7 @@ function repeatVowels({ held, parts }: Hold, anchor: number, measure: (text: str
 }
 
 /** El escenario de una canción: a tinta o en 3D. */
-interface Scene { key: string; items: Item[]; ink: boolean; cover?: string | null }
+interface Scene { key: string; items: Item[]; canvas: CanvasStyle | null; cover?: string | null }
 
 const CardView = memo(function CardView({ item, width, height, measure, active, wall = false, rush, index = 0, time, playing, rate, onGone }: {
   item: Item; width: number; height: number; measure: (text: string) => number; active: boolean; time: number; playing: boolean; rate: number;
@@ -518,12 +518,12 @@ export function KineticCards({ track, cues, time, playing, rate }: Props) {
     return () => window.cancelAnimationFrame(id);
   }, [box.width, box.height, ready, wanted]);
   const stage = !cards && wanted && ready;
-  // Sin tarjeta gráfica no hay tinta: van las paredes.
-  const ink = style === "ink" && canInk();
+  // Sin tarjeta gráfica no hay lienzo: van las paredes.
+  const canvas = (style === "ink" || style === "code") && canPaint() ? style : null;
   // Al cambiar de canción, el escenario de la anterior se queda quieto mientras se apaga.
   const [scenes, setScenes] = useState<{ now: Scene | null; gone: Scene | null }>({ now: null, gone: null });
-  if (scenes.now?.key !== (stage ? track.id : undefined)) setScenes({ now: stage ? { key: track.id, items, ink, cover: track.iconUrl } : null, gone: scenes.now });
-  else if (scenes.now && (scenes.now.items !== items || scenes.now.ink !== ink)) setScenes({ now: { key: track.id, items, ink, cover: track.iconUrl }, gone: scenes.gone });
+  if (scenes.now?.key !== (stage ? track.id : undefined)) setScenes({ now: stage ? { key: track.id, items, canvas, cover: track.iconUrl } : null, gone: scenes.now });
+  else if (scenes.now && (scenes.now.items !== items || scenes.now.canvas !== canvas)) setScenes({ now: { key: track.id, items, canvas, cover: track.iconUrl }, gone: scenes.gone });
   useEffect(() => {
     if (!scenes.gone) return;
     const timer = window.setTimeout(() => setScenes(({ now }) => ({ now, gone: null })), STAGE_LEAVE_MS);
@@ -541,10 +541,11 @@ export function KineticCards({ track, cues, time, playing, rate }: Props) {
 
     const pulse = pulseRef.current;
     if (!pulse || reduced.current) return;
-    // Lo escrito a mano no late.
-    pulse.style.transform = `scale(${(1 + (hits && !(stage && ink) ? hitLevel(hits, t) : 0) * 0.045).toFixed(4)})`;
-  }, [cards, hits, ink, items, ready, room, stage, starts]);
+    // Lo escrito a mano no late, y en la máquina lo que late es el código.
+    pulse.style.transform = `scale(${(1 + (hits && !(stage && canvas) ? hitLevel(hits, t) : 0) * 0.045).toFixed(4)})`;
+  }, [canvas, cards, hits, items, ready, room, stage, starts]);
   useLyricClock({ time, playing, rate }, frame, items.length > 0);
+  const beat = useCallback((t: number) => (hits ? hitLevel(hits, t) : 0), [hits]);
   const onGone = useCallback((key: string) => setShown(({ current, leaving }) => ({
     current: current?.key === key ? null : current, leaving: leaving.filter((item) => item.key !== key),
   })), []);
@@ -555,8 +556,8 @@ export function KineticCards({ track, cues, time, playing, rate }: Props) {
   return (
     <div className={`${styles.lyrics} ${playing ? "" : styles.paused}`} data-stage={stage || undefined} aria-hidden="true">
       <div ref={pulseRef} className={styles.pulse}>
-        {[scenes.gone, scenes.now].map((scene) => scene && (scene.ink ? area && (
-          <InkLyrics key={scene.key} live={scene === scenes.now} items={scene.items} cover={scene.cover} room={area} time={time} playing={playing} rate={rate} />
+        {[scenes.gone, scenes.now].map((scene) => scene && (scene.canvas ? area && (
+          <CanvasLyrics key={scene.key} kind={scene.canvas} beat={beat} live={scene === scenes.now} items={scene.items} cover={scene.cover} room={area} time={time} playing={playing} rate={rate} />
         ) : (
           <LyricStage key={scene.key} live={scene === scenes.now} items={scene.items} box={box} time={time} playing={playing} rate={rate}>
             {(item, size, rush, index) => <CardView rush={rush} index={index} item={item} width={size.width} height={size.height} measure={measure} active={scene === scenes.now} wall time={time} playing={playing} rate={rate} />}

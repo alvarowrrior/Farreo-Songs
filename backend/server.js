@@ -832,7 +832,7 @@ function readRequestMetadata(req) {
 }
 
 // Con qué estilo salen las letras en grande. Sin elegir, lo decide la web (lib/lyricStage.ts).
-const LYRICS_STYLES = ['cards', 'stage', 'ink'];
+const LYRICS_STYLES = ['cards', 'stage', 'ink', 'code'];
 function setLyricsStyle(metadata, value) {
     if (value === undefined) return;
     if (LYRICS_STYLES.includes(value)) metadata.lyricsStyle = value;

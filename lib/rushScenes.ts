@@ -3,7 +3,7 @@
 // medio moviéndose: solo se apagan cuando ya han salido de la pantalla. Todo sale del tiempo de la canción.
 
 import { GAP, leans, LINE, pickRows, rowWidth, type LayoutWord, type Row } from "@/lib/lyricLayout";
-import { clamp, glide, inside, multiply, quat, type Pose } from "@/lib/pose";
+import { clamp, glide, inside, multiply, quat, settled, type Pose } from "@/lib/pose";
 
 /** Una frase entera que se va recolocando, un letrero que gira, un tambor de filas, losas que se levantan del suelo (o bajan del techo), carteles a los lados, una pared que corre con la voz, o de frente al fondo y ahí se dobla la esquina o el pasillo cae o sube. */
 export type SceneKind = "block" | "ring" | "drum" | "road" | "signs" | "wall" | "corner" | "drop";
@@ -54,8 +54,6 @@ const FOG = [3.4, 2];
 const CLOSE = [-0.45, -0.2];
 
 interface Part { x: number; y: number; d: number; yaw?: number; pitch?: number; roll?: number; scale?: number; light?: number }
-/** Como algo con peso: sale de parado, coge velocidad y se posa sin que se note cuándo (0-1). */
-const settled = (time: number, pace: number) => { const x = Math.max(0, time) * pace; return 1 - (1 + x + (x * x) / 2) * Math.exp(-x); };
 /** Sale despacio y ya no para. */
 const push = (t: number, from: number) => { const part = Math.max(0, (t - from) / DEPART); return part * part; };
 /** El menor de dos, sin esquina al pasar de uno a otro. */

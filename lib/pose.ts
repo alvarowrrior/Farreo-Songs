@@ -59,6 +59,8 @@ export const viewFrom = ({ at, turn }: Pose): Pose => {
 export const clamp = (value: number) => Math.min(1, Math.max(0, value));
 /** Arranca y frena sin que se note cuándo. */
 export const glide = (value: number) => { const x = clamp(value); return x * x * x * (x * (x * 6 - 15) + 10); };
+/** Como algo con peso: sale de parado, coge velocidad y se posa sin que se note cuándo (0-1). */
+export const settled = (time: number, pace: number) => { const x = Math.max(0, time) * pace; return 1 - (1 + x + (x * x) / 2) * Math.exp(-x); };
 
 /** Distancia a la que una pared se ve a su tamaño, en anchos. */
 export const EYE = 0.92;

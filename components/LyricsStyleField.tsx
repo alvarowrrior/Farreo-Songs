@@ -6,10 +6,11 @@ import { useMemo } from "react";
 import { parseLyrics } from "@/lib/lyrics";
 import { LYRIC_STYLES, pickStyle, type LyricStyle } from "@/lib/lyricStage";
 
-const NAMES: Record<LyricStyle, string> = { cards: "Dinámicas", stage: "Paredes en 3D", ink: "Escritas a tinta" };
+const NAMES: Record<LyricStyle, string> = { cards: "Dinámicas", stage: "Paredes en 3D", ink: "Escritas a tinta", code: "Dentro de la máquina" };
 const HINTS: Record<LyricStyle, string> = {
   cards: "Palabras grandes que entran al ritmo, con efectos.",
   stage: "La cámara pasea entre las frases, puestas como paredes. Para canciones tranquilas.",
+  code: "Vuelo entre código, con frases que se descifran al llegar. Para canciones electrónicas o con aire digital.",
   ink: "Letra manuscrita con manchas de tinta. Para canciones muy relajadas o poéticas.",
 };
 

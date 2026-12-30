@@ -509,7 +509,8 @@ export interface InkView {
   resize(room: InkRoom, density: number): void;
   /** Cambia solo la finura del lienzo, sin volver a escribir nada. */
   refine(density: number): void;
-  paint(t: number): void;
+  /** `beat`: con cuánta fuerza golpea el bajo (0-1). */
+  paint(t: number, beat?: number): void;
   dispose(): void;
 }
 

@@ -2,7 +2,8 @@
 // paso a un pasillo que la cámara recorre corriendo. Nunca frena del todo ni retrocede. Aquí se traza el
 // camino y se elige qué hace cada frase; cómo se mueven sus palabras está en lib/rushScenes.ts.
 
-import { clamp, glide, inside, multiply, quat, rotate, type Pose, type Vec } from "@/lib/pose";
+import { between, fresh, RATE, soften } from "@/lib/cameraTrack";
+import { glide, inside, multiply, quat, rotate, type Pose, type Vec } from "@/lib/pose";
 import { stageScene, suits, type Act, type Actor, type Entrance, type Leave, type Room, type RushScene, type SceneKind, type TimedWord } from "@/lib/rushScenes";
 
 interface RushCard { start: number; end: number; seed: number; last: boolean; words: TimedWord[] }
@@ -64,7 +65,6 @@ const BRAKE = 0.72;
 const TURN = 66;
 /** Lo que se inclina el pasillo al caer o subir. */
 const SLOPE = 34;
-const RATE = 60;
 /** Segundos que se redondea cada giro y cada cambio de velocidad. */
 const ROUND = 0.27;
 const EASE = 0.38;
@@ -76,20 +76,6 @@ const CORNER = [2, 4];
 const HOLD = 0.16;
 /** La cámara mira hacia donde el pasillo irá dentro de un momento, como quien conduce: así lo que lleva delante no se sale en las curvas. */
 const LOOK = 0.32;
-
-/** Una lista de valores suavizada con una campana de `width` segundos. */
-function soften(values: Float32Array, width: number) {
-  const reach = Math.ceil(width * RATE * 3);
-  const bell = Array.from({ length: reach * 2 + 1 }, (_, index) => Math.exp(-0.5 * ((index - reach) / (width * RATE)) ** 2));
-  const total = bell.reduce((sum, value) => sum + value, 0);
-  return values.map((_, at) => bell.reduce((sum, weight, index) => sum + weight * values[Math.min(values.length - 1, Math.max(0, at + index - reach))], 0) / total);
-}
-
-/** De una lista, el primero que no ha salido hace poco, empezando por donde diga el dado. */
-function fresh<Kind>(list: Kind[], recent: Kind[], pick: number, fits: (kind: Kind) => boolean = () => true) {
-  const turned = list.map((_, index) => list[(index + pick) % list.length]);
-  return turned.find((kind) => !recent.includes(kind) && fits(kind)) ?? turned.find(fits) ?? list[0];
-}
 
 function choose(cards: RushCard[], from: number, to: number) {
   const scenes = new Map<number, RushScene>();
@@ -177,12 +163,6 @@ export function planRush(cards: RushCard[], from: number, to: number, base: Pose
     const lean = -((heading[Math.min(count - 1, i + 1)] - heading[Math.max(0, i - 1)]) * RATE) / 2 * 0.085;
     cameras.push({ at: hall.at, turn: multiply(base.turn, multiply(multiply(quat(1, heading[i]), quat(0, slope[i])), quat(2, lean))) });
   }
-  const between = (poses: Pose[], place: number): Pose => {
-    const index = Math.min(count - 2, Math.max(0, Math.floor(place)));
-    const part = clamp(place - index);
-    const [a, b] = [poses[index], poses[index + 1]];
-    return { at: a.at.map((value, axis) => value + (b.at[axis] - value) * part) as Vec, turn: a.turn.map((value, axis) => value + (b.turn[axis] - value) * part) as Pose["turn"] };
-  };
   const placeOf = (t: number) => (t - zero) * RATE;
   const hall = (t: number) => between(halls, placeOf(t));
   const gone = (t: number) => {
