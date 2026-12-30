@@ -7,6 +7,8 @@ export interface LayoutWord {
   end: number;
   /** Lo que llevaba detrás: 2 si acaba una frase, 1 si es una coma o parecido. */
   stop: number;
+  /** Empieza otro elemento de una enumeración (ver `markItems`). */
+  item?: boolean;
 }
 
 const list = (text: string) => new Set(text.split(" "));
@@ -28,6 +30,30 @@ const stressed = (text: string) => /^\P{L}*(?:él|sí|tú|mí|qué|cómo|cuándo
 const isIn = (set: ReadonlySet<string>, { text }: LayoutWord) => !stressed(text) && set.has(plain(text));
 export const leans = (word: LayoutWord) => word.stop === 0 && isIn(LEANS, word);
 
+const ANDS = list("y e o u ni and or");
+/** Palabras que puede tener un elemento de una enumeración, y el primero o el último, que arrastran el resto de la frase. */
+const ITEM_WORDS = 3;
+const EDGE_WORDS = 4;
+
+/** Marca dónde empieza cada elemento de una enumeración: tres o más seguidos separados por comas, el último quizá con «y». */
+export function markItems<Word extends LayoutWord>(words: Word[]): Word[] {
+  const starts = words.flatMap((word, index) => (index && words[index - 1].stop < 2 && (words[index - 1].stop || isIn(ANDS, word)) ? [index] : []));
+  const items = new Set<number>();
+  const from = (start: number) => (isIn(ANDS, words[start]) ? start + 1 : start);
+  for (let first = 0; first < starts.length - 1; first += 1) {
+    let last = first;
+    // Una «y» sin coma solo puede ir delante del último.
+    while (last + 1 < starts.length && words[starts[last] - 1].stop && starts[last + 1] - from(starts[last]) <= ITEM_WORDS && words.slice(starts[last], starts[last + 1] - 1).every(({ stop }) => stop < 2)) last += 1;
+    if (last === first) continue;
+    const before = Math.max(0, words.slice(0, starts[first]).findLastIndex(({ stop }, index) => stop === 2 && index < starts[first] - 1) + 1);
+    const closes = words.findIndex(({ stop }, index) => index >= starts[last] && stop > 0);
+    const after = closes < 0 ? words.length : closes + 1;
+    if (starts[first] - before <= EDGE_WORDS && after - from(starts[last]) <= EDGE_WORDS) starts.slice(first, last + 1).forEach((start) => items.add(start));
+    first = last - 1;
+  }
+  return items.size ? words.map((word, index) => (items.has(index) ? { ...word, item: true } : word)) : words;
+}
+
 /** Lo que cuesta cortar entre dos palabras seguidas: de 0,15 (punto) a 3 («de // la»). */
 function cutCost(word: LayoutWord, next: LayoutWord) {
   if (word.stop) return word.stop === 2 ? 0.15 : 0.35;
@@ -40,6 +66,8 @@ function cutCost(word: LayoutWord, next: LayoutWord) {
 const ROOMY = 36;
 const MOST_WORDS = 11;
 const TINY = 12;
+/** Separar los elementos de una enumeración cuesta más que cualquier otra coma. */
+const ITEM_CUT = 1.1;
 
 /** Parte la frase en los carteles que hagan falta: una lista de [desde, hasta) sin contar `hasta`. `extra`: letras de más que va a ocupar el final. */
 export function splitWords(words: LayoutWord[], extra = 0): [number, number][] {
@@ -51,7 +79,8 @@ export function splitWords(words: LayoutWord[], extra = 0): [number, number][] {
       size += words[from].text.length + 1;
       const whole = from === 0 && to === words.length;
       const short = !whole && (size < TINY || words[to - 1].end - words[from].start < 0.9);
-      const cost = best[from].cost + (Math.max(0, size - ROOMY) / 10) ** 2 + (size / 60) ** 2 + (short ? 0.8 : 0) + (from ? cutCost(words[from - 1], words[from]) : 0);
+      const cut = from === 0 ? 0 : words[from].item ? ITEM_CUT : cutCost(words[from - 1], words[from]);
+      const cost = best[from].cost + (Math.max(0, size - ROOMY) / 10) ** 2 + (size / 60) ** 2 + (short ? 0.8 : 0) + cut;
       if (cost < best[to].cost) best[to] = { cost, from };
     }
   }
@@ -68,6 +97,8 @@ export const LINE = 0.86;
 const MOST_PER_ROW = 4;
 /** Tamaño máximo de una fila que solo lleva palabras de enlace: ni un «con» ni un «lo» gigantes. */
 const LEAN_SIZE = 0.6;
+/** Lo mismo con las filas de una enumeración. */
+const ITEM_SIZE = 0.62;
 
 interface Room {
   width: number;
@@ -91,13 +122,15 @@ export interface SizedRow {
 /** De todas las formas de repartir las palabras en filas, la que mejor llena el sitio sin romper lo que va junto. */
 export function pickRows(words: LayoutWord[], { width, height, limit, widths, lastAlone, seed }: Room): SizedRow[] {
   const count = words.length;
+  // En una enumeración nada va enorme: sus elementos pesan parecido.
+  const most = words.some(({ item }) => item) ? limit * ITEM_SIZE : limit;
   // Todas las filas que pueden empezar en cada palabra.
   const options = words.map((_, from) => {
     const rows: { row: Row; to: number; size: number; cost: number }[] = [];
     const add = (row: Row, to: number) => {
       const leaning = to < count && words.slice(from, to).every(leans);
-      const size = Math.min(leaning ? limit * LEAN_SIZE : limit, width / rowWidth(row, widths));
-      let cost = to < count ? Math.min(1, cutCost(words[to - 1], words[to]) / 3) : 0;
+      const size = Math.min(leaning ? limit * LEAN_SIZE : most, width / rowWidth(row, widths));
+      let cost = to < count && !words[to].item ? Math.min(1, cutCost(words[to - 1], words[to]) / 3) : 0;
       if (leaning) cost += 0.8;
       rows.push({ row, to, size, cost });
     };
@@ -122,15 +155,15 @@ export function pickRows(words: LayoutWord[], { width, height, limit, widths, la
     let filled = 0;
     let cost = 0;
     let least = Infinity;
-    let most = 0;
+    let largest = 0;
     chosen.forEach(({ row, size, cost: own }) => {
       filled += rowWidth(row, widths) * (size * scale) ** 2 * LINE;
       cost += own;
       least = Math.min(least, size);
-      most = Math.max(most, size);
+      largest = Math.max(largest, size);
     });
     // Contraste sí, pero sin que una fila se coma a las demás.
-    const contrast = Math.max(0, most / least - 1.9);
+    const contrast = Math.max(0, largest / least - 1.9);
     const taste = (((seed >>> 5) * (chosen.length * 7 + chosen[0].to * 3 + 1)) % 97) / 97;
     const score = filled / (width * height) + (least * scale) / limit - cost * 0.42 - contrast * 0.25 + taste * 0.06;
     if (score > top) { top = score; best = chosen.map(({ row, size }) => ({ row, size: size * scale })); }

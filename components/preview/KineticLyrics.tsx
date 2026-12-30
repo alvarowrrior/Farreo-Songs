@@ -9,7 +9,7 @@ import { useMusicPlayer, useMusicPlayerTime } from "@/components/MusicPlayerProv
 import { lastAtOrBefore, useLyricClock } from "@/lib/lyricClock";
 import { parseLyrics, type LyricCue } from "@/lib/lyrics";
 import { holdWords, LONG_HOLD, type SungCue, type SungWord } from "@/lib/lyricHolds";
-import { LINE, pickRows, splitWords, type LayoutWord, type Row } from "@/lib/lyricLayout";
+import { LINE, markItems, pickRows, splitWords, type LayoutWord, type Row } from "@/lib/lyricLayout";
 import { BY_LETTER, planEffects, type CardEffects, type EffectCard, type HeldWord } from "@/lib/lyricEffects";
 import { hitLevel, useSongHits } from "@/lib/songHits";
 import { isCalm } from "@/lib/lyricStage";
@@ -20,6 +20,8 @@ interface Card extends EffectCard {
   words: (SungWord & LayoutWord)[];
   id: string;
   seed: number;
+  /** Se entiende sola: no es un trozo de una frase que sigue en otro cartel. */
+  whole: boolean;
 }
 /** Un cartel con lo suyo: sigue entero aunque la canción ya sea otra. */
 interface Item {
@@ -74,13 +76,13 @@ const RUN_LETTERS = 8;
 
 function toCards(cues: SungCue[]): Card[] {
   return cues.flatMap((cue) => {
-    const words = cue.words
+    const words = markItems(cue.words
       .map((word) => ({ ...word, stop: stopOf(word.text), text: word.text.replace(/^[«"“(\[]+|[,.;:»"”)\]]+$/g, "") }))
-      .filter((word) => word.text);
+      .filter((word) => word.text));
     const held = words.at(-1)?.held;
     return splitWords(words, held && held[1] - held[0] >= LONG_HOLD ? RUN_LETTERS : 0).map(([from, to], part, parts) => {
       const chunk = words.slice(from, to);
-      return { id: `${cue.id}-${part}`, words: chunk, line: cue.text, last: part === parts.length - 1, timed: cue.timed, start: chunk[0].start, end: chunk[chunk.length - 1].end, seed: hash(`${cue.id}${chunk[0].text}${part}`) };
+      return { id: `${cue.id}-${part}`, words: chunk, line: cue.text, last: part === parts.length - 1, whole: parts.length === 1 || chunk[chunk.length - 1].stop === 2, timed: cue.timed, start: chunk[0].start, end: chunk[chunk.length - 1].end, seed: hash(`${cue.id}${chunk[0].text}${part}`) };
     });
   });
 }
@@ -172,12 +174,12 @@ function place({ card, effects: { held } }: Item, width: number, height: number,
   // La que sigue en otras líneas va sola en su fila y empieza por la izquierda, como un texto.
   const picked = pickRows(card.words, { width, height, limit: Math.min(height * 0.5, width * 0.4), widths, lastAlone: Boolean(held?.runs), seed: card.seed });
   const rows = picked.map(({ row, size }, index): PlacedRow => ({ cells: row, size, align: ALIGNS[held?.runs && index === picked.length - 1 ? 0 : (card.seed + index) % 3] }));
-  // Frases de una o dos palabras: se repiten como un eco hasta llenar el fondo.
+  // Frases de una o dos palabras: se repiten como un eco hasta llenar el fondo. Un trozo de una más larga no: se leería dos veces en medio de la frase.
   let filled = rows.reduce((sum, row) => sum + row.size * LINE, 0);
   const { size } = rows[rows.length - 1];
   const plan: Plan = { rows, slots: held ? toSlots(held, width / size, step, measure) : [], step, height: filled, line: size * LINE };
   if (held?.runs) return plan;
-  for (let copy = 0; card.words.length <= 2 && copy < 4 && filled < height; copy += 1) {
+  for (let copy = 0; card.words.length <= 2 && card.whole && copy < 4 && filled < height; copy += 1) {
     const source = rows[copy % 2 === 0 ? rows.length - 1 : 0];
     const echo = { ...source, echo: true };
     if (copy % 2 === 0) rows.push(echo); else rows.unshift(echo);
