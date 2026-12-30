@@ -1,12 +1,24 @@
 // Notas sostenidas de una canción entera: tramos en los que se oye lo mismo (los mismos armónicos
 // y el mismo timbre) sin cortes, como un «ooooh». Se mira la mezcla, porque la voz no está aparte:
-// de quién es cada nota lo decide después la letra (lib/lyricHolds.ts).
+// de quién es cada nota lo decide después la letra (lib/lyricHolds.ts). También dice a qué vocal
+// suena cada momento, para saber cuál se estira: «aaaamor» o «amooor».
 
 /** Muestras por segundo del audio que recibe: las de lib/songSamples.ts. */
 const HELD_RATE = 8000;
 
 /** Segundos en que empieza y termina. `sure` a 0: suena seguido, pero puede ser un instrumento o quedarse en nada. */
 export type HeldNote = [start: number, end: number, sure?: 0 | 1];
+
+/** Un tramo de timbre quieto. Por cada `VOICE_STEP` lleva cinco letras, lo que suena a cada una de `VOWELS`, o espacios si ahí se movió. */
+export type VoiceRun = [start: number, sound: string];
+export const VOWELS = "aeiou";
+export const VOICE_STEP = 0.04;
+/** El volumen de la canción, una letra cada tanto: de 0 a 35 dB por debajo de lo más fuerte. */
+export const LOUD_STEP = 0.08;
+/** Logaritmo de la probabilidad de una vocal, que va escrito en una letra. */
+const LEAST_LIKELY = -6;
+export const likely = (mark: string) => (parseInt(mark, 36) / 35 - 1) * -LEAST_LIKELY;
+const markOf = (value: number) => Math.round((1 - Math.max(LEAST_LIKELY, value) / LEAST_LIKELY) * 35).toString(36);
 
 const SIZE = 512; // 64 ms
 const HOP = 160; // 20 ms
@@ -35,6 +47,20 @@ const MIN_FIRM = 0.6;
 const MAX_SWING = 1.6;
 const MIN_LEVEL = -1.6;
 const SILENT = -5.5;
+// Para las vocales se pide el timbre más quieto, pero no que se repitan los armónicos: la letra ya dice dónde mirar.
+const VOICE_CHANGE = 0.5;
+const VOICE_LEVEL = -3.2;
+const VOICE_BREAK = 3;
+const VOICE_LEAST = 0.28;
+// A qué suena cada vocal: lo que pesa cada banda de timbre (de grave a agudo, en centésimas) y, al final, el punto de
+// partida. Aprendido de las palabras de una sola vocal de las canciones con tiempos por palabra.
+const SOUNDS = [
+  [-35, -73, -59, -57, -59, -55, -30, 6, -39, -8, 0, 108, 36, -146, -85, -43, -73, 51], // a
+  [-12, -26, -29, -8, -12, 35, 28, 3, -34, -94, -94, -22, 119, 40, 51, -78, 16, 31], // e
+  [-2, 10, 17, 29, -20, -28, -71, -74, -20, -44, -74, -153, -48, 109, 157, -52, 34, -59], // i
+  [-54, -62, -61, -77, -45, -27, -12, -59, -69, -1, 20, -48, -124, -184, -167, 52, -39, 49], // o
+  [102, 150, 132, 112, 136, 76, 84, 124, 161, 146, 148, 114, 17, 181, 45, 121, 62, -72], // u
+];
 
 const WINDOW = Float32Array.from({ length: SIZE }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / SIZE));
 const COS = Float32Array.from({ length: SIZE / 2 }, (_, i) => Math.cos((-2 * Math.PI * i) / SIZE));
@@ -68,7 +94,7 @@ const quantile = (values: Float32Array, q: number) => values.slice().sort()[Math
 /** Lo que se calcula de una vez antes de dejar respirar a la página: cabe en un fotograma también en un móvil. */
 const BUDGET_MS = 5;
 
-export async function findHeldNotes(samples: Float32Array, rest: () => Promise<void> = async () => undefined): Promise<HeldNote[]> {
+export async function listen(samples: Float32Array, rest: () => Promise<void> = async () => undefined): Promise<{ held: HeldNote[]; voice: VoiceRun[]; loud: string }> {
   let since = performance.now();
   const breathe = async () => {
     if (performance.now() - since < BUDGET_MS) return;
@@ -76,7 +102,7 @@ export async function findHeldNotes(samples: Float32Array, rest: () => Promise<v
     since = performance.now();
   };
   const frames = Math.floor((samples.length - SIZE) / HOP);
-  if (frames < 50) return [];
+  if (frames < 50) return { held: [], voice: [], loud: "" };
   const peaks = new Float32Array(frames * BANDS); // solo los picos: los armónicos
   const timbre = new Float32Array(frames * TIMBRE); // la forma general: qué vocal es
   const level = new Float32Array(frames);
@@ -169,5 +195,51 @@ export async function findHeldNotes(samples: Float32Array, rest: () => Promise<v
     f = to;
   }
   const time = (frame: number) => Math.round((frame * STEP + CENTER) * 100) / 100;
-  return pieces.map(([from, to]): HeldNote => [time(from), time(to), firm(from, to) ? 1 : 0]);
+  const held = pieces.map(([from, to]): HeldNote => [time(from), time(to), firm(from, to) ? 1 : 0]);
+
+  // El timbre, comparado con el de siempre en esta canción: así pesa menos cómo está mezclada.
+  const usual = new Float32Array(TIMBRE);
+  const band = new Float32Array(frames);
+  for (let j = 0; j < TIMBRE; j += 1) {
+    for (let f = 0; f < frames; f += 1) band[f] = timbre[f * TIMBRE + j];
+    usual[j] = quantile(band, 0.5);
+    await breathe();
+  }
+  const soundAt = (from: number, to: number) => {
+    const scores = SOUNDS.map((weights) => {
+      let score = weights[TIMBRE];
+      for (let j = 0; j < TIMBRE; j += 1) {
+        let value = 0;
+        for (let f = from; f < to; f += 1) value += timbre[f * TIMBRE + j];
+        score += weights[j] * (value / (to - from) - usual[j]);
+      }
+      return score / 100;
+    });
+    const all = Math.log(scores.reduce((sum, score) => sum + Math.exp(score), 0));
+    return scores.map((score) => markOf(score - all)).join("");
+  };
+  const quiet = (f: number) => change[f] < VOICE_CHANGE && level[f] > top + VOICE_LEVEL;
+  const pair = Math.round(VOICE_STEP / STEP);
+  const voice: VoiceRun[] = [];
+  for (let f = BACK; f < frames - BACK; f += 1) {
+    if (!quiet(f)) continue;
+    let to = f;
+    for (let next = f; next < frames - BACK && next - to <= VOICE_BREAK; next += 1) if (quiet(next)) to = next;
+    if ((to + 1 - f) * STEP >= VOICE_LEAST) {
+      let sound = "";
+      for (let at = f; at <= to; at += pair) sound += quiet(at) || quiet(at + 1) ? soundAt(at, Math.min(to + 1, at + pair)) : " ".repeat(VOWELS.length);
+      voice.push([time(f), sound]);
+      await breathe();
+    }
+    f = to;
+  }
+  const loudest = level.reduce((most, value) => Math.max(most, value), -Infinity);
+  const wide = Math.round(LOUD_STEP / STEP);
+  let loud = "";
+  for (let f = 0; f + wide <= frames; f += wide) {
+    let power = 0;
+    for (let i = f; i < f + wide; i += 1) power += Math.exp(level[i] - loudest) / wide;
+    loud += Math.min(35, Math.round(-10 * Math.log10(power + 1e-9))).toString(36);
+  }
+  return { held, voice, loud };
 }

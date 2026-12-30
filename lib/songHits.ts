@@ -9,7 +9,7 @@
 import { useEffect, useState } from "react";
 import { findHits, type BassHits } from "@/lib/bassHits";
 import { playableUrl } from "@/lib/downloads";
-import { findHeldNotes, type HeldNote } from "@/lib/heldNotes";
+import { listen, type HeldNote, type VoiceRun } from "@/lib/heldNotes";
 import { lastAtOrBefore } from "@/lib/lyricClock";
 import { getMediaUrl } from "@/lib/radioApi";
 import { getRitmoChart } from "@/lib/ritmoCharts";
@@ -19,10 +19,14 @@ type Song = { id: string; url?: string };
 export interface SongHits extends BassHits {
   /** Sin definir si no se pudo analizar el archivo. */
   held?: HeldNote[];
+  /** A qué vocal suena cada momento quieto. */
+  voice?: VoiceRun[];
+  /** Su volumen a lo largo del tiempo. */
+  loud?: string;
 }
 
-const STORE = "farreo-song-hits-v3";
-const OLD_STORES = ["farreo-song-hits-v1", "farreo-song-hits-v2"];
+const STORE = "farreo-song-hits-v5";
+const OLD_STORES = ["farreo-song-hits-v1", "farreo-song-hits-v2", "farreo-song-hits-v3", "farreo-song-hits-v4"];
 const KEEP = 40;
 // Por si se cambia el audio de una canción sin cambiarle el nombre.
 const FRESH_MS = 14 * 24 * 60 * 60_000;
@@ -74,7 +78,7 @@ function load(song: Song): Job {
     const all = hits.then(async (found) => {
       const audio = await samples;
       if (!audio) return found;
-      const full = { ...(found ?? { times: [], force: [] }), held: await findHeldNotes(audio, rest) };
+      const full = { ...(found ?? { times: [], force: [] }), ...await listen(audio, rest) };
       // Sin golpes no se guarda: puede que mañana Ritmo ya los tenga.
       if (full.times.length) save(song.id, full);
       return full;

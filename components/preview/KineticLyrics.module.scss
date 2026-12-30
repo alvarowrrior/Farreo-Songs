@@ -78,6 +78,16 @@
     &:is([data-fx="spin"], [data-fx="flip"], [data-fx="slam"], [data-fx="drop"], [data-fx="fly"], [data-fx="dash"], [data-fx="swell"], [data-fx="flicker"], [data-fx="roll"], [data-fx="type"]) { opacity: 0; }
   }
   .word[data-state="sung"] b { opacity: 0.42; }
+  // Pasillo (lib/lyricRush.ts): cada fila está suelta en el espacio.
+  &[data-rush] {
+    width: 0 !important;
+    height: 0 !important;
+    padding: 0 !important;
+    translate: none;
+    .row { position: absolute; top: 0; left: 0; transform-origin: 0 0; opacity: 0; }
+    // Lo que viene se tiene que ver venir.
+    .word[data-state="next"]:not([data-fx]) { opacity: 0.5; }
+  }
 }
 .row {
   display: flex;
@@ -173,8 +183,10 @@
   .word[data-open] {
     z-index: 1;
     i { opacity: 0.1 !important; transition-duration: 160ms; }
-    u { transform: translate(calc(var(--push) * var(--slide) * 1em), calc(var(--line) * var(--after) * 1em)); opacity: calc(1 - var(--after) * (1 - var(--tail))); }
-    s { opacity: calc(var(--in) * var(--dim)); transform: translate(calc((var(--x) - (1 - var(--in)) * var(--from)) * 1em), calc(var(--y) * 1em)); }
+    // Encogen apoyadas en el renglón.
+    u, s { transform-origin: 0 92%; }
+    u { transform: translate(calc(var(--shift) * 1em), calc(var(--line) * var(--after) * 1em)) scale(var(--big)); opacity: calc(1 - var(--after) * (1 - var(--tail))); }
+    s { opacity: calc(var(--in) * var(--dim)); transform: translate(calc((var(--x) - (1 - var(--in)) * var(--from)) * 1em), calc(var(--y) * 1em)) scale(var(--big)); }
   }
   // El golpe sacude el cartel entero.
   .card:has([data-fx="slam"][data-hit]) .row { animation: slip var(--life) linear both, jolt 420ms linear 110ms; }

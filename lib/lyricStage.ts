@@ -1,64 +1,11 @@
 // El escenario 3D de las letras gigantes: cada frase es una pared puesta en el espacio y una cámara
 // las recorre. Todo sale del tiempo de la canción, así que al pausar se para, al saltar cae en su
-// sitio y en cada escucha hace el mismo camino.
-//
-// Medidas: 1 es el ancho de una pared. Ejes de CSS: x a la derecha, y hacia abajo, z hacia quien mira.
+// sitio y en cada escucha hace el mismo camino. Las partes rápidas son un pasillo (lib/lyricRush.ts).
 
 import type { LyricCue } from "@/lib/lyrics";
-
-export type Vec = [x: number, y: number, z: number];
-type Quat = [x: number, y: number, z: number, w: number];
-export interface Pose { at: Vec; turn: Quat }
-
-const RAD = Math.PI / 180;
-const quat = (axis: 0 | 1 | 2, degrees: number): Quat => {
-  const half = (degrees * RAD) / 2;
-  const turn: Quat = [0, 0, 0, Math.cos(half)];
-  turn[axis] = Math.sin(half);
-  return turn;
-};
-const multiply = ([ax, ay, az, aw]: Quat, [bx, by, bz, bw]: Quat): Quat => [
-  aw * bx + ax * bw + ay * bz - az * by,
-  aw * by - ax * bz + ay * bw + az * bx,
-  aw * bz + ax * by - ay * bx + az * bw,
-  aw * bw - ax * bx - ay * by - az * bz,
-];
-const undo = ([x, y, z, w]: Quat): Quat => [-x, -y, -z, w];
-const rotate = (turn: Quat, [x, y, z]: Vec): Vec => {
-  const [rx, ry, rz] = multiply(multiply(turn, [x, y, z, 0]), undo(turn));
-  return [rx, ry, rz];
-};
-/** Una postura contada desde otra. */
-export const inside = (base: Pose, { at, turn }: Pose): Pose => {
-  const [x, y, z] = rotate(base.turn, at);
-  return { at: [base.at[0] + x, base.at[1] + y, base.at[2] + z], turn: multiply(base.turn, turn) };
-};
-const mix = (a: Pose, b: Pose, part: number): Pose => {
-  const near = a.turn.reduce((sum, value, index) => sum + value * b.turn[index], 0);
-  const sign = near < 0 ? -1 : 1;
-  const angle = Math.acos(Math.min(1, Math.abs(near)));
-  const [p, q] = angle < 0.001 ? [1 - part, part] : [Math.sin((1 - part) * angle) / Math.sin(angle), Math.sin(part * angle) / Math.sin(angle)];
-  return {
-    at: a.at.map((value, index) => value + (b.at[index] - value) * part) as Vec,
-    turn: a.turn.map((value, index) => value * p + b.turn[index] * q * sign) as Quat,
-  };
-};
-
-/** La postura como `matrix3d` de CSS. */
-export function matrixOf({ at, turn: [x, y, z, w] }: Pose, unit: number) {
-  const values = [
-    1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
-    2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
-    2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0,
-    at[0] * unit, at[1] * unit, at[2] * unit, 1,
-  ];
-  return `matrix3d(${values.map((value) => value.toFixed(5)).join(",")})`;
-}
-/** Dónde queda el mundo visto desde la cámara. */
-const viewFrom = ({ at, turn }: Pose): Pose => {
-  const back = undo(turn);
-  return { at: rotate(back, [-at[0], -at[1], -at[2]]), turn: back };
-};
+import { findRushes, planRush, type Rush } from "@/lib/lyricRush";
+import type { TimedWord } from "@/lib/rushScenes";
+import { EYE, glide, inside, mix, multiply, quat, RAD, rotate, viewFrom, type Pose } from "@/lib/pose";
 
 function paceOf(cues: LyricCue[]) {
   const sung = cues.reduce((sum, { start, end }) => sum + Math.min(end - start, 6), 0);
@@ -94,9 +41,6 @@ export type LyricStyle = (typeof LYRIC_STYLES)[number];
 /** El que le va a una letra cuando nadie lo ha elegido en su ficha. */
 export const pickStyle = (cues: LyricCue[]): LyricStyle => (isPoem(cues) ? "ink" : isCalm(cues) ? "stage" : "cards");
 
-/** Distancia a la que una pared se ve a su tamaño, en anchos. */
-export const EYE = 0.92;
-
 /** Lo que se aparta la cámara de una pared para cantarla. */
 const BACK = EYE * 1.13;
 /** De una caja a la siguiente. */
@@ -109,6 +53,7 @@ export interface StageCard {
   /** La frase entera; si es larga ocupa varias paredes y `last` marca la última. */
   line: string;
   last: boolean;
+  words: TimedWord[];
 }
 
 const MAX_WALLS = 4;
@@ -163,6 +108,8 @@ export interface Path {
   trips: [from: number, to: number][];
   /** Número de la primera pared de su caja. */
   boxes: number[];
+  /** El pasillo de las que van en una parte rápida. */
+  rushes: (Rush | undefined)[];
 }
 
 const LAND = 0.3;
@@ -170,10 +117,37 @@ const TRIP = [0.8, 1.9];
 /** Lo menos que puede durar un giro dentro de la caja, y pasar a otra. */
 const QUICKEST = [0.6, 0.8];
 
+/** Lo que tarda en coger carrerilla para entrar en un pasillo. */
+const LAUNCH = 1.15;
+
 export function planPath(cards: StageCard[], tall: number): Path {
-  const path: Path = { walls: [], ways: [], trips: [], boxes: [] };
+  const path: Path = { walls: [], ways: [], trips: [], boxes: [], rushes: [] };
   let center: Pose = { at: [0, 0, 0], turn: [0, 0, 0, 1] };
-  toBoxes(cards).forEach((box) => {
+  const fast = findRushes(cards);
+  const groups: { box: number[]; rush: boolean }[] = [];
+  let done = 0;
+  const walk = (until: number) => { if (until > done) toBoxes(cards.slice(done, until)).forEach((box) => groups.push({ box: box.map((index) => index + done), rush: false })); };
+  fast.forEach(([from, to]) => {
+    walk(from);
+    groups.push({ box: Array.from({ length: to - from + 1 }, (_, place) => from + place), rush: true });
+    done = to + 1;
+  });
+  walk(cards.length);
+  groups.forEach(({ box, rush: hurried }) => {
+    if (hurried) {
+      const rush = planRush(cards, box[0], box[box.length - 1], center);
+      box.forEach((index, place) => {
+        const { start } = cards[index];
+        path.walls.push({ at: [0, 0, 0], turn: [0, 0, 0, 1] });
+        path.ways.push(1);
+        path.boxes.push(index);
+        path.rushes[index] = rush;
+        const before = path.trips[index - 1]?.[1] ?? -Infinity;
+        path.trips.push(place ? [Math.max(before, start - 0.12), Math.max(before, start - 0.12) + 0.01] : [Math.max(before, start - LAUNCH), Math.max(before + 0.3, start + LAND)]);
+      });
+      center = rush.exit;
+      return;
+    }
     const seed = cards[box[0]].seed >>> 3;
     const { looks, exit } = furnish(box.length, seed, tall);
     let heading = 0;
@@ -197,12 +171,10 @@ export function planPath(cards: StageCard[], tall: number): Path {
   return path;
 }
 
-const clamp = (value: number) => Math.min(1, Math.max(0, value));
-/** Arranca y frena sin que se note cuándo. */
-const glide = (value: number) => { const x = clamp(value); return x * x * x * (x * (x * 6 - 15) + 10); };
-
 /** Delante de una pared la cámara la mira de lado, haciendo esquina, y la va encarando mientras se acerca. */
-function facing({ walls, ways }: Path, cards: StageCard[], index: number, t: number): Pose {
+function facing({ walls, ways, rushes }: Path, cards: StageCard[], index: number, t: number): Pose {
+  const rush = rushes[index];
+  if (rush) return rush.camera(t);
   const { start, end, seed } = cards[index];
   const next = cards[index + 1]?.start ?? end + 2;
   // Nunca se para del todo, ni en un silencio largo.
@@ -223,6 +195,9 @@ export interface Shot {
   air: number;
   /** Cuánto se ve cada pared de alrededor (0-1), por su número. */
   light: (wall: number) => number;
+  /** El pasillo por el que corre, y con cuánta fuerza (0-1). */
+  rush?: Rush;
+  power: number;
 }
 
 /** Lo que queda encendida una pared ya cantada mientras se está en la siguiente. */
@@ -239,7 +214,9 @@ export function shotAt(path: Path, cards: StageCard[], t: number): Shot {
   const gone = glide((t - from) / (to - from));
   const here = facing(path, cards, index, t);
   let camera = here;
-  if (index === 0) camera = inside(here, { at: [0, 0, (1 - gone) * 0.9], turn: [0, 0, 0, 1] });
+  const rush = path.rushes[index] ?? (gone < 1 ? path.rushes[index - 1] : undefined);
+  if (path.rushes[index] && path.rushes[index] === path.rushes[index - 1]) camera = here;
+  else if (index === 0) camera = inside(here, { at: [0, 0, (1 - gone) * 0.9], turn: [0, 0, 0, 1] });
   else if (gone < 1) {
     camera = mix(facing(path, cards, index - 1, t), here, gone);
     // Dentro de la caja, a medio giro se aleja para que se vean las dos paredes; al salir va derecha.
@@ -259,9 +236,12 @@ export function shotAt(path: Path, cards: StageCard[], t: number): Shot {
     const fade = wall === index ? glide((t - from) / (to - from) * 1.6)
       : wall < firstLit(path, index) || wall > index ? 0
         : leaving ? kept * (1 - glide((gone - 0.45) / 0.55)) : kept;
+    // En el pasillo cada fila lleva su luz, según lo lejos que esté.
+    if (path.rushes[wall]) return path.rushes[index] ? 1 : 1 - glide((gone - 0.3) / 0.6);
     // Al pasar a su lado, desaparece antes de darse contra ella.
     const depth = -inside(view, path.walls[wall]).at[2];
     return fade * lit(wall) * glide((depth - 0.3) / 0.5);
   };
-  return { view, index, gone, air, light };
+  const running = path.rushes[index] ? (index && !path.rushes[index - 1] ? gone : 1) : 1 - gone;
+  return { view, index, gone, air, light, rush, power: rush ? running * (1 - glide((t - rush.end - 0.6) / 1.8)) : 0 };
 }
